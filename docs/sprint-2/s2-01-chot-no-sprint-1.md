@@ -2,6 +2,22 @@
 
 **Ngày chốt** 27/11/2026. **Đầu mối** Khoa Phạm. **Trạng thái công việc rà nợ** Hoàn thành.
 
+## Phân công thực hiện trên Backlog Sprint 2 · 28/11/2026
+
+Bảng này cập nhật người phụ trách và cách gom việc cho N01–N14 sau đợt rà ngày 27/11. Tổng ước lượng vẫn là 13 giờ. Hai mục N04 + N05 và N08 + N09 là task mới; năm mục còn lại là checklist trong các task Sprint 2 hiện có.
+
+| Nhóm nợ | Người phụ trách | Giờ | Task trên Notion | Phạm vi kiểm |
+| --- | --- | ---: | --- | --- |
+| N02 + N03 | Kiệt Cao | 2 | [Kiểm migration và hợp đồng API](https://app.notion.com/p/424bd1c55a6d81daa27cec6150e84912) | Đối chiếu dữ liệu và checksum sau nâng từ V1, kiểm mã lỗi, quyền và phân trang của API dùng lại. |
+| N04 + N05 | Khoa Nguyễn | 3 | [Sửa quy tắc mật khẩu và kiểm luồng reset](https://app.notion.com/p/426bd1c55a6d814ca19df7ca5f768be4?pvs=204) | Đồng bộ quy tắc mật khẩu giữa form và API. Dùng hộp thư QA để kiểm xác minh, reset và thu hồi cả hai phiên cũ. |
+| N06 + N12 | Sang | 1,5 | [Kiểm quyền sau khóa và mở tài khoản](https://app.notion.com/p/424bd1c55a6d8111b531ce68acdefb22) | Kiểm hai phiên, cookie cũ, ảnh riêng và các tuyến UI/API theo vai trò. |
+| N07 + N10 | Khôi | 1,5 | [Kiểm tác động khi sửa, từ chối và xóa tin](https://app.notion.com/p/424bd1c55a6d81ae9ec9ca46d39cf797) | Dùng cùng một tin có gói và báo cáo chờ. Đối chiếu thời lượng gói, số vi phạm, sổ và thông báo sau commit. |
+| N08 + N09 | Khôi | 2 | [Sửa danh sách tin của chủ tin và KDV](https://app.notion.com/p/426bd1c55a6d8131b12ef78338bb1e95?pvs=204) | Chủ tin đọc được tin đã xóa ở chế độ chỉ đọc. KDV mở chi tiết ở trang 2 của hàng chờ 51 tin vẫn thấy đúng ID, phiên bản và kết quả sơ bộ. |
+| N11 + N13 | Khánh | 1 | [Kiểm tìm kiếm và yêu thích trên giao diện](https://app.notion.com/p/424bd1c55a6d8167ac7ef6ee4c4282db) | Phân biệt danh sách rỗng với lỗi tải, kiểm ảnh và khu tài trợ. Kiểm request DELETE khi bỏ lưu ở trang sau. |
+| N01 + N14 | Khoa Phạm | 2 | [Hồi quy HTTPS và luồng xuyên suốt](https://app.notion.com/p/424bd1c55a6d815d8b9ec2935f1f423d) | Kiểm đăng nhập → F5 → đăng xuất. Trên cùng bản dựng, dùng một ID tin cho luồng đăng → duyệt → tìm → xem ảnh → lưu → bỏ lưu. Ghi commit và Run-ID. |
+
+Khi chốt kết quả, ghi mã TS1, biến thể, commit, Run-ID và bằng chứng theo danh sách hồi quy bên dưới. N15–N20 tiếp tục theo bảng nợ chuyển tiếp.
+
 ## Căn cứ và mốc kiểm
 
 Bản ghi này lấy từ hồ sơ S2-01 đã rà ở bộ tài liệu Desktop/Documents ngày 27/11/2026. Các tên tài liệu bên dưới dùng để đối chiếu với bộ bàn giao của nhóm.
