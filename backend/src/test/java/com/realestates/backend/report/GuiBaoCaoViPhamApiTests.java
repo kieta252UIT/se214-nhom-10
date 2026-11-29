@@ -23,6 +23,7 @@ import com.realestates.backend.exception.GlobalApiExceptionHandler;
 import com.realestates.backend.listing.application.TinDangService;
 import com.realestates.backend.listing.domain.ChuanHoaJson;
 import com.realestates.backend.listing.domain.DinhDangAnh;
+import com.realestates.backend.listing.domain.TinDangRepository.DuLieuXoaTin;
 import com.realestates.backend.listing.dto.TinGhiKetQua;
 import com.realestates.backend.listing.exception.ListingExceptionHandler;
 import com.realestates.backend.listing.infrastructure.InMemoryAnhTinRepository;
@@ -404,6 +405,61 @@ class GuiBaoCaoViPhamApiTests {
 
         // Tổng báo cáo của R1 trên tin vẫn đúng 5 (+ 1 của R2 = 6)
         assertThat(baoCaoRepository.layBaoCaoTheoTinChoTest(tin.tinId())).hasSize(6);
+    }
+
+    @Test
+    void xoaTinTrongInMemoryTuDongDongBaoCaoChoXuLyKhongChamBaoCaoDaKetLuan() throws Exception {
+        Fixture chu = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture r1 = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        TinDaTao tin = taoTinCongKhai(chu, "L-DEL-INMEM-1");
+
+        String responseBody = mockMvc.perform(yeuCauBaoCao(
+                        r1.rawSessionCookie(),
+                        tin.tinId(),
+                        "I-DEL-PENDING-1",
+                        Map.of("lyDo", "Tin sai giá niêm yết")
+                ))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        UUID baoCaoChoXuLyId = UUID.fromString(JsonPath.read(responseBody, "$.baoCaoId"));
+        UUID baoCaoDaBacBoId = baoCaoRepository.luuBaoCaoChoTest(
+                tin.tinId(),
+                r1.taiKhoanId(),
+                tin.phienBanDaDuyetId(),
+                "Báo cáo cũ đã bác bỏ",
+                "da_bac_bo",
+                T0.minusSeconds(60)
+        );
+
+        long phienBanCapNhat = tinDangRepository.timTinTheoId(tin.tinId()).orElseThrow().phienBanCapNhat();
+        Instant thoiDiemXoa = T0.plusSeconds(300);
+        tinDangRepository.xoaTinTrongTransaction(new DuLieuXoaTin(
+                tin.tinId(),
+                chu.taiKhoanId(),
+                phienBanCapNhat,
+                thoiDiemXoa,
+                "DEL-KEY-1",
+                "hash-del-1"
+        ));
+
+        Map<UUID, InMemoryBaoCaoViPhamRepository.BaoCaoLuuTru> baoCaoMap = new LinkedHashMap<>();
+        for (InMemoryBaoCaoViPhamRepository.BaoCaoLuuTru bc : baoCaoRepository.layBaoCaoTheoTinChoTest(tin.tinId())) {
+            baoCaoMap.put(bc.id(), bc);
+        }
+
+        InMemoryBaoCaoViPhamRepository.BaoCaoLuuTru choXuLySauXoa = baoCaoMap.get(baoCaoChoXuLyId);
+        assertThat(choXuLySauXoa).isNotNull();
+        assertThat(choXuLySauXoa.trangThai()).isEqualTo(InMemoryBaoCaoViPhamRepository.TRANG_THAI_DA_DONG);
+        assertThat(choXuLySauXoa.lyDoDong()).isEqualTo(InMemoryBaoCaoViPhamRepository.LY_DO_DONG_TIN_DA_XOA);
+        assertThat(choXuLySauXoa.dongLuc()).isEqualTo(thoiDiemXoa);
+
+        InMemoryBaoCaoViPhamRepository.BaoCaoLuuTru daBacBoSauXoa = baoCaoMap.get(baoCaoDaBacBoId);
+        assertThat(daBacBoSauXoa).isNotNull();
+        assertThat(daBacBoSauXoa.trangThai()).isEqualTo("da_bac_bo");
+        assertThat(daBacBoSauXoa.lyDoDong()).isNull();
+        assertThat(daBacBoSauXoa.dongLuc()).isNull();
     }
 
     private MockHttpServletRequestBuilder yeuCauBaoCao(
