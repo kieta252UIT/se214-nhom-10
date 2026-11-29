@@ -80,6 +80,17 @@ public class QuanTriTaiKhoanController {
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE
     )
+    public ResponseEntity<TaiKhoanQuanTri> moKhoa(
+            HttpServletRequest request,
+            @PathVariable("accountId") UUID accountId,
+            @RequestHeader(value = HEADER_IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+            @RequestBody(required = false) byte[] rawPayload
+    ) {
+        TaiKhoanQuanTri ketQua = service.moKhoaTaiKhoan(
+                cookie(request), accountId, idempotencyKey, payloadReader.doc(request, rawPayload)
+        );
+        return ok(ketQua);
+    }
 
     private String cookie(HttpServletRequest request) {
         return AuthCsrfAndMeController.docGiaTriCookie(request, cookieConfig.getSessionCookieName());

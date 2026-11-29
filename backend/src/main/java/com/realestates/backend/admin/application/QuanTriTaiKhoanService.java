@@ -225,6 +225,94 @@ public class QuanTriTaiKhoanService {
 
     // =================================================================== POST /api/admin/accounts/{accountId}/unlock
 
+    public TaiKhoanQuanTri moKhoaTaiKhoan(
+            String rawSessionCookie,
+            UUID accountId,
+            String rawIdempotencyKey,
+            Map<String, Object> payload
+    ) {
+        Objects.requireNonNull(accountId, "accountId không được null");
+
+        permissionAndCsrfService.kiemTraQuyenThaoTac(
+                rawSessionCookie, ThaoTacNghiepVu.MO_KHOA_TAI_KHOAN_CO_CAN_CU, null, null
+        );
+        CurrentPermissionAndCsrfService.kiemTraKhongCoTruongTuKhaiBiCam(payload);
+        QuanTriDauVao.kiemTraChiCoTruong(payload, List.of(TRUONG_LY_DO, TRUONG_CAN_CU_EMAIL));
+        String maYDinh = QuanTriDauVao.chuanHoaMaYDinh(rawIdempotencyKey);
+        String lyDo = QuanTriDauVao.docVanBanBatBuoc(payload, TRUONG_LY_DO);
+        String canCuEmail = QuanTriDauVao.docVanBanBatBuoc(payload, TRUONG_CAN_CU_EMAIL);
+
+        Map<String, Object> canonical = new LinkedHashMap<>();
+        canonical.put("accountId", QuanTriDauVao.uuidChuThuong(accountId));
+        canonical.put("lyDo", lyDo);
+        canonical.put("canCuEmail", canCuEmail);
+        String duLieuBam = ChuanHoaJson.bamYeuCau(
+                "POST", "/api/admin/accounts/" + QuanTriDauVao.uuidChuThuong(accountId) + "/unlock", canonical
+        );
+
+        try {
+            return permissionAndCsrfService.thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
+                    rawSessionCookie,
+                    ThaoTacNghiepVu.MO_KHOA_TAI_KHOAN_CO_CAN_CU,
+                    List.of(accountId),
+                    null,
+                    null,
+                    null,
+                    payload,
+                    (admin, taiKhoanDaKhoa) -> {
+                        Optional<BanGhiReplay> replay = quanTriRepository.timReplayTrongGiaoDich(
+                                admin.getTaiKhoanId(), QuanTriTaiKhoanRepository.LOAI_MO_KHOA_TAI_KHOAN, maYDinh
+                        );
+                        if (replay.isPresent()) {
+                            return phatLaiTaiKhoan(replay.get(), duLieuBam);
+                        }
+
+                        TaiKhoan mucTieu = taiKhoanDaKhoa.get(accountId);
+                        if (mucTieu == null) {
+                            throw new AdminNotFoundException("Không tìm thấy tài khoản.");
+                        }
+                        if (mucTieu.getTrangThai() != TrangThaiTaiKhoan.BI_KHOA) {
+                            throw new AdminConflictException(
+                                    AdminConflictException.MA_LOI_TRANG_THAI_KHONG_HOP_LE,
+                                    "Tài khoản không ở trạng thái bị khóa."
+                            );
+                        }
+
+                        Instant moc = clock.instant();
+                        // AC-09.2: giữ nguyên moc_thu_hoi để phiên/token cũ trước khi khóa không sống lại (401)
+                        TaiKhoan daMo = mucTieu.capNhatTrangThai(TrangThaiTaiKhoan.HOAT_DONG, moc);
+                        taiKhoanRepository.save(daMo);
+
+                        TaiKhoanQuanTri truoc = QuanTriJson.tuTaiKhoan(mucTieu);
+                        TaiKhoanQuanTri sau = QuanTriJson.tuTaiKhoan(daMo);
+                        Map<String, Object> sauAudit = QuanTriJson.taiKhoanSangMap(sau);
+                        sauAudit.put("canCuEmail", canCuEmail);
+                        quanTriRepository.ghiNhatKyTaiKhoanTrongGiaoDich(
+                                admin.getTaiKhoanId(),
+                                accountId,
+                                "mo_khoa_tai_khoan",
+                                taoTruocSau(QuanTriJson.taiKhoanSangMap(truoc), sauAudit),
+                                lyDo,
+                                moc
+                        );
+                        quanTriRepository.luuReplayTrongGiaoDich(
+                                admin.getTaiKhoanId(),
+                                QuanTriTaiKhoanRepository.LOAI_MO_KHOA_TAI_KHOAN,
+                                maYDinh,
+                                duLieuBam,
+                                QuanTriJson.taoSnapshot(200, QuanTriJson.taiKhoanSangMap(sau)),
+                                moc
+                        );
+                        return sau;
+                    }
+            );
+        } catch (DuplicateKeyException ex) {
+            return phatLaiSauTrungKhoa(
+                    rawSessionCookie, QuanTriTaiKhoanRepository.LOAI_MO_KHOA_TAI_KHOAN, maYDinh, duLieuBam, ex
+            );
+        }
+    }
+
     // =================================================================== Tiện ích
 
     static String taoTruocSau(Map<String, Object> truoc, Map<String, Object> sau) {
