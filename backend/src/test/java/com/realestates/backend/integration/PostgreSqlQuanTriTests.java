@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.realestates.backend.admin.application.QuanTriTaiKhoanService;
 import com.realestates.backend.admin.application.YeuCauKhoaService;
 import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
+import com.realestates.backend.admin.dto.KetQuaQuyetDinhYeuCauKhoa;
 import com.realestates.backend.admin.dto.TaiKhoanQuanTri;
 import com.realestates.backend.admin.dto.YeuCauKhoaTaiKhoan;
 import com.realestates.backend.admin.exception.AdminConflictException;
@@ -47,8 +48,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
 
 /**
- * PostgreSQL thật cho nhánh Quản trị (V3): unique phiếu cho_admin khi hai KDV gửi đồng thời,
- * audit với tai_khoan_muc_tieu_id và Replay trên yeu_cau_ghi. Truy vết TSP-S2: TS2-040, TS2-056, TS2-058.
+ * PostgreSQL thật cho nhánh Quản trị (V3): khóa dòng đa tài khoản, unique phiếu cho_admin,
+ * thu hồi phiên khi khóa, audit với tai_khoan_muc_tieu_id và Replay trên yeu_cau_ghi.
+ * Truy vết TSP-S2: TS2-039, TS2-040, TS2-043, TS2-045, TS2-047, TS2-049, TS2-056, TS2-058.
  */
 @SpringBootTest(properties = "app.repository.type=postgres")
 @ContextConfiguration(initializers = TestDatabaseSettings.SpringInitializer.class)
@@ -91,6 +93,130 @@ class PostgreSqlQuanTriTests {
     }
 
     @Test
+    @DisplayName("TS2-039/043/049: KDV lập phiếu kèm căn cứ; Admin chấp thuận -> bi_khoa, moc+1, thu hồi phiên, tin giữ nguyên")
+    void lapPhieuVaChapThuanKhoa() {
+        assertThat(quanTriRepository).isInstanceOf(PostgreSqlQuanTriTaiKhoanRepository.class);
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien kdv = taoTaiKhoanVaPhien(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        Phien nguoiGui = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        Phien phienThuHaiCuaChu = themPhien(chu.taiKhoan());
+        List<UUID> tinIds = taoBaTinViPham(chu, kdv, nguoiGui);
+        UUID baoCaoDaXacNhan = jdbcTemplate.queryForObject(
+                "SELECT id FROM se214.bao_cao_vi_pham WHERE tin_id = ? AND trang_thai = 'da_xac_nhan'",
+                UUID.class, tinIds.get(0)
+        );
+
+        YeuCauKhoaTaiKhoan phieu = yeuCauKhoaService().taoYeuCauKhoa(
+                kdv.cookie(), "pg-phieu-" + chu.id(),
+                Map.of("taiKhoanBiDeXuatId", chu.id().toString(), "lyDo", "Ba tin vi phạm đã xác nhận")
+        );
+        assertThat(phieu.trangThai()).isEqualTo("cho_admin");
+        String canCu = jdbcTemplate.queryForObject(
+                "SELECT snapshot_can_cu::text FROM se214.yeu_cau_khoa_tai_khoan WHERE id = ?", String.class, phieu.id()
+        );
+        // jsonb::text in ra "key": value (có khoảng trắng)
+        assertThat(canCu).containsPattern("\"soTinViPham\":\\s*3").contains(baoCaoDaXacNhan.toString());
+        Boolean adminDocDuocAnh = jdbcTemplate.queryForObject(
+                "SELECT snapshot_can_cu -> 'baoCaoIds' ?? ? FROM se214.yeu_cau_khoa_tai_khoan WHERE id = ?",
+                Boolean.class, baoCaoDaXacNhan.toString(), phieu.id()
+        );
+        assertThat(adminDocDuocAnh).isTrue();
+
+        KetQuaQuyetDinhYeuCauKhoa kq = yeuCauKhoaService().quyetDinhYeuCauKhoa(
+                admin.cookie(), phieu.id(), "pg-quyet-" + phieu.id(),
+                Map.of("quyetDinh", "chap_thuan", "lyDo", "Vi phạm lặp lại")
+        );
+        assertThat(kq.yeuCau().trangThai()).isEqualTo("da_duyet");
+        assertThat(kq.taiKhoan().trangThai()).isEqualTo("bi_khoa");
+
+        Map<String, Object> tk = jdbcTemplate.queryForMap(
+                "SELECT trang_thai, moc_thu_hoi FROM se214.tai_khoan WHERE id = ?", chu.id()
+        );
+        assertThat(tk.get("trang_thai")).isEqualTo("bi_khoa");
+        assertThat(((Number) tk.get("moc_thu_hoi")).longValue()).isEqualTo(1L);
+        Integer phienConHieuLuc = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM se214.phien_xac_thuc WHERE tai_khoan_id = ? AND thu_hoi_luc IS NULL",
+                Integer.class, chu.id()
+        );
+        assertThat(phienConHieuLuc).isZero();
+        Integer phienKhoa = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM se214.phien_xac_thuc WHERE tai_khoan_id = ? AND ly_do_thu_hoi = 'khoa_tai_khoan'",
+                Integer.class, chu.id()
+        );
+        assertThat(phienKhoa).isEqualTo(2);
+        assertThat(phienThuHaiCuaChu.cookie()).isNotEqualTo(chu.cookie());
+
+        Map<String, Object> phieuDb = jdbcTemplate.queryForMap(
+                "SELECT trang_thai, nguoi_quyet_dinh_id, quyet_dinh_luc FROM se214.yeu_cau_khoa_tai_khoan WHERE id = ?",
+                phieu.id()
+        );
+        assertThat(phieuDb.get("trang_thai")).isEqualTo("da_duyet");
+        assertThat(phieuDb.get("nguoi_quyet_dinh_id")).isEqualTo(admin.id());
+        assertThat(((Timestamp) phieuDb.get("quyet_dinh_luc")).toInstant()).isEqualTo(T0);
+
+        // AC-09.3: trạng thái tin không đổi khi khóa
+        Integer tinVanDaDuyet = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM se214.tin_bat_dong_san WHERE chu_id = ? AND trang_thai = 'da_duyet'",
+                Integer.class, chu.id()
+        );
+        assertThat(tinVanDaDuyet).isEqualTo(3);
+
+        List<String> hanhDong = jdbcTemplate.queryForList(
+                "SELECT hanh_dong FROM se214.nhat_ky_kiem_toan WHERE tai_khoan_muc_tieu_id = ? ORDER BY thoi_diem, hanh_dong",
+                String.class, chu.id()
+        );
+        assertThat(hanhDong).containsExactlyInAnyOrder("tao_yeu_cau_khoa", "khoa_tai_khoan");
+
+        // Retry cùng ý định: không tăng moc_thu_hoi lần hai, không ghi đúp audit
+        yeuCauKhoaService().quyetDinhYeuCauKhoa(
+                admin.cookie(), phieu.id(), "pg-quyet-" + phieu.id(),
+                Map.of("quyetDinh", "chap_thuan", "lyDo", "Vi phạm lặp lại")
+        );
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT moc_thu_hoi FROM se214.tai_khoan WHERE id = ?", Long.class, chu.id())).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM se214.nhat_ky_kiem_toan WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'khoa_tai_khoan'",
+                Integer.class, chu.id())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("TS2-045: hai Admin quyết định cùng phiếu đồng thời -> đúng một thành công, người sau 409 YEU_CAU_KHOA_DA_XU_LY")
+    void haiAdminQuyetDinhDongThoi() throws Exception {
+        Phien admin1 = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien admin2 = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien kdv = taoTaiKhoanVaPhien(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        Phien nguoiGui = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        taoBaTinViPham(chu, kdv, nguoiGui);
+        YeuCauKhoaTaiKhoan phieu = yeuCauKhoaService().taoYeuCauKhoa(
+                kdv.cookie(), "pg-dt-" + chu.id(),
+                Map.of("taiKhoanBiDeXuatId", chu.id().toString(), "lyDo", "Đủ ba tin")
+        );
+
+        List<Object> ketQua = chayDongThoi(List.of(
+                () -> yeuCauKhoaService().quyetDinhYeuCauKhoa(admin1.cookie(), phieu.id(), "a1-" + phieu.id(),
+                        Map.of("quyetDinh", "chap_thuan", "lyDo", "Khóa")),
+                () -> yeuCauKhoaService().quyetDinhYeuCauKhoa(admin2.cookie(), phieu.id(), "a2-" + phieu.id(),
+                        Map.of("quyetDinh", "tu_choi", "lyDo", "Không khóa"))
+        ));
+
+        long thanhCong = ketQua.stream().filter(KetQuaQuyetDinhYeuCauKhoa.class::isInstance).count();
+        List<Object> loi = ketQua.stream().filter(AdminConflictException.class::isInstance).toList();
+        assertThat(thanhCong).isEqualTo(1);
+        assertThat(loi).hasSize(1);
+        assertThat(((AdminConflictException) loi.get(0)).getMaLoi()).isEqualTo("YEU_CAU_KHOA_DA_XU_LY");
+
+        String trangThaiPhieu = jdbcTemplate.queryForObject(
+                "SELECT trang_thai FROM se214.yeu_cau_khoa_tai_khoan WHERE id = ?", String.class, phieu.id()
+        );
+        String trangThaiTk = jdbcTemplate.queryForObject(
+                "SELECT trang_thai FROM se214.tai_khoan WHERE id = ?", String.class, chu.id()
+        );
+        assertThat(trangThaiTk).isEqualTo("da_duyet".equals(trangThaiPhieu) ? "bi_khoa" : "hoat_dong");
+    }
+
+    @Test
     @DisplayName("TS2-040: hai KDV gửi phiếu cho cùng tài khoản đồng thời -> đúng một phiếu cho_admin")
     void haiKdvGuiPhieuDongThoi() throws Exception {
         Phien kdv1 = taoTaiKhoanVaPhien(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
@@ -115,8 +241,8 @@ class PostgreSqlQuanTriTests {
     }
 
     @Test
-    @DisplayName("TS2-056/058: PATCH vai trò ghi audit + yeu_cau_ghi trên PostgreSQL")
-    void capNhatTrenPostgres() {
+    @DisplayName("TS2-047/056/058: PATCH vai trò và mở khóa ghi audit + yeu_cau_ghi trên PostgreSQL")
+    void capNhatVaMoKhoaTrenPostgres() {
         Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
         Phien u1 = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
 
@@ -127,14 +253,28 @@ class PostgreSqlQuanTriTests {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT vai_tro FROM se214.tai_khoan WHERE id = ?", String.class, u1.id())).isEqualTo("kiem_duyet_vien");
 
+        permissionAndCsrfService.khoaTaiKhoanNguyenTu(u1.id(), T0);
+        TaiKhoanQuanTri sauMo = taiKhoanService().moKhoaTaiKhoan(
+                admin.cookie(), u1.id(), "pg-mo-" + u1.id(),
+                Map.of("lyDo", "Chấp thuận kháng cáo", "canCuEmail", "Email kháng cáo #PG")
+        );
+        assertThat(sauMo.trangThai()).isEqualTo("hoat_dong");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT moc_thu_hoi FROM se214.tai_khoan WHERE id = ?", Long.class, u1.id())).isEqualTo(1L);
+
         List<Map<String, Object>> audit = jdbcTemplate.queryForList(
-                "SELECT hanh_dong FROM se214.nhat_ky_kiem_toan WHERE tai_khoan_muc_tieu_id = ? AND tin_id IS NULL",
+                "SELECT hanh_dong, ly_do, du_lieu_truoc_sau::text AS json FROM se214.nhat_ky_kiem_toan"
+                        + " WHERE tai_khoan_muc_tieu_id = ? AND tin_id IS NULL ORDER BY thoi_diem, hanh_dong",
                 u1.id()
         );
-        assertThat(audit).extracting(r -> r.get("hanh_dong")).containsExactly("cap_nhat_tai_khoan");
+        assertThat(audit).extracting(r -> r.get("hanh_dong"))
+                .containsExactlyInAnyOrder("cap_nhat_tai_khoan", "mo_khoa_tai_khoan");
+        assertThat(audit.stream().filter(r -> "mo_khoa_tai_khoan".equals(r.get("hanh_dong")))
+                .map(r -> (String) r.get("json")).findFirst().orElseThrow()).contains("Email kháng cáo #PG");
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM se214.yeu_cau_ghi WHERE tai_khoan_id = ? AND loai_thao_tac = 'cap_nhat_tai_khoan_quan_tri'",
-                Integer.class, admin.id())).isEqualTo(1);
+                "SELECT COUNT(*) FROM se214.yeu_cau_ghi WHERE tai_khoan_id = ? AND loai_thao_tac IN"
+                        + " ('cap_nhat_tai_khoan_quan_tri', 'mo_khoa_tai_khoan')",
+                Integer.class, admin.id())).isEqualTo(2);
     }
 
     // ================================================================== Fixture
