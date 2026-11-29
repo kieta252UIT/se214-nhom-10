@@ -1,0 +1,270 @@
+package com.realestates.backend.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.realestates.backend.admin.application.QuanTriTaiKhoanService;
+import com.realestates.backend.admin.controller.QuanTriPayloadReader;
+import com.realestates.backend.admin.controller.QuanTriTaiKhoanController;
+import com.realestates.backend.admin.exception.AdminExceptionHandler;
+import com.realestates.backend.admin.infrastructure.InMemoryQuanTriTaiKhoanRepository;
+import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
+import com.realestates.backend.auth.controller.CsrfAndOriginProtectionFilter;
+import com.realestates.backend.auth.domain.PhienXacThuc;
+import com.realestates.backend.auth.domain.TaiKhoan;
+import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
+import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
+import com.realestates.backend.auth.exception.AuthExceptionHandler;
+import com.realestates.backend.auth.exception.AuthSessionSecurityExceptionHandler;
+import com.realestates.backend.auth.infrastructure.DefaultAuthBrowserSessionLifecycleAdapter;
+import com.realestates.backend.auth.infrastructure.InMemoryPhienXacThucRepository;
+import com.realestates.backend.auth.infrastructure.InMemoryTaiKhoanRepository;
+import com.realestates.backend.config.AuthSessionCookieConfig;
+import com.realestates.backend.exception.GlobalApiExceptionHandler;
+import com.realestates.backend.listing.domain.ChuanHoaJson;
+import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Kiểm thử API nhánh Quản trị (S2-07; UC-15/16) với kho trong bộ nhớ.
+ * Truy vết TSP-S2: TS2-053..TS2-059. Khóa dòng/ACID thật nằm ở PostgreSqlQuanTriTests.
+ */
+class QuanTriApiTests {
+
+    private static final String ORIGIN = "https://localhost";
+    private static final String CSRF_SECRET = "TEST_CSRF_HMAC_SECRET_KEY_32_BYTES_MINIMUM";
+    private static final Instant T0 = Instant.parse("2026-11-28T03:00:00Z");
+
+    private InMemoryTaiKhoanRepository taiKhoanRepository;
+    private InMemoryPhienXacThucRepository phienXacThucRepository;
+    private DefaultAuthBrowserSessionLifecycleAdapter sessionLifecycleAdapter;
+    private AuthSessionCookieConfig cookieConfig;
+    private CurrentPermissionAndCsrfService permissionAndCsrfService;
+    private InMemoryQuanTriTaiKhoanRepository quanTriRepository;
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        taiKhoanRepository = new InMemoryTaiKhoanRepository();
+        phienXacThucRepository = new InMemoryPhienXacThucRepository();
+        sessionLifecycleAdapter = new DefaultAuthBrowserSessionLifecycleAdapter(CSRF_SECRET, phienXacThucRepository);
+        cookieConfig = taoCookieConfig();
+        permissionAndCsrfService = new CurrentPermissionAndCsrfService(
+                taiKhoanRepository, phienXacThucRepository, sessionLifecycleAdapter, List.of(ORIGIN)
+        );
+        quanTriRepository = new InMemoryQuanTriTaiKhoanRepository(taiKhoanRepository);
+        Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
+        QuanTriTaiKhoanService taiKhoanService =
+                new QuanTriTaiKhoanService(permissionAndCsrfService, quanTriRepository, taiKhoanRepository, clock);
+        QuanTriPayloadReader reader = new QuanTriPayloadReader(new ObjectMapper());
+        mockMvc = MockMvcBuilders.standaloneSetup(
+                        new QuanTriTaiKhoanController(taiKhoanService, cookieConfig, reader)
+                )
+                .setControllerAdvice(
+                        new AuthSessionSecurityExceptionHandler(),
+                        new AuthExceptionHandler(),
+                        new AdminExceptionHandler(),
+                        new GlobalApiExceptionHandler()
+                )
+                .addFilters(new CsrfAndOriginProtectionFilter(permissionAndCsrfService, cookieConfig))
+                .build();
+    }
+
+    // ================================================================== UC-15/16
+
+    @Test
+    @DisplayName("TS2-053: chỉ Admin hoạt động xem danh sách; không lộ supabaseAuthUserId/mocThuHoi")
+    void danhSachTaiKhoanChiChoAdmin() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.BI_KHOA);
+
+        mockMvc.perform(get("/api/admin/accounts"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.maLoi").value("CHUA_DANG_NHAP"));
+        mockMvc.perform(get("/api/admin/accounts").cookie(phien(kdv)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        mockMvc.perform(get("/api/admin/accounts").cookie(phien(admin)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(jsonPath("$.tongSo").value(3))
+                .andExpect(jsonPath("$.noiDung[0].supabaseAuthUserId").doesNotExist())
+                .andExpect(jsonPath("$.noiDung[0].mocThuHoi").doesNotExist());
+        mockMvc.perform(get("/api/admin/accounts").param("trangThai", "bi_khoa").cookie(phien(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tongSo").value(1))
+                .andExpect(jsonPath("$.noiDung[0].trangThai").value("bi_khoa"));
+        mockMvc.perform(get("/api/admin/accounts").param("vaiTro", "sieu_admin").cookie(phien(admin)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        mockMvc.perform(get("/api/admin/accounts").param("kichThuoc", "51").cookie(phien(admin)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("TS2-054/057: RBAC trước allowlist; trường ngoài {hoTen, soDienThoai, vaiTro} bị 400")
+    void capNhatKiemQuyenTruocAllowlist() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture u1 = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        Map<String, Object> bodyLa = Map.of("email", "moi@example.test");
+
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", u1.id()), kdv, "k1", bodyLa))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", u1.id()), admin, "k1", bodyLa))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        for (String truong : List.of("trangThai", "mocThuHoi", "supabaseAuthUserId", "id")) {
+            mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", u1.id()), admin, "k-" + truong,
+                            Map.of(truong, "x")))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", u1.id()), admin, null, Map.of("hoTen", "Tên mới")))
+                .andExpect(status().isBadRequest());
+        assertThat(taiKhoanRepository.findById(u1.id()).orElseThrow().getHoTen()).isEqualTo("Người thử");
+    }
+
+    @Test
+    @DisplayName("TS2-056: cấp quyền KDV có hiệu lực ở request kế tiếp; audit cap_nhat_tai_khoan")
+    void capVaiTroVaHoSo() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture u1 = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("vaiTro", "kiem_duyet_vien");
+        body.put("hoTen", "  Kiểm duyệt viên mới  ");
+        body.put("soDienThoai", null);
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", u1.id()), admin, "cap-kdv", body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vaiTro").value("kiem_duyet_vien"))
+                .andExpect(jsonPath("$.hoTen").value("Kiểm duyệt viên mới"))
+                .andExpect(jsonPath("$.soDienThoai").isEmpty());
+
+        TaiKhoan sau = taiKhoanRepository.findById(u1.id()).orElseThrow();
+        assertThat(sau.getVaiTro()).isEqualTo(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        assertThat(sau.getMocThuHoi()).isZero();
+        // Phiên cũ của U1 vẫn hợp lệ và mang vai trò mới đọc từ kho chính
+        assertThat(permissionAndCsrfService.kiemTraPhienVaQuyenHienTai(u1.cookie()).getVaiTro())
+                .isEqualTo(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        assertThat(quanTriRepository.cacHanhDongNhatKy()).containsExactly("cap_nhat_tai_khoan");
+    }
+
+    @Test
+    @DisplayName("TS2-059 (S2-02): Admin không tự hạ quyền; vẫn được sửa hồ sơ của chính mình")
+    void khongTuHaQuyen() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", admin.id()), admin, "tu-ha",
+                        Map.of("vaiTro", "nguoi_dung")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_THE_TU_HA_QUYEN"));
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", admin.id()), admin, "sua-ten",
+                        Map.of("hoTen", "Admin đổi tên")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vaiTro").value("quan_tri_vien"));
+    }
+
+    @Test
+    @DisplayName("Replay PATCH: cùng khóa cùng nội dung trả lại kết quả cũ; khác nội dung 409 XUNG_DOT_MA_Y_DINH; 404 khi không có tài khoản")
+    void replayCapNhat() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture u1 = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", u1.id()), admin, "r1", Map.of("hoTen", "Tên A")))
+                .andExpect(status().isOk());
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", u1.id()), admin, "r1", Map.of("hoTen", "Tên A")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hoTen").value("Tên A"));
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", u1.id()), admin, "r1", Map.of("hoTen", "Tên B")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.maLoi").value("XUNG_DOT_MA_Y_DINH"));
+        assertThat(quanTriRepository.cacHanhDongNhatKy()).hasSize(1);
+
+        mockMvc.perform(ghi(patch("/api/admin/accounts/{id}", UUID.randomUUID()), admin, "r2", Map.of("hoTen", "X")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_TIM_THAY"));
+    }
+
+    // ================================================================== UC-18
+
+    // ================================================================== UC-14b
+
+    // ================================================================== UC-17
+
+    // ================================================================== Tiện ích
+
+    private MockHttpServletRequestBuilder ghi(
+            MockHttpServletRequestBuilder builder, Fixture nguoiGoi, String idempotencyKey, Map<String, Object> body
+    ) {
+        String csrf = sessionLifecycleAdapter.issueSessionCsrfToken(nguoiGoi.cookie());
+        MockHttpServletRequestBuilder b = builder
+                .header(HttpHeaders.ORIGIN, ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .cookie(
+                        new Cookie(cookieConfig.getSessionCookieName(), nguoiGoi.cookie()),
+                        new Cookie(cookieConfig.getCsrfCookieName(), csrf)
+                )
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(ChuanHoaJson.toJsonString(body));
+        if (idempotencyKey != null) {
+            b = b.header("Idempotency-Key", idempotencyKey);
+        }
+        return b;
+    }
+
+    private Cookie phien(Fixture f) {
+        return new Cookie(cookieConfig.getSessionCookieName(), f.cookie());
+    }
+
+    private Fixture tao(VaiTroTaiKhoan vaiTro, TrangThaiTaiKhoan trangThai) {
+        UUID id = UUID.randomUUID();
+        taiKhoanRepository.save(TaiKhoan.khoiPhucTuLuuTru(
+                id, UUID.randomUUID(), "u-" + id + "@example.test", "Người thử", "0901234567",
+                vaiTro, trangThai, true, 0L, "san_sang", null, T0, T0, T0
+        ));
+        String rawCookie = "sess-" + UUID.randomUUID();
+        phienXacThucRepository.save(new PhienXacThuc(
+                UUID.randomUUID(), id, sessionLifecycleAdapter.hashSessionCookie(rawCookie), 0L, T0, null, null,
+                UUID.randomUUID(), "access".getBytes(StandardCharsets.UTF_8), "refresh".getBytes(StandardCharsets.UTF_8),
+                T0.plusSeconds(3600), "v1", 0L, null, null, false
+        ));
+        return new Fixture(id, rawCookie);
+    }
+
+    private static AuthSessionCookieConfig taoCookieConfig() {
+        AuthSessionCookieConfig config = new AuthSessionCookieConfig();
+        ReflectionTestUtils.setField(config, "cookieSecure", true);
+        ReflectionTestUtils.setField(config, "sessionCookieName", AuthSessionCookieConfig.SESSION_COOKIE_NAME);
+        ReflectionTestUtils.setField(config, "sessionMaxAgeSeconds", AuthSessionCookieConfig.SESSION_MAX_AGE_SECONDS);
+        ReflectionTestUtils.setField(config, "csrfCookieName", AuthSessionCookieConfig.CSRF_COOKIE_NAME);
+        ReflectionTestUtils.setField(config, "sessionPersistent", true);
+        return config;
+    }
+
+    private record Fixture(UUID id, String cookie) {
+    }
+}
