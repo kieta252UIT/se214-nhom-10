@@ -9,8 +9,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.realestates.backend.admin.application.QuanTriTaiKhoanService;
+import com.realestates.backend.admin.application.YeuCauKhoaService;
+import com.realestates.backend.admin.controller.KdvYeuCauKhoaController;
 import com.realestates.backend.admin.controller.QuanTriPayloadReader;
 import com.realestates.backend.admin.controller.QuanTriTaiKhoanController;
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.SuKienViPhamRow;
 import com.realestates.backend.admin.exception.AdminExceptionHandler;
 import com.realestates.backend.admin.infrastructure.InMemoryQuanTriTaiKhoanRepository;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
@@ -48,8 +51,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Kiểm thử API nhánh Quản trị (S2-07; UC-15/16) với kho trong bộ nhớ.
- * Truy vết TSP-S2: TS2-053..TS2-059. Khóa dòng/ACID thật nằm ở PostgreSqlQuanTriTests.
+ * Kiểm thử API nhánh Quản trị (S2-07, S2-08; UC-14b, UC-15/16) với kho trong bộ nhớ.
+ * Truy vết TSP-S2: TS2-038..TS2-042, TS2-053..TS2-059. Khóa dòng/ACID thật nằm ở PostgreSqlQuanTriTests.
  */
 class QuanTriApiTests {
 
@@ -78,9 +81,11 @@ class QuanTriApiTests {
         Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
         QuanTriTaiKhoanService taiKhoanService =
                 new QuanTriTaiKhoanService(permissionAndCsrfService, quanTriRepository, taiKhoanRepository, clock);
+        YeuCauKhoaService yeuCauKhoaService = new YeuCauKhoaService(permissionAndCsrfService, quanTriRepository, clock);
         QuanTriPayloadReader reader = new QuanTriPayloadReader(new ObjectMapper());
         mockMvc = MockMvcBuilders.standaloneSetup(
-                        new QuanTriTaiKhoanController(taiKhoanService, cookieConfig, reader)
+                        new QuanTriTaiKhoanController(taiKhoanService, cookieConfig, reader),
+                        new KdvYeuCauKhoaController(yeuCauKhoaService, cookieConfig, reader)
                 )
                 .setControllerAdvice(
                         new AuthSessionSecurityExceptionHandler(),
@@ -213,9 +218,81 @@ class QuanTriApiTests {
 
     // ================================================================== UC-14b
 
+    @Test
+    @DisplayName("TS2-038/039/042: dưới 3 tin vi phạm bị 409; đủ 3 tạo đúng 1 phiếu cho_admin kèm snapshot căn cứ")
+    void kdvTaoPhieuKhoa() throws Exception {
+        Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture u1 = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture chu = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        themViPham(chu, T0.minusSeconds(300));
+        themViPham(chu, T0.minusSeconds(200));
+        Map<String, Object> body = Map.of("taiKhoanBiDeXuatId", chu.id().toString(), "lyDo", "Đủ ba tin vi phạm");
+
+        mockMvc.perform(ghi(post("/api/moderation/lock-requests"), u1, "p0", body))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(ghi(post("/api/moderation/lock-requests"), kdv, "p1", body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.maLoi").value("CHUA_DU_DIEU_KIEN_DE_XUAT_KHOA"));
+
+        UUID sk3 = themViPham(chu, T0.minusSeconds(100));
+        Map<String, Object> bodyChon = Map.of(
+                "taiKhoanBiDeXuatId", chu.id().toString(),
+                "lyDo", "Đủ ba tin vi phạm",
+                "suKienViPhamIds", List.of(sk3.toString())
+        );
+        mockMvc.perform(ghi(post("/api/moderation/lock-requests"), kdv, "p2", bodyChon))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.trangThai").value("cho_admin"))
+                .andExpect(jsonPath("$.taiKhoanBiDeXuat.id").value(chu.id().toString()))
+                .andExpect(jsonPath("$.canCu.soTinViPham").value(3))
+                .andExpect(jsonPath("$.canCu.suKienViPham.length()").value(3))
+                .andExpect(jsonPath("$.canCu.suKienViPhamDaChon[0]").value(sk3.toString()));
+
+        // Retry đúng ý định trả lại phiếu cũ; ý định mới bị chặn vì đã có phiếu chờ
+        mockMvc.perform(ghi(post("/api/moderation/lock-requests"), kdv, "p2", bodyChon))
+                .andExpect(status().isCreated());
+        mockMvc.perform(ghi(post("/api/moderation/lock-requests"), kdv, "p3", body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.maLoi").value("YEU_CAU_KHOA_DANG_CHO"));
+        assertThat(quanTriRepository.cacHanhDongNhatKy()).containsExactly("tao_yeu_cau_khoa");
+    }
+
+    @Test
+    @DisplayName("UC-14b: không đề xuất khóa Admin (403); sự kiện vi phạm của người khác trong suKienViPhamIds bị 400")
+    void kdvKhongDeXuatAdminVaKiemSuKien() throws Exception {
+        Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture chu = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture khac = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        for (int i = 0; i < 3; i++) {
+            themViPham(chu, T0.minusSeconds(100 + i));
+        }
+        UUID skKhac = themViPham(khac, T0.minusSeconds(50));
+
+        mockMvc.perform(ghi(post("/api/moderation/lock-requests"), kdv, "a1",
+                        Map.of("taiKhoanBiDeXuatId", admin.id().toString(), "lyDo", "Thử")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        mockMvc.perform(ghi(post("/api/moderation/lock-requests"), kdv, "a2",
+                        Map.of("taiKhoanBiDeXuatId", chu.id().toString(), "lyDo", "Thử",
+                                "suKienViPhamIds", List.of(skKhac.toString()))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(ghi(post("/api/moderation/lock-requests"), kdv, "a3",
+                        Map.of("taiKhoanBiDeXuatId", UUID.randomUUID().toString(), "lyDo", "Thử")))
+                .andExpect(status().isNotFound());
+    }
+
     // ================================================================== UC-17
 
     // ================================================================== Tiện ích
+
+    private UUID themViPham(Fixture chu, Instant thoiDiem) {
+        UUID id = UUID.randomUUID();
+        quanTriRepository.themSuKienViPham(chu.id(), new SuKienViPhamRow(
+                id, UUID.randomUUID(), UUID.randomUUID(), thoiDiem, List.of(UUID.randomUUID())
+        ));
+        return id;
+    }
 
     private MockHttpServletRequestBuilder ghi(
             MockHttpServletRequestBuilder builder, Fixture nguoiGoi, String idempotencyKey, Map<String, Object> body
