@@ -38,6 +38,7 @@ public class GoiYApplicationService {
     private final CurrentPermissionAndCsrfService permissionAndCsrfService;
     private final KiemTraTinChoGoiYPort kiemTraTinPort;
     private final DiemGoiYRepository diemGoiYRepository;
+    private final TrangThaiJobGoiYPort trangThaiJobPort;
     private final ThuatToanTinhDiemGoiY thuatToanTinhDiem;
     private final Clock clock;
     private final Random random;
@@ -46,9 +47,26 @@ public class GoiYApplicationService {
     public GoiYApplicationService(
             CurrentPermissionAndCsrfService permissionAndCsrfService,
             KiemTraTinChoGoiYPort kiemTraTinPort,
+            DiemGoiYRepository diemGoiYRepository,
+            @Autowired(required = false) TrangThaiJobGoiYPort trangThaiJobPort
+    ) {
+        this(
+                permissionAndCsrfService,
+                kiemTraTinPort,
+                diemGoiYRepository,
+                trangThaiJobPort,
+                new ThuatToanTinhDiemGoiY(),
+                Clock.systemUTC(),
+                new Random()
+        );
+    }
+
+    public GoiYApplicationService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
             DiemGoiYRepository diemGoiYRepository
     ) {
-        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, new ThuatToanTinhDiemGoiY(), Clock.systemUTC(), new Random());
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, null);
     }
 
     public GoiYApplicationService(
@@ -59,9 +77,30 @@ public class GoiYApplicationService {
             Clock clock,
             Random random
     ) {
+        this(
+                permissionAndCsrfService,
+                kiemTraTinPort,
+                diemGoiYRepository,
+                null,
+                thuatToanTinhDiem,
+                clock,
+                random
+        );
+    }
+
+    public GoiYApplicationService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
+            DiemGoiYRepository diemGoiYRepository,
+            TrangThaiJobGoiYPort trangThaiJobPort,
+            ThuatToanTinhDiemGoiY thuatToanTinhDiem,
+            Clock clock,
+            Random random
+    ) {
         this.permissionAndCsrfService = Objects.requireNonNull(permissionAndCsrfService, "permissionAndCsrfService không được null");
         this.kiemTraTinPort = Objects.requireNonNull(kiemTraTinPort, "kiemTraTinPort không được null");
         this.diemGoiYRepository = Objects.requireNonNull(diemGoiYRepository, "diemGoiYRepository không được null");
+        this.trangThaiJobPort = trangThaiJobPort;
         this.thuatToanTinhDiem = Objects.requireNonNull(thuatToanTinhDiem, "thuatToanTinhDiem không được null");
         this.clock = Objects.requireNonNull(clock, "clock không được null");
         this.random = Objects.requireNonNull(random, "random không được null");
@@ -257,6 +296,10 @@ public class GoiYApplicationService {
 
     private Map<UUID, BigDecimal> layMapDiemNen(UUID taiKhoanId) {
         if (taiKhoanId == null) {
+            return Collections.emptyMap();
+        }
+        // AC-03.3: Nếu Job nền đang ở trạng thái lỗi / Fallback -> kích hoạt Fallback hợp lệ "Gần trước, mới sau"
+        if (trangThaiJobPort != null && trangThaiJobPort.isDangKichHoatFallback()) {
             return Collections.emptyMap();
         }
         try {
