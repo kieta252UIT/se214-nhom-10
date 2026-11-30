@@ -109,6 +109,7 @@ class ConcurrencyRaceConditionTest {
         } finally {
             // 5. Dọn dẹp dữ liệu thử nghiệm theo đúng thứ tự khóa ngoại (FK) tránh tồn đọng rác ở local
             jdbcTemplate.update("DELETE FROM se214.han_muc_thang WHERE tai_khoan_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM se214.vi_dien_tu WHERE tai_khoan_id = ?", userId);
             jdbcTemplate.update("DELETE FROM se214.tai_khoan WHERE id = ?", userId);
         }
     }
