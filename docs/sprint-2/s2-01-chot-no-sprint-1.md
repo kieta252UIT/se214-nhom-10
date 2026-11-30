@@ -57,14 +57,33 @@ Kiểm tĩnh trên SE214 xác nhận truy vấn chủ tin đang loại `da_xoa` 
 | N06 | `TS1-019`, `TS1-030` | AC-09.1/09.2 · AC-06.2 · BR-01 | Khoa Phạm | 1,0 | S2-14 · TS2-04/08 | Dùng hai phiên của một tài khoản thử và ảnh đúng quyền. Khóa rồi thử thao tác với cookie cũ, kiểm UI đăng xuất, mở khóa cần phiên mới và người ngoài không đọc ảnh riêng. Phần ảnh khiếu nại được kiểm theo TS3-08. |
 | N07 | `TS1-034`, `TS1-037` | AC-05.2/05.4 · AC-07.3 · AC-08.3 · BR-08 | Khoa Phạm | 1,0 | S2-16 · phối hợp S2-13 | Trên fixture có gói, ví, sổ và báo cáo chờ, kiểm sửa/từ chối/duyệt lại giữ thời lượng theo luật. Khi chủ xóa, báo cáo chờ đóng đúng lý do, không phát sinh lần hoàn hoặc vi phạm. Lưu snapshot sổ, gói và audit. |
 | N08 | `TS1-040`, `TS1-065` | AC-04.3 · AC-05.1/05.4 | Khoa Phạm | 1,0 | S2-17 · tin và kiểm duyệt | Xử lý chung một nguyên nhân cho hai mã. Truy vấn danh sách chủ tin của SE214 đang loại da_xoa. Kiểm chủ hoạt động đọc được tin xóa/gỡ ở chế độ chỉ đọc, khách/người dùng khác không đọc được và không có thao tác khôi phục. |
-| N09 | `TS1-041`, `S1-SE347-08`, `S1-SE347-12` | FR-07 · UC-13 · AC-08.2 ở hàng chờ báo cáo | Khoa Phạm | 1,0 | S2-08 · phối hợp S2-17 | Kiểm đúng bản và ketQuaSoBo trên hàng chờ duyệt tin. Với fixture 51 tin, mở tin trang sau và xác nhận chi tiết giữ đúng ID khi danh sách tải lại. Hàng chờ báo cáo theo phiên bản đã duyệt gần nhất kiểm riêng bằng TS2-05. |
+| N09 | `TS1-041`, `S1-SE347-08`, `S1-SE347-12` | FR-07 · UC-13 · hàng chờ duyệt tin | Khoa Phạm | 1,0 | S2-08 · phối hợp S2-17 | Kiểm hàng chờ **duyệt tin** (khác hàng chờ báo cáo vi phạm `S2-08` kiểm bằng `TS2-05`). Với `S1-SE347-08`: dùng 51 tin chờ, mở trực tiếp một tin ngoài trang đầu (`openId`) rồi tải lại danh sách, so ID tin và phiên bản trên phiếu với dữ liệu đã chọn (UI có xử lý `openId`, cần chạy lại trên trình duyệt). Với `S1-SE347-12`: mở phiếu có kết quả sơ bộ, so nội dung hiển thị với `ketQuaSoBo` từ API (DTO backend và type frontend đã có, chưa xác nhận màn hình hiển thị đúng giá trị). |
 | N10 | `TS1-044`, `TS1-047` | AC-07.1/07.3 · AC-05.2 · NFR-04 | Kiệt Cao | 0,5 | S2-13 · TS2-05/06 | Kiểm từ chối bản sửa có lý do giữ gói và không thay số vi phạm. Kiểm luồng báo cáo có thông báo đã commit, giữ kết quả khi lỗi sau commit. Biến thể gửi thông báo của quyết định duyệt tin chờ điểm gửi tương ứng và kiểm lại trong S3-16. |
 | N11 | `TS1-058`, `S1-SE347-06` | AC-02.4 · AC-03.3 · BR-01 | Khoa Nguyễn | 0,5 | S2-17 · gợi ý/tìm kiếm | Trong smoke Trang chủ/tìm kiếm, phân biệt danh sách rỗng hợp lệ với lỗi API, kiểm khu tài trợ độc lập và ảnh thật. Kịch bản map ngắt kết nối chờ adapter. Ghi rõ chế độ bản đồ của lượt chạy. |
-| N12 | `S1-SE347-05` | TS1-012/016/032/041 · AC-09 · UC-15/16 | Sang | 0,5 | S2-17 · quản trị | Kiểm tuyến theo vai trò, chặn hành động người dùng ở màn KDV/QTV và ghi mã HTTP theo luật từng API. Biến thể GET danh sách riêng của KDV/QTV cần oracle theo API đang nghiệm thu trước khi kết luận 200 hay 403. |
+| N12 | `S1-SE347-05` | TS1-012/016/032/041 · AC-09 · UC-15/16 | Sang | 0,5 | S2-17 · quản trị | Kiểm tuyến theo vai trò, chặn hành động người dùng ở màn KDV/QTV và lưu response từng cặp vai trò–URL ở lượt chạy hồi quy theo bảng kỳ vọng `origin/main` `aeaf888` bên dưới (`GET /api/me/listings`: KDV `200`, QTV `200`; `GET /api/me/favorites`: KDV `403`, QTV `403`; `GET /api/moderation/listings`: KDV `200`, QTV `403`). Ca 6 phiên trình duyệt cần bằng chứng riêng. |
 | N13 | `S1-SE347-11` | TS1-061/062/063 · AC-04.2 · AC-03.2 | Khoa Nguyễn | 0,5 | S2-17 · gợi ý/yêu thích | Tin ở trang sau của danh sách đã lưu. Khi dữ liệu chưa về, thao tác chờ trạng thái. Khi đã lưu, bỏ lưu gửi đúng DELETE. Lưu request và kiểm hồi quy tương tác gợi ý theo API hiện tại. |
 | N14 | `TS1-064` | FR-01/02/04/07/15 · tích hợp TS2-14 | Khoa Phạm | 1,0 | S2-17 · điều phối hồi quy | Sau các smoke theo module, dùng cùng tin QA để đăng → duyệt → tìm/xem ảnh → lưu/bỏ lưu. Lưu Run-ID theo commit bản ghép. Chặng email mới của ca đầy đủ chạy cùng N04 khi có hộp thư test. |
 
 **Giờ còn lại ước lượng** 13,0 giờ cho 14 nhóm S2. Trong đó 10,0 giờ thuộc các dòng đã giao, 3,0 giờ là phần Auth phát sinh N04/N05. Các giờ này là thời gian người rà, sửa và kiểm lại sau thời điểm chốt. Tổng kế hoạch gốc 81 giờ vẫn là mốc trước rà. Các giờ phát sinh được ghi riêng để nhóm thấy phần tăng.
+
+### Bảng chốt bổ sung ngày 30/11/2026 cho `N12` và `N09`
+
+#### Kỳ vọng `N12` (`S1-SE347-05`) theo code `origin/main` (`aeaf888`)
+*(Với phiên hợp lệ, tài khoản `hoat_dong` và request hợp lệ; lưu response từng cặp vai trò–URL và thu thập riêng bằng chứng 6 phiên trình duyệt).*
+
+| GET | Kiểm duyệt viên | Quản trị viên | Dữ liệu hoặc quyền cần kiểm |
+| --- | ---: | ---: | --- |
+| `/api/me/listings` | `200` | `200` | Chỉ danh sách tin của chính tài khoản đang đăng nhập, có thể rỗng (`QuanLyTinService.layDanhSachTinCuaToi`). |
+| `/api/me/favorites` | `403` | `403` | Quyền xem danh sách yêu thích thuộc vai trò `nguoi_dung`. |
+| `/api/moderation/listings` | `200` | `403` | Chỉ `kiem_duyet_vien` có quyền xem hàng chờ duyệt tin. |
+
+#### Chi tiết kiểm `N09` trên hàng chờ duyệt tin
+*(Hàng chờ báo cáo vi phạm của `S2-08` kiểm riêng theo `TS2-05`; dùng mô tả dưới đây khi `Test-Specification-Sprint-1-SE347-v1.2.md` chưa có bản gốc xác minh trong repo).*
+
+| Ca | Cách kiểm | Tình trạng bằng chứng (`aeaf888`) |
+| --- | --- | --- |
+| `S1-SE347-08` | Dùng 51 tin chờ, mở trực tiếp một tin ngoài trang đầu (`openId`) rồi tải lại danh sách. So ID tin và phiên bản trên phiếu với dữ liệu đã chọn. | UI (`ModerationQueuePage.tsx`) có xử lý `openId` và gọi chi tiết theo ID. Cần chạy lại trên trình duyệt. |
+| `S1-SE347-12` | Mở phiếu có kết quả sơ bộ, so nội dung hiển thị với trường `ketQuaSoBo` từ API. | DTO backend (`TinQuanLy`) và kiểu dữ liệu frontend (`moderation.ts`) có trường này. Chưa xác nhận màn hình hiển thị đúng giá trị. |
 
 ## Nợ chuyển tiếp
 
