@@ -17,6 +17,7 @@ import com.realestates.backend.recommendation.application.GoiYApplicationService
 import com.realestates.backend.recommendation.application.ThuatToanTinhDiemGoiY;
 import com.realestates.backend.recommendation.application.TuongTacApplicationService;
 import com.realestates.backend.recommendation.controller.GoiYController;
+import com.realestates.backend.recommendation.controller.LuotXemTinController;
 import com.realestates.backend.recommendation.domain.DiemGoiY;
 import com.realestates.backend.recommendation.domain.ViTriToaDo;
 import com.realestates.backend.recommendation.infrastructure.InMemoryDiemGoiYRepository;
@@ -91,7 +92,12 @@ class GoiYApiTests {
                 cookieConfig
         );
 
-        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+        LuotXemTinController luotXemTinController = new LuotXemTinController(
+                tuongTacApplicationService,
+                cookieConfig
+        );
+
+        mockMvc = MockMvcBuilders.standaloneSetup(controller, luotXemTinController)
                 .setControllerAdvice(new ListingExceptionHandler())
                 .build();
 
@@ -156,6 +162,93 @@ class GoiYApiTests {
                 .andExpect(jsonPath("$.dungViTriMacDinh").value(false))
                 .andExpect(jsonPath("$.goiYTuNhien[0].tinId").value(tinThuongId.toString()))
                 .andExpect(jsonPath("$.goiYTuNhien[0].diemGoiY").value(98.5));
+    }
+
+    @Test
+    @DisplayName("API POST /api/listings/{listingId}/views - Khách xem tin -> trả 200 thanhCong: false, không ghi DB")
+    void testPostListingView_KhachXemTin_Tra200ThanhCongFalse() throws Exception {
+        Mockito.when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai(null))
+                .thenReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/listings/{listingId}/views", tinThuongId))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE))
+                .andExpect(jsonPath("$.thanhCong").value(false))
+                .andExpect(jsonPath("$.thongDiep").value("Khách hoặc vai trò không ghi nhận lịch sử"));
+
+        assertThat(lichSuXemRepository.findByTaiKhoanId(userId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("API POST /api/listings/{listingId}/views - Người dùng xem tin -> trả 200 thanhCong: true và ghi DB")
+    void testPostListingView_NguoiDungXemTin_Tra200ThanhCongTrue_VaGhiDB() throws Exception {
+        PrincipalPhienHienTai principal = new PrincipalPhienHienTai(
+                UUID.randomUUID(), userId, "hash", "user@test.com", "Test User", "0900000000",
+                VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true, 0L
+        );
+        Mockito.when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("token-123"))
+                .thenReturn(Optional.of(principal));
+
+        mockMvc.perform(post("/api/listings/{listingId}/views", tinThuongId)
+                        .cookie(new Cookie(sessionCookieName, "token-123")))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE))
+                .andExpect(jsonPath("$.thanhCong").value(true))
+                .andExpect(jsonPath("$.thongDiep").value("Đã ghi nhận tương tác"));
+
+        assertThat(lichSuXemRepository.findByTaiKhoanId(userId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("API POST /api/listings/{listingId}/views - KDV (Kiểm duyệt viên) xem tin -> trả 200 thanhCong: false, không ghi DB")
+    void testPostListingView_KiemDuyetVienXemTin_Tra200ThanhCongFalse_KhongGhiDB() throws Exception {
+        UUID kdvId = UUID.randomUUID();
+        PrincipalPhienHienTai principalKdv = new PrincipalPhienHienTai(
+                UUID.randomUUID(), kdvId, "hash", "kdv@test.com", "KDV User", "0900000001",
+                VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG, true, 0L
+        );
+        Mockito.when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("kdv-token"))
+                .thenReturn(Optional.of(principalKdv));
+
+        mockMvc.perform(post("/api/listings/{listingId}/views", tinThuongId)
+                        .cookie(new Cookie(sessionCookieName, "kdv-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.thanhCong").value(false))
+                .andExpect(jsonPath("$.thongDiep").value("Khách hoặc vai trò không ghi nhận lịch sử"));
+
+        assertThat(lichSuXemRepository.findByTaiKhoanId(kdvId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("API POST /api/listings/{listingId}/views - QTV (Quản trị viên) xem tin -> trả 200 thanhCong: false, không ghi DB")
+    void testPostListingView_QuanTriVienXemTin_Tra200ThanhCongFalse_KhongGhiDB() throws Exception {
+        UUID qtvId = UUID.randomUUID();
+        PrincipalPhienHienTai principalQtv = new PrincipalPhienHienTai(
+                UUID.randomUUID(), qtvId, "hash", "qtv@test.com", "QTV User", "0900000002",
+                VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG, true, 0L
+        );
+        Mockito.when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("qtv-token"))
+                .thenReturn(Optional.of(principalQtv));
+
+        mockMvc.perform(post("/api/listings/{listingId}/views", tinThuongId)
+                        .cookie(new Cookie(sessionCookieName, "qtv-token")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.thanhCong").value(false))
+                .andExpect(jsonPath("$.thongDiep").value("Khách hoặc vai trò không ghi nhận lịch sử"));
+
+        assertThat(lichSuXemRepository.findByTaiKhoanId(qtvId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("API POST /api/listings/{listingId}/views - Tin không công khai BR-01 -> trả 404 KHONG_TIM_THAY")
+    void testPostListingView_TinKhongCongKhai_Tra404() throws Exception {
+        UUID tinKhongTonTai = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/listings/{listingId}/views", tinKhongTonTai))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_TIM_THAY"));
     }
 
     @Test

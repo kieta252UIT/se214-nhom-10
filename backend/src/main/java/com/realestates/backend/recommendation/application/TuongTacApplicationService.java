@@ -2,6 +2,8 @@ package com.realestates.backend.recommendation.application;
 
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
+import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
+import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
 import com.realestates.backend.listing.exception.ListingNotFoundException;
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
@@ -45,19 +47,19 @@ public class TuongTacApplicationService {
     }
 
     /**
-     * Ghi nhận tương tác của người dùng theo quyền (FR-03, UC-03, Q28, BR-01).
-     * - Khách: Xem tin công khai bình thường, không ghi vào CSDL lich_su_xem định danh (trả về false).
-     * - Người dùng: Kiểm tra tin thỏa BR-01 và lưu lịch sử tương tác để cập nhật điểm gợi ý nền (trả về true).
+     * Ghi nhận tương tác xem tin theo quyền người dùng (FR-03, UC-03, Q28, BR-01, TS2-09, Ma trận #24):
+     * - Khách: Xem tin công khai bình thường, không ghi vào CSDL lich_su_xem (trả về false).
+     * - Người dùng (NGUOI_DUNG, hoạt động, đã xác minh email): Lưu lịch sử tương tác (trả về true).
+     * - Kiểm duyệt viên (KDV), Quản trị viên (QTV): Không ghi vào lịch sử tương tác người dùng (trả về false).
      * - Tin không tồn tại hoặc không thỏa BR-01: Báo lỗi KHONG_TIM_THAY (ListingNotFoundException).
      */
-    public boolean ghiNhanTuongTac(String rawSessionCookie, GhiNhanTuongTacRequest request) {
-        Objects.requireNonNull(request, "request không được null");
-        Objects.requireNonNull(request.tinId(), "tinId không được null");
+    public boolean ghiNhanTuongTac(String rawSessionCookie, UUID tinId) {
+        Objects.requireNonNull(tinId, "tinId không được null");
 
         Instant now = clock.instant();
 
         // BR-01: Tin đăng phải tồn tại và đang công khai hợp lệ
-        boolean tinHopLe = kiemTraTinPort.kiemTraTinHopLeCongKhai(request.tinId(), now);
+        boolean tinHopLe = kiemTraTinPort.kiemTraTinHopLeCongKhai(tinId, now);
         if (!tinHopLe) {
             throw new ListingNotFoundException();
         }
@@ -70,10 +72,25 @@ public class TuongTacApplicationService {
             return false; // Khách xem tin công khai, không gắn với tài khoản định danh
         }
 
-        UUID taiKhoanId = principalOpt.get().getTaiKhoanId();
-        LichSuXem lichSu = LichSuXem.taoMoi(taiKhoanId, request.tinId(), now);
+        PrincipalPhienHienTai principal = principalOpt.get();
+
+        // Ma trận #24 / TS2-09: Chỉ ghi nhận cho vai trò NGUOI_DUNG hợp lệ (hoạt động và đã xác minh email).
+        // Kiểm duyệt viên (KDV), Quản trị viên (QTV) hoặc tài khoản bị khóa/chưa xác minh không được ghi lịch sử xem.
+        if (principal.getVaiTro() != VaiTroTaiKhoan.NGUOI_DUNG
+                || principal.getTrangThai() != TrangThaiTaiKhoan.HOAT_DONG
+                || !principal.isEmailDaXacMinh()) {
+            return false;
+        }
+
+        UUID taiKhoanId = principal.getTaiKhoanId();
+        LichSuXem lichSu = LichSuXem.taoMoi(taiKhoanId, tinId, now);
         lichSuXemRepository.save(lichSu);
 
         return true;
+    }
+
+    public boolean ghiNhanTuongTac(String rawSessionCookie, GhiNhanTuongTacRequest request) {
+        Objects.requireNonNull(request, "request không được null");
+        return ghiNhanTuongTac(rawSessionCookie, request.tinId());
     }
 }

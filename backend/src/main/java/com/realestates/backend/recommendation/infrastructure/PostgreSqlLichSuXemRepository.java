@@ -2,6 +2,7 @@ package com.realestates.backend.recommendation.infrastructure;
 
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
+import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -19,12 +20,20 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
-    private static final RowMapper<LichSuXem> ROW_MAPPER = (rs, rowNum) -> new LichSuXem(
-            (UUID) rs.getObject("id"),
-            (UUID) rs.getObject("tai_khoan_id"),
-            (UUID) rs.getObject("tin_id"),
-            rs.getTimestamp("thoi_diem_xem").toInstant()
-    );
+    private static final RowMapper<LichSuXem> ROW_MAPPER = (rs, rowNum) -> {
+        UUID id = (UUID) rs.getObject("id");
+        UUID taiKhoanId = (UUID) rs.getObject("tai_khoan_id");
+        UUID tinId = (UUID) rs.getObject("tin_id");
+        Instant thoiDiemXem = rs.getTimestamp("thoi_diem_xem").toInstant();
+        Date ngayXemDate = rs.getDate("ngay_xem");
+        return new LichSuXem(
+                id,
+                taiKhoanId,
+                tinId,
+                thoiDiemXem,
+                ngayXemDate != null ? ngayXemDate.toLocalDate() : null
+        );
+    };
 
     @Autowired
     public PostgreSqlLichSuXemRepository(JdbcTemplate jdbcTemplate) {
@@ -36,16 +45,19 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
         if (lichSu == null) {
             return;
         }
+        // TS2-09: Cùng tài khoản xem cùng tin nhiều lần trong một ngày theo giờ Việt Nam chỉ ghi một dòng
         String sql = """
-                INSERT INTO se214.lich_su_xem (id, tai_khoan_id, tin_id, thoi_diem_xem)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO se214.lich_su_xem (id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (tai_khoan_id, tin_id, ngay_xem) DO NOTHING
                 """;
         jdbcTemplate.update(
                 sql,
                 lichSu.id(),
                 lichSu.taiKhoanId(),
                 lichSu.tinId(),
-                Timestamp.from(lichSu.thoiDiemXem())
+                Timestamp.from(lichSu.thoiDiemXem()),
+                Date.valueOf(lichSu.ngayXem())
         );
     }
 
@@ -55,7 +67,7 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
             return List.of();
         }
         String sql = """
-                SELECT id, tai_khoan_id, tin_id, thoi_diem_xem
+                SELECT id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem
                 FROM se214.lich_su_xem
                 WHERE tai_khoan_id = ?
                 ORDER BY thoi_diem_xem DESC

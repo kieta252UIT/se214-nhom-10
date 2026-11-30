@@ -62,6 +62,43 @@ class FlywayMigrationTests {
     }
 
     @Test
+    void lichSuXemEnforcesUniquePerUserTinDateInVietnamTime() throws Exception {
+        UUID account = createAccount();
+        Listing listing = createListing(account);
+
+        try (Connection c = db.connect(); var s = c.createStatement()) {
+            // Lần 1: Xem lúc 09:00 giờ VN
+            s.execute("""
+                    INSERT INTO se214.lich_su_xem (id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem)
+                    VALUES (gen_random_uuid(), '%s', '%s', '2026-11-24 02:00:00+00', '2026-11-24')
+                    """.formatted(account, listing.id()));
+
+            // Lần 2: Cùng ngày theo giờ VN -> ném lỗi vi phạm UNIQUE constraint
+            assertThatThrownBy(() -> s.execute("""
+                    INSERT INTO se214.lich_su_xem (id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem)
+                    VALUES (gen_random_uuid(), '%s', '%s', '2026-11-24 08:00:00+00', '2026-11-24')
+                    """.formatted(account, listing.id())))
+                    .isInstanceOf(SQLException.class);
+
+            // ON CONFLICT DO NOTHING: Không ném lỗi, không ghi đè
+            s.execute("""
+                    INSERT INTO se214.lich_su_xem (id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem)
+                    VALUES (gen_random_uuid(), '%s', '%s', '2026-11-24 08:00:00+00', '2026-11-24')
+                    ON CONFLICT (tai_khoan_id, tin_id, ngay_xem) DO NOTHING
+                    """.formatted(account, listing.id()));
+
+            // Lần 3: Qua nửa đêm (ngày 2026-11-25 theo giờ VN) -> ghi nhận thành công
+            s.execute("""
+                    INSERT INTO se214.lich_su_xem (id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem)
+                    VALUES (gen_random_uuid(), '%s', '%s', '2026-11-24 17:05:00+00', '2026-11-25')
+                    """.formatted(account, listing.id()));
+
+            assertThat(count("SELECT count(*) FROM se214.lich_su_xem WHERE tai_khoan_id='%s' AND tin_id='%s'".formatted(account, listing.id())))
+                    .isEqualTo(2);
+        }
+    }
+
+    @Test
     void secondMigrationIsNoOpAndPreservesApplicationData() throws Exception {
         UUID account = createAccount();
         assertThat(db.flyway().migrate().migrationsExecuted).isZero();

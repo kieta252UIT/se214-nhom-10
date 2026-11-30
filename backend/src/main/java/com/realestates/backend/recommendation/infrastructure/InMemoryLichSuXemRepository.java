@@ -15,11 +15,23 @@ import org.springframework.stereotype.Repository;
 public class InMemoryLichSuXemRepository implements LichSuXemRepository {
 
     private final CopyOnWriteArrayList<LichSuXem> store = new CopyOnWriteArrayList<>();
+    private final Object lock = new Object();
 
     @Override
     public void save(LichSuXem lichSu) {
-        if (lichSu != null) {
-            store.add(lichSu);
+        if (lichSu == null) {
+            return;
+        }
+        // TS2-09: Cùng tài khoản xem cùng tin nhiều lần trong một ngày theo giờ Việt Nam chỉ ghi một dòng
+        synchronized (lock) {
+            boolean daTonTai = store.stream().anyMatch(ls ->
+                    ls.taiKhoanId().equals(lichSu.taiKhoanId())
+                    && ls.tinId().equals(lichSu.tinId())
+                    && ls.ngayXem().equals(lichSu.ngayXem())
+            );
+            if (!daTonTai) {
+                store.add(lichSu);
+            }
         }
     }
 
