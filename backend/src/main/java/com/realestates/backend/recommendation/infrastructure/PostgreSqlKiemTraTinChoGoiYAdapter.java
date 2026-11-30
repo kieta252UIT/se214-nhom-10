@@ -203,6 +203,40 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
             sql.append(" AND pb.khu_vuc = ?");
             params.add(tieuChi.khuVuc());
         }
+
+        // Lọc giá trực tiếp trên SQL trước khi giới hạn ORDER BY ... LIMIT 200
+        // để tránh trường hợp 200 tin mới ngoài khoảng giá đẩy mất tin cũ đúng giá.
+        if (tieuChi.giaMinVnd() != null && tieuChi.giaMinVnd().compareTo(BigDecimal.ZERO) > 0) {
+            sql.append("""
+                     AND (CASE pb.don_vi_gia
+                            WHEN 'vnd_tong' THEN pb.gia_goc
+                            WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
+                            WHEN 'vnd_thang' THEN pb.gia_goc
+                            WHEN 'vnd_ngay' THEN pb.gia_goc * 30
+                            WHEN 'vnd_nam' THEN pb.gia_goc / 12.0
+                            WHEN 'vnd_m2_ngay' THEN (pb.gia_goc * 30) * pb.dien_tich_m2
+                            WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
+                            ELSE pb.gia_goc
+                         END) >= ?
+            """);
+            params.add(tieuChi.giaMinVnd());
+        }
+
+        if (tieuChi.giaMaxVnd() != null && tieuChi.giaMaxVnd().compareTo(BigDecimal.ZERO) > 0) {
+            sql.append("""
+                     AND (CASE pb.don_vi_gia
+                            WHEN 'vnd_tong' THEN pb.gia_goc
+                            WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
+                            WHEN 'vnd_thang' THEN pb.gia_goc
+                            WHEN 'vnd_ngay' THEN pb.gia_goc * 30
+                            WHEN 'vnd_nam' THEN pb.gia_goc / 12.0
+                            WHEN 'vnd_m2_ngay' THEN (pb.gia_goc * 30) * pb.dien_tich_m2
+                            WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
+                            ELSE pb.gia_goc
+                         END) <= ?
+            """);
+            params.add(tieuChi.giaMaxVnd());
+        }
     }
 
     private List<ThongTinTinGoiY> locTheoGiaNeuCo(List<ThongTinTinGoiY> danhSach, TieuChiGoiY tieuChi) {

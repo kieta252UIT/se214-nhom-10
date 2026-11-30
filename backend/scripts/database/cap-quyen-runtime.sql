@@ -56,6 +56,11 @@ GRANT SELECT, INSERT ON
     se214.nhat_ky_kiem_toan
 TO se214_runtime;
 
+-- Module goi y va job lease (Task S2-04, S2-10 / Task 5)
+GRANT SELECT, INSERT, UPDATE, DELETE ON se214.diem_goi_y TO se214_runtime;
+GRANT SELECT, INSERT ON se214.lich_su_xem TO se214_runtime;
+GRANT SELECT, INSERT, UPDATE ON se214.job_lease TO se214_runtime;
+
 -- UUID do backend cap: khong can cap USAGE sequence. Khong cap quyen lich su
 -- Flyway, TRUNCATE, CREATE, DELETE tin/tai khoan, hoac UPDATE/DELETE audit.
 COMMIT;
