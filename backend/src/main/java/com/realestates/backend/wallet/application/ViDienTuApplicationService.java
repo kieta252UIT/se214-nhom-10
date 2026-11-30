@@ -108,7 +108,7 @@ public class ViDienTuApplicationService {
 
         GiaoDichVi butToan = GiaoDichVi.taoButToanCongTien(
                 vi.id(),
-                "khoi_tao_thu_nghiem",
+                "dieu_chinh_admin",
                 soTien,
                 soDuTruoc,
                 vi.soDuVnd(),

@@ -73,4 +73,18 @@ public class WalletPackageExceptionHandler {
                 request
         );
     }
+
+    @ExceptionHandler(PurchaseIntentConflictException.class)
+    public ResponseEntity<LoiApiResponse> handlePurchaseIntentConflict(
+            PurchaseIntentConflictException ex,
+            HttpServletRequest request
+    ) {
+        return AuthExceptionHandler.buildErrorResponse(
+                HttpStatus.CONFLICT,
+                ex.getMaLoi(),
+                ex.getMessage(),
+                List.of(),
+                request
+        );
+    }
 }

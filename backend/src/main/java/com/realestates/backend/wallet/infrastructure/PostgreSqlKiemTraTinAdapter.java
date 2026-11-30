@@ -20,11 +20,21 @@ public class PostgreSqlKiemTraTinAdapter implements KiemTraTinChoGoiPort {
     }
 
     @Override
+    public Optional<ThongTinTinKiemTra> docThongTinTin(UUID tinId) {
+        return docThongTinTin(tinId, false);
+    }
+
+    @Override
     public Optional<ThongTinTinKiemTra> khoaVaDocThongTinTin(UUID tinId) {
+        return docThongTinTin(tinId, true);
+    }
+
+    private Optional<ThongTinTinKiemTra> docThongTinTin(UUID tinId, boolean khoaDong) {
         if (tinId == null) {
             return Optional.empty();
         }
-        String sql = "SELECT id, chu_id, trang_thai FROM se214.tin_bat_dong_san WHERE id = ? FOR UPDATE";
+        String sql = "SELECT id, chu_id, trang_thai FROM se214.tin_bat_dong_san WHERE id = ?"
+                + (khoaDong ? " FOR UPDATE" : "");
         try {
             return Optional.ofNullable(jdbcTemplate.queryForObject(
                     sql,

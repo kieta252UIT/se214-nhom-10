@@ -1,5 +1,8 @@
 package com.realestates.backend.wallet.application;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.auth.domain.TaiKhoan;
@@ -25,7 +28,11 @@ import com.realestates.backend.wallet.exception.InsufficientBalanceException;
 import com.realestates.backend.wallet.exception.InvalidPurchaseIntentException;
 import com.realestates.backend.wallet.exception.ListingNotEligibleForPackageException;
 import com.realestates.backend.wallet.exception.PackageAccumulationRequiredException;
+import com.realestates.backend.wallet.exception.PurchaseIntentConflictException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
@@ -48,6 +55,7 @@ public class QuanLyGoiDayTinApplicationService {
     private final GoiDayTinRepository goiDayTinRepository;
     private final LanMuaGoiRepository lanMuaGoiRepository;
     private final Clock clock;
+    private final ObjectMapper objectMapper;
 
     @Autowired
     public QuanLyGoiDayTinApplicationService(
@@ -57,7 +65,8 @@ public class QuanLyGoiDayTinApplicationService {
             ViDienTuRepository viDienTuRepository,
             GiaoDichViRepository giaoDichViRepository,
             GoiDayTinRepository goiDayTinRepository,
-            LanMuaGoiRepository lanMuaGoiRepository
+            LanMuaGoiRepository lanMuaGoiRepository,
+            ObjectMapper objectMapper
     ) {
         this(
                 permissionAndCsrfService,
@@ -67,7 +76,8 @@ public class QuanLyGoiDayTinApplicationService {
                 giaoDichViRepository,
                 goiDayTinRepository,
                 lanMuaGoiRepository,
-                Clock.systemUTC()
+                Clock.systemUTC(),
+                objectMapper
         );
     }
 
@@ -81,6 +91,30 @@ public class QuanLyGoiDayTinApplicationService {
             LanMuaGoiRepository lanMuaGoiRepository,
             Clock clock
     ) {
+        this(
+                permissionAndCsrfService,
+                taiKhoanRepository,
+                kiemTraTinPort,
+                viDienTuRepository,
+                giaoDichViRepository,
+                goiDayTinRepository,
+                lanMuaGoiRepository,
+                clock,
+                JsonMapper.builder().build()
+        );
+    }
+
+    public QuanLyGoiDayTinApplicationService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            TaiKhoanRepository taiKhoanRepository,
+            KiemTraTinChoGoiPort kiemTraTinPort,
+            ViDienTuRepository viDienTuRepository,
+            GiaoDichViRepository giaoDichViRepository,
+            GoiDayTinRepository goiDayTinRepository,
+            LanMuaGoiRepository lanMuaGoiRepository,
+            Clock clock,
+            ObjectMapper objectMapper
+    ) {
         this.permissionAndCsrfService = Objects.requireNonNull(permissionAndCsrfService, "permissionAndCsrfService không được null");
         this.taiKhoanRepository = Objects.requireNonNull(taiKhoanRepository, "taiKhoanRepository không được null");
         this.kiemTraTinPort = Objects.requireNonNull(kiemTraTinPort, "kiemTraTinPort không được null");
@@ -89,14 +123,17 @@ public class QuanLyGoiDayTinApplicationService {
         this.goiDayTinRepository = Objects.requireNonNull(goiDayTinRepository, "goiDayTinRepository không được null");
         this.lanMuaGoiRepository = Objects.requireNonNull(lanMuaGoiRepository, "lanMuaGoiRepository không được null");
         this.clock = Objects.requireNonNull(clock, "clock không được null");
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper không được null");
     }
 
     public ThongTinMuaGoiResponse layThongTinGoiVaSoDu(String rawSessionCookie, UUID tinId) {
         Objects.requireNonNull(tinId, "tinId không được null");
+        KiemTraTinChoGoiPort.ThongTinTinKiemTra thongTinTin = kiemTraTinPort.docThongTinTin(tinId)
+                .orElseThrow(ListingNotFoundException::new);
         PrincipalPhienHienTai principal = permissionAndCsrfService.kiemTraQuyenThaoTac(
                 rawSessionCookie,
                 ThaoTacNghiepVu.KICH_HOAT_GOI_DAY_TIN,
-                null,
+                thongTinTin.chuId(),
                 null
         );
 
@@ -147,12 +184,16 @@ public class QuanLyGoiDayTinApplicationService {
 
         LoaiGoiDayTin loaiGoi = LoaiGoiDayTin.tuMa(request.maGoi());
         String maYDinhChuan = request.maYDinh().trim();
+        String duLieuBam = bamNoiDungYeuCau(tinId, loaiGoi, request.isDongYCongDon());
+
+        KiemTraTinChoGoiPort.ThongTinTinKiemTra thongTinTinBanDau = kiemTraTinPort.docThongTinTin(tinId)
+                .orElseThrow(ListingNotFoundException::new);
 
         // 1. Xác thực phiên và quyền người dùng
         PrincipalPhienHienTai principal = permissionAndCsrfService.kiemTraQuyenThaoTac(
                 rawSessionCookie,
                 ThaoTacNghiepVu.KICH_HOAT_GOI_DAY_TIN,
-                null,
+                thongTinTinBanDau.chuId(),
                 null
         );
 
@@ -169,15 +210,14 @@ public class QuanLyGoiDayTinApplicationService {
                 maYDinhChuan
         );
         if (giaoDichCuOpt.isPresent()) {
-            GoiDayTin goiHienTai = goiDayTinRepository.findGoiChuaKetThuc(tinId).orElse(null);
-            return KetQuaMuaGoiResponse.thanhCong(
-                    "Yêu cầu mua gói đã được xử lý thành công trước đó (Replay)",
-                    giaoDichCuOpt.get().id(),
-                    vi.soDuVnd(),
-                    goiHienTai != null ? goiHienTai.id() : null,
-                    goiHienTai != null ? goiHienTai.trangThai() : "dang_hoat_dong",
-                    goiHienTai != null ? goiHienTai.hetHanLuc() : null
-            );
+            GiaoDichVi giaoDichCu = giaoDichCuOpt.get();
+            if (!MessageDigest.isEqual(
+                    duLieuBam.getBytes(StandardCharsets.UTF_8),
+                    giaoDichCu.duLieuBam().getBytes(StandardCharsets.UTF_8)
+            )) {
+                throw new PurchaseIntentConflictException();
+            }
+            return docKetQuaGoc(giaoDichCu.ketQuaJson());
         }
 
         // 3. Khóa theo Pessimistic Lock Order cố định: TaiKhoan -> Tin -> Vi -> Goi
@@ -245,13 +285,24 @@ public class QuanLyGoiDayTinApplicationService {
         vi = vi.truTien(loaiGoi.getGiaVnd(), now);
         viDienTuRepository.save(vi);
 
-        GiaoDichVi giaoDich = GiaoDichVi.taoButToanTruTien(
+        UUID giaoDichId = UUID.randomUUID();
+        KetQuaMuaGoiResponse ketQua = KetQuaMuaGoiResponse.thanhCong(
+                "Mua và kích hoạt gói đẩy tin thành công",
+                giaoDichId,
+                vi.soDuVnd(),
+                goi.id(),
+                goi.trangThai(),
+                goi.hetHanLuc()
+        );
+        GiaoDichVi giaoDich = GiaoDichVi.taoButToanMuaGoi(
+                giaoDichId,
                 vi.id(),
-                "mua_goi",
                 loaiGoi.getGiaVnd(),
                 soDuTruoc,
                 vi.soDuVnd(),
                 maYDinhChuan,
+                duLieuBam,
+                ghiKetQuaGoc(ketQua),
                 "Mua " + loaiGoi.getTenGoi() + " cho tin " + tinId,
                 now
         );
@@ -267,13 +318,33 @@ public class QuanLyGoiDayTinApplicationService {
         );
         lanMuaGoiRepository.save(lanMua);
 
-        return KetQuaMuaGoiResponse.thanhCong(
-                "Mua và kích hoạt gói đẩy tin thành công",
-                giaoDich.id(),
-                vi.soDuVnd(),
-                goi.id(),
-                goi.trangThai(),
-                goi.hetHanLuc()
-        );
+        return ketQua;
+    }
+
+    private static String bamNoiDungYeuCau(UUID tinId, LoaiGoiDayTin loaiGoi, boolean dongYCongDon) {
+        String noiDungChuan = tinId + "\n" + loaiGoi.name() + "\n" + dongYCongDon;
+        try {
+            return java.util.HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(noiDungChuan.getBytes(StandardCharsets.UTF_8))
+            );
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("JVM không hỗ trợ SHA-256", ex);
+        }
+    }
+
+    private String ghiKetQuaGoc(KetQuaMuaGoiResponse ketQua) {
+        try {
+            return objectMapper.writeValueAsString(ketQua);
+        } catch (JacksonException ex) {
+            throw new IllegalStateException("Không thể lưu kết quả mua gói để phát lại", ex);
+        }
+    }
+
+    private KetQuaMuaGoiResponse docKetQuaGoc(String ketQuaJson) {
+        try {
+            return objectMapper.readValue(ketQuaJson, KetQuaMuaGoiResponse.class);
+        } catch (JacksonException ex) {
+            throw new IllegalStateException("Kết quả mua gói đã lưu không hợp lệ", ex);
+        }
     }
 }

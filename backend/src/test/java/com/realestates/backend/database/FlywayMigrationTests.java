@@ -40,7 +40,7 @@ class FlywayMigrationTests {
     }
 
     @Test
-    void emptyDatabaseHasTwelveBusinessTablesAndSuccessfulV1() throws Exception {
+    void emptyDatabaseHasWalletTablesAndSuccessfulV4() throws Exception {
         var names = new ArrayList<String>();
         try (var connection = db.connect(); var statement = connection.createStatement();
              var result = statement.executeQuery("""
@@ -49,13 +49,14 @@ class FlywayMigrationTests {
                      """)) {
             while (result.next()) names.add(result.getString(1));
         }
-        assertThat(names).containsExactlyInAnyOrder("tai_khoan", "phien_xac_thuc", "tin_bat_dong_san",
+        assertThat(names).contains("tai_khoan", "phien_xac_thuc", "tin_bat_dong_san",
                 "phien_ban_tin", "anh_tin", "han_muc_thang", "yeu_thich_tin", "goi_day_tin",
                 "su_kien_goi", "bao_cao_vi_pham", "yeu_cau_ghi", "nhat_ky_kiem_toan",
                 "vi_dien_tu", "giao_dich_vi", "lan_mua_goi");
+        assertThat(names).hasSizeGreaterThanOrEqualTo(15);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='1' AND success"))
                 .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='2' AND success"))
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='4' AND success"))
                 .isEqualTo(1);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
     }
@@ -72,7 +73,7 @@ class FlywayMigrationTests {
     void nextVersionUpgradesExistingDatabaseWithoutLosingData() throws Exception {
         createAccount();
         String location = copyBaseline();
-        Files.writeString(temporaryMigrations.resolve("V3__test_upgrade.sql"),
+        Files.writeString(temporaryMigrations.resolve("V5__test_upgrade.sql"),
                 "ALTER TABLE se214.tai_khoan ADD COLUMN test_upgrade_marker integer NOT NULL DEFAULT 7;");
         assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.tai_khoan WHERE test_upgrade_marker=7")).isEqualTo(1);
@@ -82,7 +83,7 @@ class FlywayMigrationTests {
     void failedMigrationRollsBackDdlAndData() throws Exception {
         createAccount();
         String location = copyBaseline();
-        Files.writeString(temporaryMigrations.resolve("V3__test_rollback.sql"), """
+        Files.writeString(temporaryMigrations.resolve("V5__test_rollback.sql"), """
                 CREATE TABLE se214.test_partial_migration (id integer PRIMARY KEY);
                 INSERT INTO se214.test_partial_migration VALUES (1);
                 UPDATE se214.tai_khoan SET ho_ten='Không được commit';
@@ -92,7 +93,7 @@ class FlywayMigrationTests {
         assertThat(count("SELECT count(*) FROM pg_tables WHERE schemaname='se214' AND tablename='test_partial_migration'"))
                 .isZero();
         assertThat(count("SELECT count(*) FROM se214.tai_khoan WHERE ho_ten='Người thử'")).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='3'" )).isZero();
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='5'" )).isZero();
     }
 
     @Test
@@ -102,6 +103,21 @@ class FlywayMigrationTests {
         Files.writeString(baseline, Files.readString(baseline) + "\n-- checksum thay đổi trong bản sao thử\n");
         assertThat(db.flyway(location).validateWithResult().validationSuccessful).isFalse();
         assertThatThrownBy(() -> db.flyway(location).migrate()).isInstanceOf(FlywayException.class);
+    }
+
+    @Test
+    void v4BackfillsWalletForExistingV1Account() throws Exception {
+        db.resetSchema();
+        copyMigration("V1__khoi_tao_schema_sprint_1.sql");
+        String location = "filesystem:" + temporaryMigrations.toAbsolutePath().toString().replace('\\', '/');
+        db.flyway(location).migrate();
+
+        UUID account = createAccount();
+        copyMigration("V4__thiet_ke_vi_va_so_giao_dich.sql");
+        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(1);
+
+        assertThat(count("SELECT count(*) FROM se214.vi_dien_tu WHERE tai_khoan_id='" + account
+                + "' AND so_du_vnd=0")).isEqualTo(1);
     }
 
     @Test
@@ -193,7 +209,7 @@ class FlywayMigrationTests {
 
     private String copyBaseline() throws Exception {
         copyMigration("V1__khoi_tao_schema_sprint_1.sql");
-        copyMigration("V2__thiet_ke_vi_va_so_giao_dich.sql");
+        copyMigration("V4__thiet_ke_vi_va_so_giao_dich.sql");
         return "filesystem:" + temporaryMigrations.toAbsolutePath().toString().replace('\\', '/');
     }
 

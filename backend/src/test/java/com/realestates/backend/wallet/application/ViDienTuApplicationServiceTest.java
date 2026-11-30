@@ -100,7 +100,7 @@ class ViDienTuApplicationServiceTest {
 
         assertEquals(new BigDecimal("500000"), response.soDuVnd());
         assertEquals(1, response.giaoDichGanDay().size());
-        assertEquals("khoi_tao_thu_nghiem", response.giaoDichGanDay().getFirst().loai());
+        assertEquals("dieu_chinh_admin", response.giaoDichGanDay().getFirst().loai());
         assertEquals("cong", response.giaoDichGanDay().getFirst().chieuBienDong());
         assertEquals(new BigDecimal("500000"), response.giaoDichGanDay().getFirst().soTien());
 

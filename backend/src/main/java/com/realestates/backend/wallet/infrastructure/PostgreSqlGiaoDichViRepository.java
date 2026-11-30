@@ -46,6 +46,8 @@ public class PostgreSqlGiaoDichViRepository implements GiaoDichViRepository {
                 rs.getBigDecimal("so_du_truoc"),
                 rs.getBigDecimal("so_du_sau"),
                 rs.getString("ma_y_dinh"),
+                rs.getString("du_lieu_bam"),
+                rs.getString("ket_qua_json"),
                 gocId,
                 rs.getString("ma_thu_tien_cong"),
                 rs.getTimestamp("thoi_diem_ghi_nhan").toInstant(),
@@ -60,7 +62,8 @@ public class PostgreSqlGiaoDichViRepository implements GiaoDichViRepository {
         }
         String sql = """
             SELECT id, vi_id, loai, trang_thai, chieu_bien_dong, so_tien, so_du_truoc, so_du_sau,
-                   ma_y_dinh, giao_dich_goc_id, ma_thu_tien_cong, thoi_diem_ghi_nhan, ghi_chu
+                   ma_y_dinh, du_lieu_bam, ket_qua_json::text AS ket_qua_json,
+                   giao_dich_goc_id, ma_thu_tien_cong, thoi_diem_ghi_nhan, ghi_chu
             FROM se214.giao_dich_vi
             WHERE vi_id = ? AND loai = ? AND ma_y_dinh = ? AND trang_thai = 'thanh_cong'
             LIMIT 1
@@ -79,7 +82,8 @@ public class PostgreSqlGiaoDichViRepository implements GiaoDichViRepository {
         }
         String sql = """
             SELECT id, vi_id, loai, trang_thai, chieu_bien_dong, so_tien, so_du_truoc, so_du_sau,
-                   ma_y_dinh, giao_dich_goc_id, ma_thu_tien_cong, thoi_diem_ghi_nhan, ghi_chu
+                   ma_y_dinh, du_lieu_bam, ket_qua_json::text AS ket_qua_json,
+                   giao_dich_goc_id, ma_thu_tien_cong, thoi_diem_ghi_nhan, ghi_chu
             FROM se214.giao_dich_vi
             WHERE vi_id = ?
             ORDER BY thoi_diem_ghi_nhan DESC
@@ -94,7 +98,8 @@ public class PostgreSqlGiaoDichViRepository implements GiaoDichViRepository {
         }
         String sql = """
             SELECT id, vi_id, loai, trang_thai, chieu_bien_dong, so_tien, so_du_truoc, so_du_sau,
-                   ma_y_dinh, giao_dich_goc_id, ma_thu_tien_cong, thoi_diem_ghi_nhan, ghi_chu
+                   ma_y_dinh, du_lieu_bam, ket_qua_json::text AS ket_qua_json,
+                   giao_dich_goc_id, ma_thu_tien_cong, thoi_diem_ghi_nhan, ghi_chu
             FROM se214.giao_dich_vi
             WHERE vi_id = ? AND trang_thai = ?
             ORDER BY thoi_diem_ghi_nhan DESC
@@ -108,10 +113,10 @@ public class PostgreSqlGiaoDichViRepository implements GiaoDichViRepository {
         String sql = """
             INSERT INTO se214.giao_dich_vi (
                 id, vi_id, loai, trang_thai, chieu_bien_dong,
-                so_tien, so_du_truoc, so_du_sau, ma_y_dinh,
+                so_tien, so_du_truoc, so_du_sau, ma_y_dinh, du_lieu_bam, ket_qua_json,
                 giao_dich_goc_id, ma_thu_tien_cong, thoi_diem_ghi_nhan, ghi_chu
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)
         """;
         jdbcTemplate.update(
                 sql,
@@ -124,6 +129,8 @@ public class PostgreSqlGiaoDichViRepository implements GiaoDichViRepository {
                 giaoDich.soDuTruoc(),
                 giaoDich.soDuSau(),
                 giaoDich.maYDinh(),
+                giaoDich.duLieuBam(),
+                giaoDich.ketQuaJson(),
                 giaoDich.giaoDichGocId(),
                 giaoDich.maThuTienCong(),
                 Timestamp.from(giaoDich.thoiDiemGhiNhan()),

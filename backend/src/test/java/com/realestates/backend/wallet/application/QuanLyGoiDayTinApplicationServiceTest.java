@@ -14,6 +14,7 @@ import com.realestates.backend.wallet.dto.KetQuaMuaGoiResponse;
 import com.realestates.backend.wallet.dto.YeuCauMuaGoiRequest;
 import com.realestates.backend.wallet.exception.InsufficientBalanceException;
 import com.realestates.backend.wallet.exception.PackageAccumulationRequiredException;
+import com.realestates.backend.wallet.exception.PurchaseIntentConflictException;
 import com.realestates.backend.wallet.infrastructure.InMemoryGiaoDichViRepository;
 import com.realestates.backend.wallet.infrastructure.InMemoryGoiDayTinRepository;
 import com.realestates.backend.wallet.infrastructure.InMemoryKiemTraTinAdapter;
@@ -255,21 +256,53 @@ class QuanLyGoiDayTinApplicationServiceTest {
         assertTrue(res1.thanhCong());
         assertEquals(new BigDecimal("451000"), res1.soDuConLaiVnd());
 
+        // Một giao dịch khác làm số dư hiện tại thay đổi sau kết quả mua ban đầu.
+        viDienTuService.khoiTaoSoDuThuNhatQuan(chuId, new BigDecimal("100000"), "Điều chỉnh sau mua");
+
         // Lần 2 gửi lại cùng mã ý định
         YeuCauMuaGoiRequest req2 = new YeuCauMuaGoiRequest("GOI_7_NGAY", maYDinh, false);
         KetQuaMuaGoiResponse res2 = goiDayTinService.muaGoi(cookieFake, tinId, req2);
-        assertTrue(res2.thanhCong());
-        // Số dư vẫn là 451.000đ, không bị trừ thành 402.000đ
-        assertEquals(new BigDecimal("451000"), res2.soDuConLaiVnd());
-        assertEquals(res1.maGiaoDich(), res2.maGiaoDich());
+        assertEquals(res1, res2, "Replay phải trả đúng snapshot gốc, không dựng lại từ trạng thái hiện tại");
 
         ViDienTu vi = viDienTuRepository.findByTaiKhoanId(chuId).orElseThrow();
-        assertEquals(new BigDecimal("451000"), vi.soDuVnd());
+        assertEquals(new BigDecimal("551000"), vi.soDuVnd());
 
         // Sổ giao dịch chỉ có đúng 1 bút toán trừ tiền
         var listTru = giaoDichViRepository.findByViId(vi.id()).stream()
                 .filter(g -> "tru".equals(g.chieuBienDong()))
                 .toList();
         assertEquals(1, listTru.size());
+    }
+
+    @Test
+    @DisplayName("AC-11.5: Cùng mã ý định nhưng khác nội dung trả xung đột và không đổi ví, sổ hay gói")
+    void testIdempotency_CungMaKhacNoiDungKhongThayDoiTrangThai() {
+        viDienTuService.khoiTaoSoDuThuNhatQuan(chuId, new BigDecimal("500000"), "Số dư thử");
+        String maYDinh = "INTENT_CONFLICT_TEST";
+        goiDayTinService.muaGoi(
+                cookieFake,
+                tinId,
+                new YeuCauMuaGoiRequest("GOI_7_NGAY", maYDinh, false)
+        );
+
+        ViDienTu viTruoc = viDienTuRepository.findByTaiKhoanId(chuId).orElseThrow();
+        var goiTruoc = goiDayTinRepository.findGoiChuaKetThuc(tinId).orElseThrow();
+        int soButToanTruoc = giaoDichViRepository.findByViId(viTruoc.id()).size();
+        int soLanMuaTruoc = lanMuaGoiRepository.findByGoiId(goiTruoc.id()).size();
+
+        PurchaseIntentConflictException ex = assertThrows(
+                PurchaseIntentConflictException.class,
+                () -> goiDayTinService.muaGoi(
+                        cookieFake,
+                        tinId,
+                        new YeuCauMuaGoiRequest("GOI_30_NGAY", maYDinh, true)
+                )
+        );
+
+        assertEquals("XUNG_DOT_MA_Y_DINH", ex.getMaLoi());
+        assertEquals(viTruoc, viDienTuRepository.findByTaiKhoanId(chuId).orElseThrow());
+        assertEquals(goiTruoc, goiDayTinRepository.findGoiChuaKetThuc(tinId).orElseThrow());
+        assertEquals(soButToanTruoc, giaoDichViRepository.findByViId(viTruoc.id()).size());
+        assertEquals(soLanMuaTruoc, lanMuaGoiRepository.findByGoiId(goiTruoc.id()).size());
     }
 }

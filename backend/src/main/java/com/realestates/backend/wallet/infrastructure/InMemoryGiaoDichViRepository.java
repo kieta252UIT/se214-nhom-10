@@ -26,7 +26,7 @@ public class InMemoryGiaoDichViRepository implements GiaoDichViRepository {
         return storeById.values().stream()
                 .filter(gd -> gd.viId().equals(viId)
                         && gd.loai().equalsIgnoreCase(loai.trim())
-                        && gd.maYDinh().equals(maYDinh.trim())
+                        && maYDinh.trim().equals(gd.maYDinh())
                         && "thanh_cong".equals(gd.trangThai()))
                 .findFirst();
     }

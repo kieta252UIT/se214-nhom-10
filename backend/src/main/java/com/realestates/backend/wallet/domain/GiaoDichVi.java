@@ -15,6 +15,8 @@ public record GiaoDichVi(
         BigDecimal soDuTruoc,
         BigDecimal soDuSau,
         String maYDinh,
+        String duLieuBam,
+        String ketQuaJson,
         UUID giaoDichGocId,
         String maThuTienCong,
         Instant thoiDiemGhiNhan,
@@ -29,7 +31,17 @@ public record GiaoDichVi(
         Objects.requireNonNull(soTien, "soTien không được null");
         Objects.requireNonNull(soDuTruoc, "soDuTruoc không được null");
         Objects.requireNonNull(soDuSau, "soDuSau không được null");
-        Objects.requireNonNull(maYDinh, "maYDinh không được null");
+        if ("mua_goi".equals(loai)) {
+            if (maYDinh == null || maYDinh.isBlank()) {
+                throw new IllegalArgumentException("Giao dịch mua gói phải có mã ý định");
+            }
+            if (duLieuBam == null || duLieuBam.isBlank()) {
+                throw new IllegalArgumentException("Giao dịch mua gói phải lưu dữ liệu băm");
+            }
+            if (ketQuaJson == null || ketQuaJson.isBlank()) {
+                throw new IllegalArgumentException("Giao dịch mua gói phải lưu kết quả gốc");
+            }
+        }
 
         if (soTien.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Số tiền giao dịch phải lớn hơn 0");
@@ -61,6 +73,8 @@ public record GiaoDichVi(
                 maYDinh,
                 null,
                 null,
+                null,
+                null,
                 thoiDiem != null ? thoiDiem : Instant.now(),
                 ghiChu
         );
@@ -86,6 +100,39 @@ public record GiaoDichVi(
                 soDuTruoc,
                 soDuSau,
                 maYDinh,
+                null,
+                null,
+                null,
+                null,
+                thoiDiem != null ? thoiDiem : Instant.now(),
+                ghiChu
+        );
+    }
+
+    public static GiaoDichVi taoButToanMuaGoi(
+            UUID id,
+            UUID viId,
+            BigDecimal soTien,
+            BigDecimal soDuTruoc,
+            BigDecimal soDuSau,
+            String maYDinh,
+            String duLieuBam,
+            String ketQuaJson,
+            String ghiChu,
+            Instant thoiDiem
+    ) {
+        return new GiaoDichVi(
+                id,
+                viId,
+                "mua_goi",
+                "thanh_cong",
+                "tru",
+                soTien,
+                soDuTruoc,
+                soDuSau,
+                maYDinh,
+                duLieuBam,
+                ketQuaJson,
                 null,
                 null,
                 thoiDiem != null ? thoiDiem : Instant.now(),

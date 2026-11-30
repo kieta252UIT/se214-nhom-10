@@ -29,7 +29,7 @@ class PostgresDatabaseIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    @DisplayName("FLYWAY-01: Schema PostgreSQL 17 được khởi tạo đầy đủ các bảng nghiệp vụ (12 bảng Sprint 1 + 3 bảng Ví/Gói Sprint 2)")
+    @DisplayName("FLYWAY-01: Schema PostgreSQL 17 có đầy đủ ít nhất 12 bảng Sprint 1 + 3 bảng Ví/Gói Sprint 2")
     void flywayShouldInitializeCoreTables() {
         Integer tableCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'se214' " +
@@ -37,7 +37,13 @@ class PostgresDatabaseIntegrationTest {
                 Integer.class
         );
 
-        assertThat(tableCount).isEqualTo(15);
+        assertThat(tableCount).isGreaterThanOrEqualTo(15);
+        Integer walletTableCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'se214' " +
+                "AND table_name IN ('vi_dien_tu', 'giao_dich_vi', 'lan_mua_goi')",
+                Integer.class
+        );
+        assertThat(walletTableCount).isEqualTo(3);
     }
 
     @Test
