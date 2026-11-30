@@ -1,4 +1,4 @@
-import api from "@/services/api";
+import api, { setCsrfToken } from "@/services/api";
 import { withAuthCookieLock } from "@/services/authCookieLock";
 import type {
   RegisterPayload,
@@ -15,6 +15,7 @@ import type {
 
 async function postAuthUnlocked<T>(path: string, payload?: unknown): Promise<T> {
   const { data: csrf } = await api.get<{ csrfToken: string }>("/csrf");
+  setCsrfToken(csrf.csrfToken);
   const { data } = await api.post<T>(path, payload, {
     headers: { "X-CSRF-Token": csrf.csrfToken },
   });
@@ -72,10 +73,22 @@ export const authService = {
   },
 
   /**
-   * Xác nhận OTP và đặt lại mật khẩu mới (POST /api/auth/password/reset)
+   * Xác nhận OTP 6 chữ số hoặc tokenHash và đặt lại mật khẩu mới (POST /api/auth/password/reset)
    */
   async resetPassword(payload: DatLaiMatKhauPayload): Promise<DatLaiKetQua> {
-    return postAuth<DatLaiKetQua>("/auth/password/reset", payload);
+    const trimmedOtp = payload.otp?.trim();
+    const trimmedTokenHash = payload.tokenHash?.trim() || trimmedOtp || "";
+    const body: Record<string, string> = {
+      tokenHash: trimmedTokenHash,
+      matKhauMoi: payload.matKhauMoi,
+    };
+    if (trimmedOtp) {
+      body.otp = trimmedOtp;
+    }
+    if (payload.email && payload.email.trim()) {
+      body.email = payload.email.trim().toLowerCase();
+    }
+    return postAuth<DatLaiKetQua>("/auth/password/reset", body);
   },
 
   /** Đặt lại mật khẩu rồi logout browser hiện tại dưới cùng khóa cookie. */
@@ -84,7 +97,20 @@ export const authService = {
     logoutCompleted: boolean;
   }> {
     return withAuthCookieLock(async () => {
-      const result = await postAuthUnlocked<DatLaiKetQua>("/auth/password/reset", payload);
+      const trimmedOtp = payload.otp?.trim();
+      const trimmedTokenHash = payload.tokenHash?.trim() || trimmedOtp || "";
+      const body: Record<string, string> = {
+        tokenHash: trimmedTokenHash,
+        matKhauMoi: payload.matKhauMoi,
+      };
+      if (trimmedOtp) {
+        body.otp = trimmedOtp;
+      }
+      if (payload.email && payload.email.trim()) {
+        body.email = payload.email.trim().toLowerCase();
+      }
+
+      const result = await postAuthUnlocked<DatLaiKetQua>("/auth/password/reset", body);
       try {
         await postAuthUnlocked<void>("/auth/logout");
         return { result, logoutCompleted: true };

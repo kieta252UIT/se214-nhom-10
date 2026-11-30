@@ -1,6 +1,7 @@
 package com.realestates.backend.auth.application;
 
 import com.realestates.backend.auth.domain.MaTranQuyenSprint1;
+import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
 import com.realestates.backend.auth.domain.PhienXacThuc;
 import com.realestates.backend.auth.domain.PhienXacThucRepository;
 import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
@@ -23,7 +24,12 @@ import com.realestates.backend.auth.infrastructure.DefaultAuthBrowserSessionLife
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,12 +39,18 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Dịch vụ ứng dụng kiểm quyền hiện tại (GET /api/me, RBAC, Ownership, kiểm lại quyền trong giao dịch)
@@ -60,14 +72,15 @@ public class CurrentPermissionAndCsrfService {
     private final AuthBrowserSessionLifecyclePort sessionLifecyclePort;
     private final Set<String> allowedOrigins;
     private final AuthSessionMaintenanceService sessionMaintenanceService;
+    private final TransactionOperations transactionOperations;
 
     /**
      * Bảng khóa cấp dòng theo thứ tự cố định: tai_khoan -> phien_xac_thuc -> tài nguyên nghiệp vụ
-     * (thiet-ke-phien-sprint-1.md §2.2 Mục 4 & PHIEN-03).
+     * (thiet-ke-phien-sprint-1.md §2.2 Mục 4 & PHIEN-03), dùng chung trong JVM với luồng đăng xuất.
      */
-    private final ConcurrentHashMap<UUID, ReentrantLock> accountRowLocks = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<UUID, ReentrantLock> sessionRowLocks = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<UUID, ReentrantLock> resourceRowLocks = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, ReentrantLock> accountRowLocks = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, ReentrantLock> sessionRowLocks = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, ReentrantLock> resourceRowLocks = new ConcurrentHashMap<>();
 
     public CurrentPermissionAndCsrfService(
             TaiKhoanRepository taiKhoanRepository,
@@ -85,10 +98,29 @@ public class CurrentPermissionAndCsrfService {
             List<String> allowedOrigins,
             AuthSessionMaintenanceService sessionMaintenanceService
     ) {
+        this(
+                taiKhoanRepository,
+                phienXacThucRepository,
+                sessionLifecyclePort,
+                allowedOrigins,
+                sessionMaintenanceService,
+                resolveDefaultTransactionOperations(taiKhoanRepository, phienXacThucRepository)
+        );
+    }
+
+    public CurrentPermissionAndCsrfService(
+            TaiKhoanRepository taiKhoanRepository,
+            PhienXacThucRepository phienXacThucRepository,
+            AuthBrowserSessionLifecyclePort sessionLifecyclePort,
+            List<String> allowedOrigins,
+            AuthSessionMaintenanceService sessionMaintenanceService,
+            TransactionOperations transactionOperations
+    ) {
         this.taiKhoanRepository = Objects.requireNonNull(taiKhoanRepository, "taiKhoanRepository không được null");
         this.phienXacThucRepository = Objects.requireNonNull(phienXacThucRepository, "phienXacThucRepository không được null");
         this.sessionLifecyclePort = Objects.requireNonNull(sessionLifecyclePort, "sessionLifecyclePort không được null");
         this.sessionMaintenanceService = sessionMaintenanceService;
+        this.transactionOperations = transactionOperations;
         this.allowedOrigins = (allowedOrigins == null || allowedOrigins.isEmpty())
                 ? Set.of("https://localhost", "http://localhost:5173")
                 : allowedOrigins.stream()
@@ -96,6 +128,18 @@ public class CurrentPermissionAndCsrfService {
                         .map(String::trim)
                         .filter(s -> !s.isEmpty())
                         .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static TransactionOperations resolveDefaultTransactionOperations(
+            TaiKhoanRepository taiKhoanRepository,
+            PhienXacThucRepository phienXacThucRepository
+    ) {
+        DataSource dataSource = phienXacThucRepository.getDataSource() != null
+                ? phienXacThucRepository.getDataSource()
+                : taiKhoanRepository.getDataSource();
+        return dataSource != null
+                ? new TransactionTemplate(new DataSourceTransactionManager(dataSource))
+                : null;
     }
 
     @Autowired
@@ -264,6 +308,8 @@ public class CurrentPermissionAndCsrfService {
 
     /**
      * Kiểm tra quyền thực hiện thao tác nghiệp vụ (RBAC + Ownership + chặn tự khai vaiTro/trangThai/chuId từ client).
+     * Với thao tác yêu cầu đăng nhập, xác thực phiên và kiểm tra vai trò RBAC trước khi kiểm tra payload
+     * để khách hoặc người sai vai trò nhận đúng 401/403 thay vì lộ quy tắc kiểm tra trường.
      */
     public PrincipalPhienHienTai kiemTraQuyenThaoTac(
             String rawSessionCookieValue,
@@ -272,14 +318,52 @@ public class CurrentPermissionAndCsrfService {
             Map<String, ?> clientPayload
     ) {
         Objects.requireNonNull(thaoTac, "thaoTac không được null");
-        kiemTraKhongCoTruongTuKhaiBiCam(clientPayload);
 
         if (thaoTac.isChoPhepKhach()) {
+            kiemTraKhongCoTruongTuKhaiBiCam(clientPayload);
             return phanGiaiPrincipalTuyChonChoYeuCauCongKhai(rawSessionCookieValue).orElse(null);
         }
 
         PrincipalPhienHienTai principal = kiemTraPhienVaQuyenHienTai(rawSessionCookieValue);
-        kiemTraVaiTroVaChuSoHuu(principal, thaoTac, chuSoHuuTaiNguyenId);
+        kiemTraVaiTro(principal, thaoTac);
+        kiemTraKhongCoTruongTuKhaiBiCam(clientPayload);
+        if (thaoTac.isYeuCauChuSoHuuTaiNguyen()) {
+            kiemTraChuSoHuu(principal, chuSoHuuTaiNguyenId, null);
+        }
+        return principal;
+    }
+
+    /**
+     * Kiểm tra quyền thực hiện thao tác nghiệp vụ với tuỳ chọn che giấu sự tồn tại của tài nguyên riêng tư
+     * (ví dụ: GET /api/listings/{listingId}/boost-quote hoặc GET /api/me/listings/{listingId} — S2-02 Bảng 1 & Bảng 2):
+     * - Kiểm tra phiên và vai trò RBAC trước khi kiểm tra payload (sai vai trò vẫn trả 403 KHONG_DU_QUYEN).
+     * - Sau khi đúng vai trò, nếu tài nguyên không tồn tại (chuSoHuuTaiNguyenId == null) hoặc khác chủ sở hữu,
+     *   ném ngoại lệ do {@code ngoaiLeKhiKhongPhaiChuSoHuu} cung cấp (ví dụ ListingNotFoundException -> 404 KHONG_TIM_THAY).
+     */
+    public PrincipalPhienHienTai kiemTraQuyenThaoTacCheTonTaiTaiNguyen(
+            String rawSessionCookieValue,
+            ThaoTacNghiepVu thaoTac,
+            Supplier<UUID> docChuSoHuuTaiNguyen,
+            Supplier<? extends RuntimeException> ngoaiLeKhiKhongPhaiChuSoHuu,
+            Map<String, ?> clientPayload
+    ) {
+        Objects.requireNonNull(thaoTac, "thaoTac không được null");
+        Objects.requireNonNull(ngoaiLeKhiKhongPhaiChuSoHuu, "ngoaiLeKhiKhongPhaiChuSoHuu không được null");
+
+        if (thaoTac.isChoPhepKhach()) {
+            kiemTraKhongCoTruongTuKhaiBiCam(clientPayload);
+            return phanGiaiPrincipalTuyChonChoYeuCauCongKhai(rawSessionCookieValue).orElse(null);
+        }
+
+        PrincipalPhienHienTai principal = kiemTraPhienVaQuyenHienTai(rawSessionCookieValue);
+        kiemTraVaiTro(principal, thaoTac);
+        kiemTraKhongCoTruongTuKhaiBiCam(clientPayload);
+        if (thaoTac.isYeuCauChuSoHuuTaiNguyen()) {
+            UUID chuSoHuuId = docChuSoHuuTaiNguyen != null ? docChuSoHuuTaiNguyen.get() : null;
+            if (chuSoHuuId == null || !principal.getTaiKhoanId().equals(chuSoHuuId)) {
+                throw ngoaiLeKhiKhongPhaiChuSoHuu.get();
+            }
+        }
         return principal;
     }
 
@@ -297,52 +381,168 @@ public class CurrentPermissionAndCsrfService {
             Map<String, ?> clientPayload,
             Function<PrincipalPhienHienTai, T> hanhDongGhiTrongTransaction
     ) {
+        Objects.requireNonNull(hanhDongGhiTrongTransaction, "hanhDongGhiTrongTransaction không được null");
+        return thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
+                rawSessionCookieValue,
+                thaoTac,
+                List.of(),
+                docChuSoHuuTaiNguyenTrongKhoa,
+                null,
+                taiNguyenIdCanKhoa,
+                CurrentPermissionAndCsrfService::kiemTraKhongCoTruongTuKhaiBiCam,
+                clientPayload,
+                (freshPrincipal, ignoredLockedAccounts) -> hanhDongGhiTrongTransaction.apply(freshPrincipal)
+        );
+    }
+
+    /**
+     * Biến thể giao dịch ghi dành cho các thao tác trên tài nguyên riêng tư cần che giấu sự tồn tại bằng 404
+     * khi tài nguyên không tồn tại hoặc thuộc chủ khác (ví dụ: UC-11 POST /api/listings/{listingId}/boost-purchases):
+     * - Kiểm tra vai trò RBAC trước khi gọi {@code docChuSoHuuTaiNguyenTrongKhoa} (sai vai trò trả 403 KHONG_DU_QUYEN).
+     * - Cho phép {@code docChuSoHuuTaiNguyenTrongKhoa} thực thi theo đúng thứ tự khóa (ví dụ khóa vi_dien_tu trước rồi khóa tin_bat_dong_san).
+     * - Khi {@code chuSoHuuId == null} hoặc khác người gọi, ném ngoại lệ từ {@code ngoaiLeKhiKhongPhaiChuSoHuu} (ví dụ 404 KHONG_TIM_THAY).
+     */
+    public <T> T thucThiGhiCoCheTonTaiTaiNguyenTrongTransaction(
+            String rawSessionCookieValue,
+            ThaoTacNghiepVu thaoTac,
+            Supplier<UUID> docChuSoHuuTaiNguyenTrongKhoa,
+            Supplier<? extends RuntimeException> ngoaiLeKhiKhongPhaiChuSoHuu,
+            UUID taiNguyenIdCanKhoa,
+            Map<String, ?> clientPayload,
+            Function<PrincipalPhienHienTai, T> hanhDongGhiTrongTransaction
+    ) {
+        Objects.requireNonNull(ngoaiLeKhiKhongPhaiChuSoHuu, "ngoaiLeKhiKhongPhaiChuSoHuu không được null");
+        Objects.requireNonNull(hanhDongGhiTrongTransaction, "hanhDongGhiTrongTransaction không được null");
+        return thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
+                rawSessionCookieValue,
+                thaoTac,
+                List.of(),
+                docChuSoHuuTaiNguyenTrongKhoa,
+                ngoaiLeKhiKhongPhaiChuSoHuu,
+                taiNguyenIdCanKhoa,
+                CurrentPermissionAndCsrfService::kiemTraKhongCoTruongTuKhaiBiCam,
+                clientPayload,
+                (freshPrincipal, ignoredLockedAccounts) -> hanhDongGhiTrongTransaction.apply(freshPrincipal)
+        );
+    }
+
+    /**
+     * Bộ điều phối giao dịch ghi cho các luồng tác động hoặc tham chiếu khóa ngoại tới NHIỀU tài khoản
+     * (UC-09 gửi báo cáo, UC-14a xử lý báo cáo, UC-14b đề xuất khóa, UC-16/17/18 quản trị tài khoản — S2-02 Bảng 4).
+     */
+    public <T> T thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
+            String rawSessionCookieValue,
+            ThaoTacNghiepVu thaoTac,
+            Collection<UUID> taiKhoanLienQuanIds,
+            Supplier<UUID> docChuSoHuuTaiNguyenTrongKhoa,
+            UUID taiNguyenIdCanKhoa,
+            Consumer<Map<String, ?>> trinhKiemTraPayload,
+            Map<String, ?> clientPayload,
+            BiFunction<PrincipalPhienHienTai, Map<UUID, TaiKhoan>, T> hanhDongGhiTrongTransaction
+    ) {
+        return thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
+                rawSessionCookieValue,
+                thaoTac,
+                taiKhoanLienQuanIds,
+                docChuSoHuuTaiNguyenTrongKhoa,
+                null,
+                taiNguyenIdCanKhoa,
+                trinhKiemTraPayload,
+                clientPayload,
+                hanhDongGhiTrongTransaction
+        );
+    }
+
+    public <T> T thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
+            String rawSessionCookieValue,
+            ThaoTacNghiepVu thaoTac,
+            Collection<UUID> taiKhoanLienQuanIds,
+            Supplier<UUID> docChuSoHuuTaiNguyenTrongKhoa,
+            Supplier<? extends RuntimeException> ngoaiLeKhiKhongPhaiChuSoHuu,
+            UUID taiNguyenIdCanKhoa,
+            Consumer<Map<String, ?>> trinhKiemTraPayload,
+            Map<String, ?> clientPayload,
+            BiFunction<PrincipalPhienHienTai, Map<UUID, TaiKhoan>, T> hanhDongGhiTrongTransaction
+    ) {
         Objects.requireNonNull(thaoTac, "thaoTac không được null");
         Objects.requireNonNull(hanhDongGhiTrongTransaction, "hanhDongGhiTrongTransaction không được null");
 
-        kiemTraKhongCoTruongTuKhaiBiCam(clientPayload);
-
-        // Kiểm tra vòng ngoài trước khi vào giao dịch
+        // Kiểm tra vòng ngoài phiên và vai trò RBAC trước khi kiểm tra allowlist/blacklist của payload
+        // để khách chưa đăng nhập (401), tài khoản bị khóa (403) hoặc sai vai trò (403) không dò được cấu trúc DTO quản trị.
         PrincipalPhienHienTai initialPrincipal = kiemTraPhienVaQuyenHienTai(rawSessionCookieValue);
+        kiemTraVaiTro(initialPrincipal, thaoTac);
 
-        ReentrantLock accountLock = lockForAccount(initialPrincipal.getTaiKhoanId());
+        if (trinhKiemTraPayload != null) {
+            trinhKiemTraPayload.accept(clientPayload);
+        } else {
+            kiemTraKhongCoTruongTuKhaiBiCam(clientPayload);
+        }
+
+        List<UUID> allAccountIds = new ArrayList<>();
+        allAccountIds.add(initialPrincipal.getTaiKhoanId());
+        if (taiKhoanLienQuanIds != null) {
+            allAccountIds.addAll(taiKhoanLienQuanIds);
+        }
+        List<UUID> orderedAccountIds = MaTranQuyenSprint2.sapXepThuTuKhoaUuid(allAccountIds);
+        List<ReentrantLock> orderedAccountLocks = orderedAccountIds.stream()
+                .map(this::lockForAccount)
+                .toList();
+
         ReentrantLock sessionLock = lockForSession(initialPrincipal.getPhienId());
         ReentrantLock resourceLock = taiNguyenIdCanKhoa != null ? lockForResource(taiNguyenIdCanKhoa) : null;
 
-        // Tuân thủ thứ tự khóa cố định: tai_khoan -> phien_xac_thuc -> tài nguyên nghiệp vụ
-        accountLock.lock();
-        try {
+        // Tuân thủ thứ tự khóa cố định: mọi tai_khoan (ORDER BY id ASC) -> phien_xac_thuc -> tài nguyên nghiệp vụ
+        return withOrderedLocks(orderedAccountLocks, () -> {
             sessionLock.lock();
             try {
                 if (resourceLock != null) {
                     resourceLock.lock();
                 }
                 try {
-                    // Đọc lại trạng thái mới nhất từ kho lưu trữ chính ngay bên trong khóa giao dịch
-                    PhienXacThuc freshSession = docPhienTuKhoChinhTheoId(
-                                    initialPrincipal.getPhienId(),
-                                    initialPrincipal.getMaCookieBam()
-                            )
-                            .orElseThrow(UnauthenticatedSessionException::new);
+                    return executeInTransactionIfAvailable(() -> {
+                        // [Bậc 1] Khóa toàn bộ dòng tai_khoan liên quan theo ORDER BY id ASC FOR UPDATE
+                        List<TaiKhoan> lockedAccounts =
+                                docDanhSachTaiKhoanTuKhoChinhForUpdateTheoThuTu(orderedAccountIds);
+                        Map<UUID, TaiKhoan> lockedAccountMap = new LinkedHashMap<>();
+                        for (TaiKhoan tk : lockedAccounts) {
+                            lockedAccountMap.put(tk.getId(), tk);
+                        }
 
-                    if (freshSession.isDaThuHoi()) {
-                        throw new UnauthenticatedSessionException();
-                    }
+                        // [Bậc 2] Khóa dòng phien_xac_thuc của người gọi
+                        PhienXacThuc freshSession = docPhienTuKhoChinhTheoIdForUpdate(
+                                        initialPrincipal.getPhienId(),
+                                        initialPrincipal.getMaCookieBam()
+                                )
+                                .orElseThrow(UnauthenticatedSessionException::new);
 
-                    TaiKhoan freshAccount = docTaiKhoanTuKhoChinh(freshSession.getTaiKhoanId())
-                            .orElseThrow(UnauthenticatedSessionException::new);
+                        if (freshSession.isDaThuHoi()) {
+                            throw new UnauthenticatedSessionException();
+                        }
 
-                    kiemTraTrangThaiTaiKhoanVaPhien(freshSession, freshAccount);
+                        TaiKhoan freshAccount = lockedAccountMap.get(freshSession.getTaiKhoanId());
+                        if (freshAccount == null) {
+                            throw new UnauthenticatedSessionException();
+                        }
 
-                    PrincipalPhienHienTai freshPrincipal =
-                            PrincipalPhienHienTai.tuPhienVaTaiKhoan(freshSession, freshAccount);
+                        kiemTraTrangThaiTaiKhoanVaPhien(freshSession, freshAccount);
 
-                    UUID chuSoHuuId = docChuSoHuuTaiNguyenTrongKhoa != null
-                            ? docChuSoHuuTaiNguyenTrongKhoa.get()
-                            : null;
-                    kiemTraVaiTroVaChuSoHuu(freshPrincipal, thaoTac, chuSoHuuId);
+                        PrincipalPhienHienTai freshPrincipal =
+                                PrincipalPhienHienTai.tuPhienVaTaiKhoan(freshSession, freshAccount);
 
-                    return hanhDongGhiTrongTransaction.apply(freshPrincipal);
+                        // Kiểm tra vai trò RBAC trước khi truy cập tài nguyên để sai vai trò luôn nhận 403 KHONG_DU_QUYEN
+                        kiemTraVaiTro(freshPrincipal, thaoTac);
+                        if (thaoTac.isYeuCauChuSoHuuTaiNguyen()) {
+                            UUID chuSoHuuId = docChuSoHuuTaiNguyenTrongKhoa != null
+                                    ? docChuSoHuuTaiNguyenTrongKhoa.get()
+                                    : null;
+                            kiemTraChuSoHuu(freshPrincipal, chuSoHuuId, ngoaiLeKhiKhongPhaiChuSoHuu);
+                        }
+
+                        return hanhDongGhiTrongTransaction.apply(
+                                freshPrincipal,
+                                Collections.unmodifiableMap(lockedAccountMap)
+                        );
+                    });
                 } finally {
                     if (resourceLock != null) {
                         resourceLock.unlock();
@@ -351,14 +551,14 @@ public class CurrentPermissionAndCsrfService {
             } finally {
                 sessionLock.unlock();
             }
-        } finally {
-            accountLock.unlock();
-        }
+        });
     }
 
     /**
      * Khóa tài khoản nguyên tử theo chuẩn thiết kế phiên (thiet-ke-phien-sprint-1.md §3.6, PHIEN-03, PHIEN-08, TS1-019, PX-03, PX-04):
-     * - Khóa dòng tai_khoan trước, sau đó khóa các dòng phien_xac_thuc của tài khoản.
+     * - Mở/tham gia một giao dịch CSDL bao trọn toàn bộ bước đọc khóa tai_khoan, thu hồi phiên và cập nhật tai_khoan
+     *   (nếu lưu tài khoản thất bại ở bước cuối, mọi cập nhật thu hồi phiên đều được rollback nguyên tử).
+     * - Khóa dòng tai_khoan trước, sau đó khóa các dòng phien_xac_thuc của tài khoản theo ORDER BY id ASC.
      * - Cập nhật trang_thai = 'bi_khoa', tăng moc_thu_hoi = moc_thu_hoi + 1.
      * - Thu hồi toàn bộ phiên đang hoạt động của tài khoản với ly_do_thu_hoi = 'khoa_tai_khoan'.
      */
@@ -369,28 +569,63 @@ public class CurrentPermissionAndCsrfService {
         ReentrantLock accountLock = lockForAccount(taiKhoanId);
         accountLock.lock();
         try {
-            TaiKhoan current = docTaiKhoanTuKhoChinh(taiKhoanId)
-                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản: " + taiKhoanId));
+            return executeInTransactionIfAvailable(() -> {
+                TaiKhoan current = docTaiKhoanTuKhoChinhForUpdate(taiKhoanId)
+                        .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản: " + taiKhoanId));
 
-            TaiKhoan lockedAndBumped = current
-                    .capNhatTrangThai(TrangThaiTaiKhoan.BI_KHOA, now)
-                    .tangMocThuHoi("san_sang", now);
+                TaiKhoan lockedAndBumped = current
+                        .capNhatTrangThai(TrangThaiTaiKhoan.BI_KHOA, now)
+                        .tangMocThuHoi("san_sang", now);
 
-            List<PhienXacThuc> sessions = docDanhSachPhienTheoTaiKhoan(taiKhoanId);
-            for (PhienXacThuc session : sessions) {
-                ReentrantLock sLock = lockForSession(session.getId());
-                sLock.lock();
-                try {
-                    if (!session.isDaThuHoi()) {
-                        PhienXacThuc revoked = session.thuHoi(PhienXacThuc.LY_DO_KHOA_TAI_KHOAN, now, true);
-                        luuPhienVaoKhoChinh(revoked);
-                    }
-                } finally {
-                    sLock.unlock();
+                List<PhienXacThuc> rawSessions = docDanhSachPhienTheoTaiKhoan(taiKhoanId).stream()
+                        .filter(Objects::nonNull)
+                        .filter(s -> s.getId() != null)
+                        .sorted(Comparator.comparing(PhienXacThuc::getId, MaTranQuyenSprint2.THU_TU_KHOA_UUID_POSTGRES))
+                        .toList();
+                Map<UUID, PhienXacThuc> uniqueSessionsById = new LinkedHashMap<>();
+                for (PhienXacThuc s : rawSessions) {
+                    uniqueSessionsById.putIfAbsent(s.getId(), s);
                 }
-            }
+                List<UUID> orderedSessionIds = MaTranQuyenSprint2.sapXepThuTuKhoaUuid(uniqueSessionsById.keySet());
+                List<ReentrantLock> orderedSessionLocks = orderedSessionIds.stream()
+                        .map(this::lockForSession)
+                        .toList();
+                List<PhienXacThuc> sessions = orderedSessionIds.stream()
+                        .map(uniqueSessionsById::get)
+                        .toList();
 
-            return luuTaiKhoanVaoKhoChinh(lockedAndBumped);
+                return withOrderedLocks(orderedSessionLocks, () -> {
+                    List<PhienXacThuc> originalUnrevokedSessions = new ArrayList<>();
+                    try {
+                        for (PhienXacThuc session : sessions) {
+                            if (!session.isDaThuHoi()) {
+                                PhienXacThuc freshSession = docPhienTuKhoChinhTheoIdForUpdate(
+                                                session.getId(),
+                                                session.getMaCookieBam()
+                                        )
+                                        .orElse(session);
+                                if (!freshSession.isDaThuHoi()) {
+                                    PhienXacThuc revoked = freshSession.thuHoi(PhienXacThuc.LY_DO_KHOA_TAI_KHOAN, now, true);
+                                    luuPhienVaoKhoChinh(revoked);
+                                    originalUnrevokedSessions.add(freshSession);
+                                }
+                            }
+                        }
+
+                        return luuTaiKhoanVaoKhoChinh(lockedAndBumped);
+                    } catch (RuntimeException ex) {
+                        // Khi chạy ở chế độ in-memory không có DataSourceTransactionManager, khôi phục lại toàn bộ các phiên
+                        // đã thu hồi trước điểm lỗi (kể cả khi lỗi xảy ra ở lần lưu phiên thứ 2 hoặc ở lần lưu tài khoản cuối);
+                        // khi chạy trên PostgreSQL có TransactionOperations, ngoại lệ ném ra tiếp tục kích hoạt rollback SQL toàn phần.
+                        if (transactionOperations == null) {
+                            for (int i = originalUnrevokedSessions.size() - 1; i >= 0; i--) {
+                                phienXacThucRepository.save(originalUnrevokedSessions.get(i));
+                            }
+                        }
+                        throw ex;
+                    }
+                });
+            });
         } finally {
             accountLock.unlock();
         }
@@ -461,22 +696,70 @@ public class CurrentPermissionAndCsrfService {
         }
     }
 
-    private static void kiemTraVaiTroVaChuSoHuu(
+    public static void kiemTraTruongChoPhepTaoTaiKhoanQuanTri(Map<String, ?> clientPayload) {
+        String invalidField = MaTranQuyenSprint2.timTruongKhongDuocPhepTaoTaiKhoanQuanTri(clientPayload);
+        if (invalidField != null) {
+            throw new AuthValidationException(
+                    MA_LOI_DU_LIEU_KHONG_HOP_LE,
+                    "Trường không thuộc danh sách cho phép trên yêu cầu tạo tài khoản quản trị: " + invalidField,
+                    List.of(new FieldErrorItem(
+                            invalidField,
+                            "TRUONG_KHONG_DUOC_PHEP",
+                            "Chỉ cho phép các trường email, hoTen, soDienThoai, vaiTro, matKhau."
+                    ))
+            );
+        }
+    }
+
+    public static void kiemTraTruongChoPhepCapNhatTaiKhoanQuanTri(Map<String, ?> clientPayload) {
+        String invalidField = MaTranQuyenSprint2.timTruongKhongDuocPhepCapNhatTaiKhoanQuanTri(clientPayload);
+        if (invalidField != null) {
+            throw new AuthValidationException(
+                    MA_LOI_DU_LIEU_KHONG_HOP_LE,
+                    "Trường không thuộc danh sách cho phép trên yêu cầu cập nhật tài khoản quản trị: " + invalidField,
+                    List.of(new FieldErrorItem(
+                            invalidField,
+                            "TRUONG_KHONG_DUOC_PHEP",
+                            "Chỉ cho phép các trường hoTen, soDienThoai, vaiTro."
+                    ))
+            );
+        }
+    }
+
+    private static void kiemTraVaiTro(
             PrincipalPhienHienTai principal,
-            ThaoTacNghiepVu thaoTac,
-            UUID chuSoHuuTaiNguyenId
+            ThaoTacNghiepVu thaoTac
     ) {
         if (!MaTranQuyenSprint1.duocPhepTheoVaiTro(principal.getVaiTro(), thaoTac)) {
             throw new InsufficientPermissionException(
                     "Vai trò " + principal.getVaiTro().getGiaTri() + " không được phép thực hiện thao tác " + thaoTac.name() + "."
             );
         }
-        if (thaoTac.isYeuCauChuSoHuuTaiNguyen()) {
-            if (chuSoHuuTaiNguyenId == null || !principal.getTaiKhoanId().equals(chuSoHuuTaiNguyenId)) {
-                throw new InsufficientPermissionException(
-                        "Tài khoản hiện tại không phải chủ sở hữu của tài nguyên."
-                );
+    }
+
+    private static void kiemTraChuSoHuu(
+            PrincipalPhienHienTai principal,
+            UUID chuSoHuuTaiNguyenId,
+            Supplier<? extends RuntimeException> ngoaiLeKhiKhongPhaiChuSoHuu
+    ) {
+        if (chuSoHuuTaiNguyenId == null || !principal.getTaiKhoanId().equals(chuSoHuuTaiNguyenId)) {
+            if (ngoaiLeKhiKhongPhaiChuSoHuu != null) {
+                throw ngoaiLeKhiKhongPhaiChuSoHuu.get();
             }
+            throw new InsufficientPermissionException(
+                    "Tài khoản hiện tại không phải chủ sở hữu của tài nguyên."
+            );
+        }
+    }
+
+    private static void kiemTraVaiTroVaChuSoHuu(
+            PrincipalPhienHienTai principal,
+            ThaoTacNghiepVu thaoTac,
+            UUID chuSoHuuTaiNguyenId
+    ) {
+        kiemTraVaiTro(principal, thaoTac);
+        if (thaoTac.isYeuCauChuSoHuuTaiNguyen()) {
+            kiemTraChuSoHuu(principal, chuSoHuuTaiNguyenId, null);
         }
     }
 
@@ -513,6 +796,13 @@ public class CurrentPermissionAndCsrfService {
         return parts.length == 3 && "v1".equals(parts[0]) && !parts[1].isBlank() && !parts[2].isBlank();
     }
 
+    private <T> T executeInTransactionIfAvailable(Supplier<T> action) {
+        if (transactionOperations != null) {
+            return transactionOperations.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
     private Optional<PhienXacThuc> docPhienTuKhoChinh(String maCookieBam) {
         try {
             return phienXacThucRepository.findByMaCookieBam(maCookieBam);
@@ -526,13 +816,13 @@ public class CurrentPermissionAndCsrfService {
         }
     }
 
-    private Optional<PhienXacThuc> docPhienTuKhoChinhTheoId(UUID phienId, String maCookieBamFallback) {
+    private Optional<PhienXacThuc> docPhienTuKhoChinhTheoIdForUpdate(UUID phienId, String maCookieBamFallback) {
         try {
-            Optional<PhienXacThuc> byId = phienXacThucRepository.findById(phienId);
+            Optional<PhienXacThuc> byId = phienXacThucRepository.findByIdForUpdate(phienId);
             if (byId.isPresent()) {
                 return byId;
             }
-            return phienXacThucRepository.findByMaCookieBam(maCookieBamFallback);
+            return phienXacThucRepository.findByMaCookieBamForUpdate(maCookieBamFallback);
         } catch (AuthProviderUnavailableException ex) {
             throw ex;
         } catch (RuntimeException ex) {
@@ -553,6 +843,47 @@ public class CurrentPermissionAndCsrfService {
                     "Kho lưu trữ tài khoản đang tạm gián đoạn. Vui lòng thử lại sau.",
                     ex
             );
+        }
+    }
+
+    private Optional<TaiKhoan> docTaiKhoanTuKhoChinhForUpdate(UUID taiKhoanId) {
+        try {
+            return taiKhoanRepository.findByIdForUpdate(taiKhoanId);
+        } catch (AuthProviderUnavailableException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new AuthProviderUnavailableException(
+                    "Kho lưu trữ tài khoản đang tạm gián đoạn. Vui lòng thử lại sau.",
+                    ex
+            );
+        }
+    }
+
+    private List<TaiKhoan> docDanhSachTaiKhoanTuKhoChinhForUpdateTheoThuTu(Collection<UUID> orderedIds) {
+        try {
+            return taiKhoanRepository.findAllByIdsForUpdateInOrder(orderedIds);
+        } catch (AuthProviderUnavailableException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new AuthProviderUnavailableException(
+                    "Kho lưu trữ tài khoản đang tạm gián đoạn. Vui lòng thử lại sau.",
+                    ex
+            );
+        }
+    }
+
+    private static <T> T withOrderedLocks(List<ReentrantLock> locks, Supplier<T> action) {
+        int acquired = 0;
+        try {
+            for (ReentrantLock lock : locks) {
+                lock.lock();
+                acquired++;
+            }
+            return action.get();
+        } finally {
+            for (int i = acquired - 1; i >= 0; i--) {
+                locks.get(i).unlock();
+            }
         }
     }
 
@@ -595,12 +926,20 @@ public class CurrentPermissionAndCsrfService {
         }
     }
 
-    private ReentrantLock lockForAccount(UUID taiKhoanId) {
+    public static ReentrantLock sharedAccountLock(UUID taiKhoanId) {
         return accountRowLocks.computeIfAbsent(taiKhoanId, ignored -> new ReentrantLock());
     }
 
-    private ReentrantLock lockForSession(UUID phienId) {
+    public static ReentrantLock sharedSessionLock(UUID phienId) {
         return sessionRowLocks.computeIfAbsent(phienId, ignored -> new ReentrantLock());
+    }
+
+    private ReentrantLock lockForAccount(UUID taiKhoanId) {
+        return sharedAccountLock(taiKhoanId);
+    }
+
+    private ReentrantLock lockForSession(UUID phienId) {
+        return sharedSessionLock(phienId);
     }
 
     private ReentrantLock lockForResource(UUID resourceId) {

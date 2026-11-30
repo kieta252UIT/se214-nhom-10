@@ -1,11 +1,20 @@
 import { create } from "zustand";
 import type { AuthState, UserProfile, UserRole } from "@/types/auth";
-import api from "@/services/api";
+import api, { setCsrfToken } from "@/services/api";
 import { withAuthCookieLock } from "@/services/authCookieLock";
 
+export interface AuthNotice {
+  text: string;
+  unverifiedEmail?: string;
+}
+
 interface AuthStore extends AuthState {
+  authNotice: AuthNotice | null;
   setAuth: (user: UserProfile) => void;
   clearAuth: () => void;
+  setAuthNotice: (notice: AuthNotice | null) => void;
+  clearAuthNotice: () => void;
+  handleSessionInvalidated: (reasonMessage: string, unverifiedEmail?: string) => void;
   setLoading: (loading: boolean) => void;
   checkSession: () => Promise<void>;
   logout: () => Promise<void>;
@@ -16,6 +25,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
   role: "KHACH",
   isAuthenticated: false,
   isLoading: true,
+  authNotice: null,
 
   setAuth: (user: UserProfile) => {
     set({
@@ -23,6 +33,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
       role: user.vaiTro,
       isAuthenticated: true,
       isLoading: false,
+      authNotice: null,
     });
   },
 
@@ -32,6 +43,28 @@ export const useAuthStore = create<AuthStore>((set) => ({
       role: "KHACH",
       isAuthenticated: false,
       isLoading: false,
+      authNotice: null,
+    });
+  },
+
+  setAuthNotice: (authNotice: AuthNotice | null) => {
+    set({ authNotice });
+  },
+
+  clearAuthNotice: () => {
+    set({ authNotice: null });
+  },
+
+  handleSessionInvalidated: (reasonMessage: string, unverifiedEmail?: string) => {
+    set({
+      user: null,
+      role: "KHACH",
+      isAuthenticated: false,
+      isLoading: false,
+      authNotice: {
+        text: reasonMessage,
+        unverifiedEmail,
+      },
     });
   },
 
@@ -43,9 +76,21 @@ export const useAuthStore = create<AuthStore>((set) => ({
     await withAuthCookieLock(async () => {
       try {
         set({ isLoading: true });
-        // Thử lấy thông tin người dùng từ cookie phiên hiện tại
-        const response = await api.get<UserProfile>("/auth/me");
+        // GET /api/me giữ cùng khóa với các thao tác có thể thay cookie phiên.
+        const response = await api.get<UserProfile>("/me");
         if (response.data) {
+          if (response.data.trangThai === "bi_khoa") {
+            set({
+              user: null,
+              role: "KHACH",
+              isAuthenticated: false,
+              isLoading: false,
+              authNotice: {
+                text: "Tài khoản của bạn đã bị khóa bởi Quản trị viên.",
+              },
+            });
+            return;
+          }
           set({
             user: response.data,
             role: response.data.vaiTro || "NGUOI_DUNG",
@@ -59,7 +104,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
           set({ isLoading: false });
           return;
         }
-        // Khi chưa đăng nhập hoặc phiên hết hạn/không có cookie
+        // Khi chưa đăng nhập, phiên hết hạn/thu hồi hoặc tài khoản bị khóa.
         set({
           user: null,
           role: "KHACH" as UserRole,
@@ -74,6 +119,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
     try {
       await withAuthCookieLock(async () => {
         const { data: csrf } = await api.get<{ csrfToken: string }>("/csrf");
+        setCsrfToken(csrf.csrfToken);
         await api.post("/auth/logout", undefined, {
           headers: { "X-CSRF-Token": csrf.csrfToken },
         });
@@ -86,6 +132,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
         role: "KHACH",
         isAuthenticated: false,
         isLoading: false,
+        authNotice: null,
       });
     }
   },
