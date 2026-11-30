@@ -11,8 +11,13 @@ public record JobLease(
         String jobName,
         String instanceId,
         Instant leaseUntil,
-        Instant lastHeartbeat
+        Instant lastHeartbeat,
+        Instant lastProcessedAt
 ) {
+    public JobLease(String jobName, String instanceId, Instant leaseUntil, Instant lastHeartbeat) {
+        this(jobName, instanceId, leaseUntil, lastHeartbeat, null);
+    }
+
     public JobLease {
         Objects.requireNonNull(jobName, "jobName không được null");
         Objects.requireNonNull(instanceId, "instanceId không được null");

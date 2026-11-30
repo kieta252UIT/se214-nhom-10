@@ -20,12 +20,16 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
-    private static final RowMapper<JobLease> ROW_MAPPER = (rs, rowNum) -> new JobLease(
-            rs.getString("job_name"),
-            rs.getString("instance_id"),
-            rs.getTimestamp("lease_until").toInstant(),
-            rs.getTimestamp("last_heartbeat").toInstant()
-    );
+    private static final RowMapper<JobLease> ROW_MAPPER = (rs, rowNum) -> {
+        Timestamp lpaTs = rs.getTimestamp("last_processed_at");
+        return new JobLease(
+                rs.getString("job_name"),
+                rs.getString("instance_id"),
+                rs.getTimestamp("lease_until").toInstant(),
+                rs.getTimestamp("last_heartbeat").toInstant(),
+                lpaTs != null ? lpaTs.toInstant() : null
+        );
+    };
 
     @Autowired
     public PostgreSqlJobLeaseRepository(JdbcTemplate jdbcTemplate) {
@@ -61,6 +65,47 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     }
 
     @Override
+    public boolean isLeaseHeldBy(String jobName, String instanceId, Instant now) {
+        String sql = """
+                SELECT COUNT(*) FROM se214.job_lease
+                WHERE job_name = ? AND instance_id = ? AND lease_until > ?
+                """;
+        Integer count = jdbcTemplate.queryForObject(sql, Integer.class, jobName, instanceId, Timestamp.from(now));
+        return count != null && count > 0;
+    }
+
+    @Override
+    public boolean updateLastProcessedAt(String jobName, String instanceId, Instant lastProcessedAt) {
+        String sql = """
+                UPDATE se214.job_lease
+                SET last_processed_at = ?, last_heartbeat = ?
+                WHERE job_name = ? AND instance_id = ?
+                """;
+        int rows = jdbcTemplate.update(
+                sql,
+                Timestamp.from(lastProcessedAt),
+                Timestamp.from(lastProcessedAt),
+                jobName,
+                instanceId
+        );
+        return rows > 0;
+    }
+
+    @Override
+    public Optional<Instant> findLastProcessedAt(String jobName) {
+        String sql = "SELECT last_processed_at FROM se214.job_lease WHERE job_name = ?";
+        List<Timestamp> list = jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> rs.getTimestamp("last_processed_at"),
+                jobName
+        );
+        if (list.isEmpty() || list.getFirst() == null) {
+            return Optional.empty();
+        }
+        return Optional.of(list.getFirst().toInstant());
+    }
+
+    @Override
     public boolean releaseLease(String jobName, String instanceId, Instant now) {
         String sql = """
                 UPDATE se214.job_lease
@@ -73,7 +118,7 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
 
     @Override
     public Optional<JobLease> findByName(String jobName) {
-        String sql = "SELECT job_name, instance_id, lease_until, last_heartbeat FROM se214.job_lease WHERE job_name = ?";
+        String sql = "SELECT job_name, instance_id, lease_until, last_heartbeat, last_processed_at FROM se214.job_lease WHERE job_name = ?";
         List<JobLease> list = jdbcTemplate.query(sql, ROW_MAPPER, jobName);
         return list.isEmpty() ? Optional.empty() : Optional.of(list.getFirst());
     }

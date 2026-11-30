@@ -242,4 +242,44 @@ class GoiYApplicationServiceTest {
         assertEquals(tinTaiTroId, res.duocTaiTro().getFirst().tinId());
         assertTrue(res.duocTaiTro().getFirst().duocTaiTro());
     }
+
+    @Test
+    @DisplayName("Review Point 3: Lọc giá trước khi giới hạn 200 tin - 200 tin mới ngoài khoảng giá cùng 1 tin cũ đúng giá vẫn trả về tin đúng giá")
+    void testLocGiaTruocKhiGioiHan200Tin() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai(null)).thenReturn(Optional.empty());
+
+        // Tạo 200 tin mới ngoài khoảng giá (5 tỷ, đăng hôm nay)
+        for (int i = 0; i < 200; i++) {
+            kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                    UUID.randomUUID(), UUID.randomUUID(), "Tin mới ngoài giá " + i, "Mô tả", "ban", "can_ho",
+                    new BigDecimal("5000000000"), "vnd_tong", new BigDecimal("5000000000"),
+                    BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                    ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+            ));
+        }
+
+        // Tạo 1 tin cũ đúng khoảng giá (1.5 tỷ, đăng cách đây 30 ngày)
+        UUID tinCuDungGiaId = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinCuDungGiaId, UUID.randomUUID(), "Tin cũ đúng giá", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1500000000"), "vnd_tong", new BigDecimal("1500000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minus(30, java.time.temporal.ChronoUnit.DAYS), null,
+                "da_duyet", "hoat_dong", false
+        ));
+
+        // Lọc trong khoảng 1 tỷ đến 2 tỷ
+        GoiYQueryRequest query = new GoiYQueryRequest(
+                null, null, null, null,
+                new BigDecimal("1000000000"),
+                new BigDecimal("2000000000"),
+                null, 20
+        );
+
+        GoiYResponse res = goiYApplicationService.layGoiY(null, query);
+
+        // Tin cũ đúng giá phải được trả về, không bị 200 tin mới ngoài khoảng giá đẩy mất
+        assertEquals(1, res.tongSoTuNhien(), "Phải tìm thấy đúng 1 tin cũ thỏa khoảng giá");
+        assertEquals(tinCuDungGiaId, res.goiYTuNhien().getFirst().tinId());
+    }
 }

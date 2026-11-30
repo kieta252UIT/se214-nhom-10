@@ -135,6 +135,8 @@ public class InMemoryKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort {
         return danhSachTin.stream()
                 .filter(ThongTinTinGoiY::hopLeCongKhaiBR01)
                 .filter(t -> thoaManTieuChi(t, tieuChi))
+                .sorted((t1, t2) -> t2.ngayDang().compareTo(t1.ngayDang()))
+                .limit(200)
                 .toList();
     }
 

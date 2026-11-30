@@ -38,5 +38,6 @@ CREATE TABLE IF NOT EXISTS se214.job_lease (
     job_name text PRIMARY KEY,
     instance_id text NOT NULL,
     lease_until timestamptz NOT NULL,
-    last_heartbeat timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    last_heartbeat timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_processed_at timestamptz
 );
