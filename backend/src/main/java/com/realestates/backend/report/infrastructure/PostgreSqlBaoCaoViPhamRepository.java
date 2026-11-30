@@ -53,15 +53,6 @@ public class PostgreSqlBaoCaoViPhamRepository implements BaoCaoViPhamRepository 
               AND ma_y_dinh = ?
             """;
 
-    private static final String SQL_TIM_YEU_CAU_GHI_FOR_UPDATE = """
-            SELECT du_lieu_bam, ket_qua_json::text AS ket_qua_json
-            FROM se214.yeu_cau_ghi
-            WHERE tai_khoan_id = ?
-              AND loai_thao_tac = ?
-              AND ma_y_dinh = ?
-            FOR UPDATE
-            """;
-
     private static final String SQL_KHOA_TIN = """
             SELECT chu_id, trang_thai, phien_ban_da_duyet_id
             FROM se214.tin_bat_dong_san
@@ -153,8 +144,9 @@ public class PostgreSqlBaoCaoViPhamRepository implements BaoCaoViPhamRepository 
         // [Bậc 6] Khóa dòng tin_bat_dong_san nếu tồn tại (đã giữ khóa Bậc [1] tai_khoan và Bậc [2] phien_xac_thuc)
         TinKhoaRow tin = docVaKhoaTin(duLieu.tinId()).orElse(null);
 
-        // Bước 4: Kiểm tra Replay dưới khóa TRƯỚC kiểm điều kiện công khai và biên 24 giờ (AC-06.4)
-        Optional<KetQuaYeuCauGuiBaoCao> daLuu = timYeuCauGuiBaoCaoForUpdate(nguoiGuiId, duLieu.maYDinh());
+        // Bước 4: Kiểm tra Replay bằng SELECT thường trong transaction đã khóa dòng tai_khoan người gửi (Bậc [1])
+        // TRƯỚC kiểm điều kiện công khai và biên 24 giờ (AC-06.4); tương thích quyền SELECT, INSERT của se214_runtime.
+        Optional<KetQuaYeuCauGuiBaoCao> daLuu = timYeuCauGuiBaoCao(nguoiGuiId, duLieu.maYDinh());
         if (daLuu.isPresent()) {
             if (!daLuu.get().duLieuBam().equals(duLieu.duLieuBam())) {
                 throw new LoiNghiepVuBaoCaoException(
@@ -354,20 +346,6 @@ public class PostgreSqlBaoCaoViPhamRepository implements BaoCaoViPhamRepository 
                         rs.getObject("phien_ban_da_duyet_id", UUID.class)
                 ),
                 tinId
-        );
-        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
-    }
-
-    private Optional<KetQuaYeuCauGuiBaoCao> timYeuCauGuiBaoCaoForUpdate(UUID nguoiGuiId, String maYDinh) {
-        List<KetQuaYeuCauGuiBaoCao> rows = jdbcTemplate.query(
-                SQL_TIM_YEU_CAU_GHI_FOR_UPDATE,
-                (rs, rowNum) -> new KetQuaYeuCauGuiBaoCao(
-                        rs.getString("du_lieu_bam"),
-                        parseSnapshot(rs.getString("ket_qua_json"))
-                ),
-                nguoiGuiId,
-                QuyTacGuiBaoCaoViPham.LOAI_THAO_TAC_GUI_BAO_CAO,
-                maYDinh
         );
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
