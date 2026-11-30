@@ -80,6 +80,12 @@ export interface XacMinhKetQua {
   canDangNhapLai?: boolean;
 }
 
+export interface DatLaiKetQua {
+  trangThai: string;
+  thongDiep: string;
+  canDangNhapLai: boolean;
+}
+
 export interface DangNhapKetQua {
   taiKhoan: UserProfile;
   csrfToken?: string;

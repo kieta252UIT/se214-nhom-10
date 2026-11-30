@@ -377,6 +377,14 @@ public class AuthLoginService {
         if (browserSessionLifecyclePort instanceof DefaultAuthBrowserSessionLifecycleAdapter defaultAdapter) {
             defaultAdapter.recordRevokedCookieHash(revokedOldSession.getMaCookieBam());
         }
+
+        // Reset mật khẩu đã thu hồi mọi provider session ở scope toàn tài khoản.
+        // Cookie cũ có thể còn trên browser khác; không gọi local signout bằng
+        // credential cũ trong lúc cấp phiên đăng nhập mới.
+        if (PhienXacThuc.LY_DO_DAT_LAI_MAT_KHAU.equals(revokedOldSession.getLyDoThuHoi())) {
+            return;
+        }
+
         try {
             byte[] oldEncryptedAccess = revokedOldSession.getAccessTokenMaHoa();
             String keyVersion = revokedOldSession.getPhienBanKhoaMaHoa();
