@@ -34,6 +34,10 @@ import com.realestates.backend.listing.infrastructure.InMemoryAnhStorageAdapter;
 import com.realestates.backend.listing.infrastructure.InMemoryTinDangRepository;
 import com.realestates.backend.listing.infrastructure.MacDinhBanDoAdapter;
 import com.realestates.backend.report.application.GuiBaoCaoViPhamService;
+import com.realestates.backend.notification.application.ThongBaoService;
+import com.realestates.backend.notification.controller.ThongBaoController;
+import com.realestates.backend.notification.dto.ThongBao;
+import com.realestates.backend.notification.infrastructure.InMemoryThongBaoRepository;
 import com.realestates.backend.report.application.AnhBangChungService;
 import com.realestates.backend.report.application.AnhBangChungStorage;
 import com.realestates.backend.report.controller.AnhBangChungController;
@@ -85,6 +89,7 @@ class GuiBaoCaoViPhamApiTests {
     private InMemoryBaoCaoViPhamRepository baoCaoRepository;
     private TinDangService tinDangService;
     private MockMvc mockMvc;
+    private InMemoryThongBaoRepository thongBaoRepository;
 
     @BeforeEach
     void setUp() {
@@ -128,10 +133,12 @@ class GuiBaoCaoViPhamApiTests {
                 baoCaoRepository,
                 fixedClock
         );
+        thongBaoRepository = new InMemoryThongBaoRepository();
         mockMvc = MockMvcBuilders.standaloneSetup(
                         new BaoCaoViPhamController(guiBaoCaoService, cookieConfig, new ObjectMapper()),
                         new AnhBangChungController(new AnhBangChungService(permissionAndCsrfService, baoCaoRepository,
-                                new AnhBangChungStorage(new InMemoryAnhStorageAdapter())), cookieConfig))
+                                new AnhBangChungStorage(new InMemoryAnhStorageAdapter())), cookieConfig),
+                        new ThongBaoController(new ThongBaoService(permissionAndCsrfService, thongBaoRepository), cookieConfig))
                 .setControllerAdvice(
                         new AuthSessionSecurityExceptionHandler(),
                         new AuthExceptionHandler(),
@@ -141,6 +148,65 @@ class GuiBaoCaoViPhamApiTests {
                 )
                 .addFilters(new CsrfAndOriginProtectionFilter(permissionAndCsrfService, cookieConfig))
                 .build();
+    }
+
+    @Test
+    void thongBaoChiTraCuaPhienHienTaiVaPhanTrangMoiNhatTruoc() throws Exception {
+        Fixture a = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture b = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        thongBaoRepository.luu(a.taiKhoanId(), new ThongBao(UUID.randomUUID(), UUID.randomUUID(),
+                "bao_cao_bac_bo", "Báo cáo cũ", "Thông báo A cũ", true, T0.minusSeconds(60)));
+        thongBaoRepository.luu(a.taiKhoanId(), new ThongBao(UUID.randomUUID(), UUID.randomUUID(),
+                "bao_cao_xac_nhan", "Báo cáo mới", "Thông báo A mới", false, T0));
+        thongBaoRepository.luu(b.taiKhoanId(), new ThongBao(UUID.randomUUID(), UUID.randomUUID(),
+                "bao_cao_dong_tin_xoa", "Thông báo riêng B", "Chỉ B đọc được", false, T0.plusSeconds(60)));
+
+        mockMvc.perform(yeuCauThongBao(a).param("kichThuoc", "1").param("nguoiNhanId", b.taiKhoanId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE))
+                .andExpect(jsonPath("$.noiDung.length()").value(1))
+                .andExpect(jsonPath("$.noiDung[0].tieuDe").value("Báo cáo mới"))
+                .andExpect(jsonPath("$.noiDung[0].taoLuc").value(T0.toString()))
+                .andExpect(jsonPath("$.noiDung[0].nguoiNhanId").doesNotExist())
+                .andExpect(jsonPath("$.coTrangTiep").value(true));
+        mockMvc.perform(yeuCauThongBao(a).param("kichThuoc", "1").param("trang", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.noiDung.length()").value(1))
+                .andExpect(jsonPath("$.noiDung[0].tieuDe").value("Báo cáo cũ"))
+                .andExpect(jsonPath("$.coTrangTiep").value(false));
+        mockMvc.perform(yeuCauThongBao(b))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.noiDung.length()").value(1))
+                .andExpect(jsonPath("$.noiDung[0].tieuDe").value("Thông báo riêng B"));
+        mockMvc.perform(yeuCauThongBao(a).param("trang", "100"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.noiDung").isEmpty());
+        mockMvc.perform(yeuCauThongBao(a).param("kichThuoc", "51"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+    }
+
+    @Test
+    void thongBaoYeuCauPhienNguoiDungHoatDongDaXacMinh() throws Exception {
+        mockMvc.perform(get("/api/me/notifications"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.maLoi").value("CHUA_DANG_NHAP"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE));
+        for (VaiTroTaiKhoan vaiTro : List.of(VaiTroTaiKhoan.KIEM_DUYET_VIEN, VaiTroTaiKhoan.QUAN_TRI_VIEN)) {
+            Fixture staff = taoNguoiDung(vaiTro, TrangThaiTaiKhoan.HOAT_DONG, true);
+            mockMvc.perform(yeuCauThongBao(staff).param("trang", "-1"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        }
+        Fixture biKhoa = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.BI_KHOA, true);
+        mockMvc.perform(yeuCauThongBao(biKhoa))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.maLoi").value("TAI_KHOAN_BI_KHOA"));
+        Fixture chuaXacMinh = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, false);
+        mockMvc.perform(yeuCauThongBao(chuaXacMinh))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.maLoi").value("EMAIL_CHUA_XAC_MINH"));
+    }
+
+    private MockHttpServletRequestBuilder yeuCauThongBao(Fixture nguoiNhan) {
+        return get("/api/me/notifications")
+                .cookie(new Cookie(cookieConfig.getSessionCookieName(), nguoiNhan.rawSessionCookie()));
     }
 
     @Test

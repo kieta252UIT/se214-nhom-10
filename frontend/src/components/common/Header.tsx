@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/stores/useToastStore";
+import { NotificationPopover } from "@/components/common/NotificationPopover";
 
 function HomeIcon() {
   return (
@@ -136,7 +137,7 @@ function getAvatarInitial(nameOrEmail?: string): string {
 }
 
 export function Header() {
-  const { user, isAuthenticated, isKdv, isAdmin, logout } = useAuth();
+  const { user, isAuthenticated, isUser, isKdv, isAdmin, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -241,34 +242,24 @@ export function Header() {
       <div className="hf-header-right" ref={actionsRef}>
         {isAuthenticated ? (
           <div className="hf-user-controls">
-            {/* Nút chuông thông báo */}
-            <div className="hf-dropdown-anchor">
-              <button
-                type="button"
-                className={`hf-notif-btn ${openDropdown === "notif" ? "active" : ""}`}
-                onClick={() =>
-                  setOpenDropdown((curr) => (curr === "notif" ? null : "notif"))
-                }
-                aria-label="Thông báo"
-                aria-expanded={openDropdown === "notif"}
-                title="Thông báo"
-              >
-                <BellIcon />
-              </button>
-
-              {openDropdown === "notif" && (
-                <div
-                  className="hf-notif-popover"
-                  role="region"
-                  aria-label="Danh sách thông báo"
+            {isUser && user && (
+              <div className="hf-dropdown-anchor">
+                <button
+                  type="button"
+                  className={`hf-notif-btn ${openDropdown === "notif" ? "active" : ""}`}
+                  onClick={() =>
+                    setOpenDropdown((curr) => (curr === "notif" ? null : "notif"))
+                  }
+                  aria-label="Thông báo"
+                  aria-expanded={openDropdown === "notif"}
+                  title="Thông báo"
                 >
-                  <div className="hf-notif-header">Thông báo</div>
-                  <div className="hf-notif-empty">
-                    Hiện chưa có thông báo mới.
-                  </div>
-                </div>
-              )}
-            </div>
+                  <BellIcon />
+                </button>
+
+                {openDropdown === "notif" && <NotificationPopover key={user.id} />}
+              </div>
+            )}
 
             {/* Nút hình tròn chứa Avatar + Menu tài khoản */}
             <div className="hf-dropdown-anchor">

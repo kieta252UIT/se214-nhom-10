@@ -172,7 +172,7 @@ export function PropertyDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isUser, user } = useAuth();
 
   const [listing, setListing] = useState<TinCongKhaiDto | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -760,7 +760,7 @@ export function PropertyDetailPage() {
                   ? "Đã lưu vào tin yêu thích (Bỏ lưu)"
                   : "Lưu vào danh sách yêu thích"}
               </button>
-              {!/^\d+$/.test(String(listing.id)) && (
+              {(!isAuthenticated || isUser) && !/^\d+$/.test(String(listing.id)) && (
                 <ReportListingModal
                   key={`${listing.id}:${user?.id ?? "guest"}`}
                   listingId={String(listing.id)}
