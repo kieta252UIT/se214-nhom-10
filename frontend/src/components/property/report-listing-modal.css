@@ -1,0 +1,67 @@
+.report-trigger {
+  margin-top: 0.5rem;
+}
+
+.report-dialog {
+  width: min(33rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1.5rem;
+  border: 1px solid #d9e5de;
+  border-radius: 1rem;
+  color: #142c23;
+  background: #fff;
+}
+
+.report-dialog::backdrop {
+  background: rgb(15 38 27 / 58%);
+}
+
+.report-dialog-heading, .report-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.report-dialog h2, .report-listing-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.report-listing-title {
+  margin-block: 0.5rem 1rem;
+  color: #49675a;
+}
+
+.report-dialog form, .report-dialog label {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.report-dialog form { gap: 1rem; }
+.report-dialog textarea { resize: vertical; }
+.report-dialog input { max-width: 100%; }
+.report-dialog select, .report-dialog textarea, .report-dialog button {
+  border: 1px solid #c9dad0;
+  border-radius: 0.5rem;
+  padding: 0.65rem;
+  font: inherit;
+}
+
+.report-dialog button { cursor: pointer; }
+.report-dialog button:disabled { cursor: default; opacity: 0.55; }
+.report-dialog .report-submit { background: #176447; color: white; }
+.report-actions { justify-content: flex-end; }
+.report-error { margin: 0; color: #9f2727; }
+
+.report-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.report-previews li { display: grid; gap: 0.25rem; }
+.report-previews img { width: 4.5rem; height: 4.5rem; object-fit: cover; border-radius: 0.5rem; }

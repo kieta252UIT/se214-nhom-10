@@ -248,6 +248,7 @@ Các migration `V2/V3` và `V4` **bắt buộc** thay thế đồng bộ các `C
 2. **`se214.anh_bang_chung` (hoặc bảng ảnh riêng tư của báo cáo):**
    - `mime_type IN ('image/jpeg','image/png','image/webp')`, `kich_thuoc_byte BETWEEN 1 AND 10000000`, `trang_thai IN ('tam','da_gan','cho_don')`, `thu_tu BETWEEN 1 AND 5`, `UNIQUE (bao_cao_id, thu_tu)`.
 3. **`se214.su_kien_vi_pham` & `se214.yeu_cau_khoa_tai_khoan`:**
+   - Khi lưu snapshot phiếu khóa, dùng `snapshot_can_cu.baoCaoIds` là mảng chuỗi UUID chuẩn của các báo cáo thuộc căn cứ. API đọc ảnh cho quản trị viên kiểm đồng thời ID báo cáo trong mảng, báo cáo ở `da_xac_nhan` và phiếu khóa nhắm tới chính chủ tin bị báo cáo.
    - `su_kien_vi_pham`: `UNIQUE (tin_id)` (`AC-08.1`), FK `chu_tin_id REFERENCES se214.tai_khoan(id) ON DELETE RESTRICT`, chỉ mục `(chu_tin_id, thoi_diem DESC)`.
    - `yeu_cau_khoa_tai_khoan`: `trang_thai IN ('cho_admin','da_duyet','bi_tu_choi')`, lưu `quyet_dinh_luc timestamptz` và `snapshot_can_cu jsonb NOT NULL`, kèm partial unique index `CREATE UNIQUE INDEX uq_yeu_cau_khoa_cho_admin ON se214.yeu_cau_khoa_tai_khoan(tai_khoan_bi_de_xuat_id) WHERE trang_thai = 'cho_admin'` (`AC-08.4`).
 4. **`se214.su_kien_goi` (mở sớm cho `UC-14a` ngay tại `V2/V3`):**

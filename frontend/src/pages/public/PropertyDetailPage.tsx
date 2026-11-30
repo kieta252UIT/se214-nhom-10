@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
+import { ReportListingModal } from "@/components/property/ReportListingModal";
 import { searchService } from "@/services/searchService";
 import { favoriteService } from "@/services/favoriteService";
 import { mockProperties } from "@/data/mockProperties";
@@ -759,6 +760,20 @@ export function PropertyDetailPage() {
                   ? "Đã lưu vào tin yêu thích (Bỏ lưu)"
                   : "Lưu vào danh sách yêu thích"}
               </button>
+              {!/^\d+$/.test(String(listing.id)) && (
+                <ReportListingModal
+                  key={`${listing.id}:${user?.id ?? "guest"}`}
+                  listingId={String(listing.id)}
+                  listingTitle={noiDung.tieuDe}
+                  onOpen={() => {
+                    if (isAuthenticated) return true;
+                    navigate("/dang-nhap", {
+                      state: { from: { pathname: `/tin-dang/${listing.id}` } },
+                    });
+                    return false;
+                  }}
+                />
+              )}
             </div>
 
             <div className="pdp-safety-note">

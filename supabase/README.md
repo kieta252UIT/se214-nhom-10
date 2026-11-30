@@ -13,3 +13,5 @@ Có thể dùng `npx supabase start`, `status`, `stop` để quản lý dịch v
 `seed.sql` chưa được bật tự động. Khi bổ sung fixture, chạy riêng trên local/test sau migration; danh tính phải được tạo bằng Supabase Auth, không chèn trực tiếp vào `auth.users` hoặc tự coi UUID bất kỳ là user hợp lệ. Metadata ảnh trong PostgreSQL không thay thế object trong Storage.
 
 Cấu hình SMTP, callback email và luồng Auth/Storage cần kiểm thử tích hợp riêng; migration thành công không xác nhận các dịch vụ đó đã hoàn tất cấu hình.
+
+Ảnh bằng chứng dùng bucket riêng tư `anh-bang-chung` trong cấu hình local. Trên Supabase hosted, tạo bucket riêng tư cùng tên hoặc đặt `SUPABASE_REPORT_STORAGE_BUCKET` theo tên bucket riêng tư đã tạo. Cho phép JPEG, PNG và WebP, với giới hạn storage ít nhất 10.000.000 byte. Backend dùng `SUPABASE_SERVICE_ROLE_KEY` để truy cập bucket và phân quyền đọc qua `GET /api/report-images/{imageId}/content`. Bucket ảnh bằng chứng phải khác bucket `anh-tin`.
