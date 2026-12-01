@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
 import { searchService } from "@/services/searchService";
 import { favoriteService } from "@/services/favoriteService";
-import { recommendationService } from "@/services/recommendationService";
 import { mockProperties } from "@/data/mockProperties";
 import type { MyListingItem } from "@/types/listing";
 import type { TinCongKhaiDto } from "@/types/search";
@@ -172,7 +171,7 @@ export function PropertyDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isUser, user } = useAuth();
 
   const [listing, setListing] = useState<TinCongKhaiDto | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -191,13 +190,6 @@ export function PropertyDetailPage() {
       return;
     }
 
-    // Ghi nhận lượt xem từ trang chi tiết phục vụ gợi ý và điểm nền (FR-03 / UC-03, Q28, AC-03.2)
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-      recommendationService.ghiNhanTuongTac(id, "xem").catch((err) => {
-        console.warn("Không thể ghi nhận tương tác xem tin:", err);
-      });
-    }
-
     let active = true;
     setIsLoading(true);
     setNotFound(false);
@@ -210,6 +202,18 @@ export function PropertyDetailPage() {
         if (!active) return;
         setListing(data);
         setIsLoading(false);
+        if (
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            id
+          ) &&
+          isAuthenticated &&
+          isUser &&
+          user?.emailDaXacMinh
+        ) {
+          searchService.recordListingView(id).catch((err) => {
+            console.warn("Không thể ghi nhận lượt xem tin:", err);
+          });
+        }
       })
       .catch((err: unknown) => {
         if (!active) return;
@@ -232,43 +236,6 @@ export function PropertyDetailPage() {
               soDienThoai: user?.soDienThoai,
             })
           );
-          setIsLoading(false);
-          return;
-        }
-
-        // 2. Kiểm tra nếu có trong cache gợi ý (từ Trang chủ gợi ý)
-        const cachedRec = recommendationService.timTinTheoId(id);
-        if (cachedRec) {
-          const isRent = cachedRec.loaiGiaoDich === "cho_thue";
-          setListing({
-            id: String(cachedRec.tinId),
-            trangThai: "da_duyet",
-            ngayDang: cachedRec.ngayDang || new Date().toISOString(),
-            noiDung: {
-              id: `ver-${cachedRec.tinId}`,
-              soPhienBan: 1,
-              tieuDe: cachedRec.tieuDe,
-              moTa: cachedRec.moTa || `${cachedRec.tieuDe}. Vị trí tại ${cachedRec.diaChi || cachedRec.khuVuc}.`,
-              loaiGiaoDich: cachedRec.loaiGiaoDich === "cho_thue" ? "cho_thue" : "ban",
-              loaiBds: (cachedRec.loaiBds as "can_ho" | "nha_rieng" | "dat" | "phong_tro" | "khac") || "can_ho",
-              giaGoc: String(cachedRec.giaGoc ?? 0),
-              donViGia: cachedRec.donViGia || (isRent ? "vnd_thang" : "vnd_tong"),
-              giaQuyDoiHienThi: null,
-              dienTichM2: String(cachedRec.dienTichM2 ?? 0),
-              diaChi: cachedRec.diaChi || cachedRec.khuVuc || "Đang cập nhật",
-              khuVuc: cachedRec.khuVuc || cachedRec.diaChi || "Đang cập nhật",
-              viDo: String(cachedRec.viDo ?? "10.7769"),
-              kinhDo: String(cachedRec.kinhDo ?? "106.7009"),
-              taoLuc: cachedRec.ngayDang || new Date().toISOString(),
-              anh: cachedRec.anhDaiDienId
-                ? [{ id: cachedRec.anhDaiDienId, thuTu: 1, duongDanDoc: `/api/images/${cachedRec.anhDaiDienId}/content` }]
-                : [{ id: "rec-img-1", thuTu: 1, duongDanDoc: DEFAULT_FALLBACK_IMAGE }],
-            },
-            lienHe: {
-              hoTen: "Chủ sở hữu tin đăng",
-              soDienThoai: null,
-            },
-          });
           setIsLoading(false);
           return;
         }
@@ -296,7 +263,7 @@ export function PropertyDetailPage() {
     return () => {
       active = false;
     };
-  }, [id, location.state, user?.hoTen, user?.soDienThoai]);
+  }, [id, isAuthenticated, isUser, location.state, user?.emailDaXacMinh, user?.hoTen, user?.soDienThoai]);
 
   // Kiểm tra trạng thái đã lưu trong danh sách yêu thích (đọc đủ các trang ngoài 50 mục đầu - M14)
   useEffect(() => {

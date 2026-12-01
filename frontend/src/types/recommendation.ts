@@ -1,11 +1,10 @@
 /**
- * Định nghĩa kiểu dữ liệu DTO cho Nghiệp vụ Gợi ý bất động sản và Tương tác người dùng
+ * Định nghĩa kiểu dữ liệu DTO cho nghiệp vụ gợi ý bất động sản
  * FR-03 / UC-03: Nhận gợi ý bất động sản (AC-03.1, AC-03.2, AC-03.3, BR-01, BR-06)
  * Khớp hoàn toàn với backend DTOs:
  * - com.realestates.backend.recommendation.dto.TinGoiYItemDto
  * - com.realestates.backend.recommendation.dto.GoiYResponse
  * - com.realestates.backend.recommendation.dto.GoiYQueryRequest
- * - com.realestates.backend.recommendation.dto.GhiNhanTuongTacRequest
  */
 
 export type LoaiGiaoDichGoiY = "ban" | "cho_thue";
@@ -62,20 +61,4 @@ export interface GoiYQueryParams {
   giaMax?: number;
   khuVuc?: string;
   limit?: number;
-}
-
-/**
- * Payload ghi nhận tương tác POST /api/recommendations/interactions
- */
-export interface GhiNhanTuongTacRequest {
-  tinId: string; // UUID
-  loaiTuongTac?: string; // mặc định "xem"
-}
-
-/**
- * Kết quả ghi nhận tương tác trả về từ backend
- */
-export interface GhiNhanTuongTacResponse {
-  thanhCong: boolean;
-  thongDiep: string;
 }

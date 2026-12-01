@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
 import { searchService } from "@/services/searchService";
-import type { LoaiBds } from "@/utils/priceFormatter";
+import { favoriteService } from "@/services/favoriteService";
+import { formatGiaGocVaDonVi, type LoaiBds } from "@/utils/priceFormatter";
 import locations from "@/data/locations.json";
 import { recommendationService } from "@/services/recommendationService";
 import type { GoiYResponse } from "@/types/recommendation";
@@ -137,8 +138,9 @@ const normalizeProvinceName = (province: string) =>
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isUser, user } = useAuth();
   const [liked, setLiked] = useState<string[]>([]);
+  const [togglingFavoriteIds, setTogglingFavoriteIds] = useState<string[]>([]);
   const [activeFilter, setActiveFilter] = useState<
     "demand" | "province" | "propertyType" | null
   >(null);
@@ -164,10 +166,32 @@ export function HomePage() {
     );
   }, [provinceSearchText]);
 
-  const toggleLiked = (id: string) =>
-    setLiked((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
-    );
+  const toggleLiked = async (listingId?: string) => {
+    if (!listingId) return;
+    if (!isAuthenticated || !isUser || !user?.emailDaXacMinh) {
+      navigate("/dang-nhap", {
+        state: { from: { pathname: `/tin-dang/${listingId}` } },
+      });
+      return;
+    }
+    if (togglingFavoriteIds.includes(listingId)) return;
+
+    const shouldAdd = !liked.includes(listingId);
+    setTogglingFavoriteIds((current) => [...current, listingId]);
+    try {
+      if (shouldAdd) {
+        await favoriteService.addFavorite(listingId);
+        setLiked((current) => [...new Set([...current, listingId])]);
+      } else {
+        await favoriteService.removeFavorite(listingId);
+        setLiked((current) => current.filter((id) => id !== listingId));
+      }
+    } catch (error) {
+      console.warn("Không thể cập nhật danh sách yêu thích:", error);
+    } finally {
+      setTogglingFavoriteIds((current) => current.filter((id) => id !== listingId));
+    }
+  };
 
   const handleSearch = () => {
     const params = new URLSearchParams({
@@ -183,6 +207,9 @@ export function HomePage() {
   // Tải danh sách gợi ý từ API GET /api/recommendations (FR-03 / UC-03, AC-03.1, AC-03.2, AC-03.3)
   useEffect(() => {
     let isMounted = true;
+    setRecommendations(null);
+    setLoadingRecommendations(true);
+    setUserCoords(null);
 
     const fetchGoiY = async (coords?: { viDo: number; kinhDo: number }) => {
       setLoadingRecommendations(true);
@@ -231,7 +258,26 @@ export function HomePage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [isAuthenticated, user?.id]);
+
+  useEffect(() => {
+    let isMounted = true;
+    setLiked([]);
+    if (!isAuthenticated || !isUser || !user?.emailDaXacMinh) return;
+
+    favoriteService
+      .getAllFavoriteIds()
+      .then((favoriteIds) => {
+        if (isMounted) setLiked(favoriteIds);
+      })
+      .catch((error) => {
+        console.warn("Không thể tải danh sách tin yêu thích:", error);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated, isUser, user?.emailDaXacMinh, user?.id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -483,10 +529,9 @@ export function HomePage() {
           <div className="home-property-grid">
             {recommendations.duocTaiTro.map((item, index) => {
               const imageUrl = recommendationService.resolveImageUrl(item.anhDaiDienId, index);
-              const priceFormatted = recommendationService.formatPrice(
-                item.giaGoc,
-                item.donViGia,
-                item.loaiGiaoDich
+              const priceFormatted = formatGiaGocVaDonVi(
+                String(item.giaGoc ?? ""),
+                item.donViGia
               );
               const key = item.tinId || `sponsored-${index}`;
 
@@ -497,14 +542,18 @@ export function HomePage() {
                     style={{ backgroundImage: `url("${imageUrl}")` }}
                   >
                     <span className="home-sponsored-tag">Được tài trợ</span>
-                    <button
-                      type="button"
-                      className={liked.includes(key) ? "liked" : ""}
-                      onClick={() => toggleLiked(key)}
-                      aria-label="Yêu thích"
-                    >
-                      <Icon name="heart" />
-                    </button>
+                    {(!isAuthenticated || isUser) && (
+                      <button
+                        type="button"
+                        className={liked.includes(item.tinId) ? "liked" : ""}
+                        onClick={() => toggleLiked(item.tinId)}
+                        disabled={togglingFavoriteIds.includes(item.tinId)}
+                        aria-pressed={liked.includes(item.tinId)}
+                        aria-label="Yêu thích"
+                      >
+                        <Icon name="heart" />
+                      </button>
+                    )}
                   </div>
                   <div className="home-property-body">
                     <strong className="home-price">{priceFormatted}</strong>
@@ -585,10 +634,9 @@ export function HomePage() {
             {recommendations && recommendations.goiYTuNhien.length > 0 ? (
               recommendations.goiYTuNhien.map((item, index) => {
                 const imageUrl = recommendationService.resolveImageUrl(item.anhDaiDienId, index);
-                const priceFormatted = recommendationService.formatPrice(
-                  item.giaGoc,
-                  item.donViGia,
-                  item.loaiGiaoDich
+                const priceFormatted = formatGiaGocVaDonVi(
+                  String(item.giaGoc ?? ""),
+                  item.donViGia
                 );
                 const typeLabel = recommendationService.mapLoaiBdsLabel(item.loaiBds);
                 const key = item.tinId || `rec-${index}`;
@@ -600,14 +648,18 @@ export function HomePage() {
                       style={{ backgroundImage: `url("${imageUrl}")` }}
                     >
                       <span>{typeLabel}</span>
-                      <button
-                        type="button"
-                        className={liked.includes(key) ? "liked" : ""}
-                        onClick={() => toggleLiked(key)}
-                        aria-label="Yêu thích"
-                      >
-                        <Icon name="heart" />
-                      </button>
+                      {(!isAuthenticated || isUser) && (
+                        <button
+                          type="button"
+                          className={liked.includes(item.tinId) ? "liked" : ""}
+                          onClick={() => toggleLiked(item.tinId)}
+                          disabled={togglingFavoriteIds.includes(item.tinId)}
+                          aria-pressed={liked.includes(item.tinId)}
+                          aria-label="Yêu thích"
+                        >
+                          <Icon name="heart" />
+                        </button>
+                      )}
                     </div>
                     <div className="home-property-body">
                       <strong className="home-price">{priceFormatted}</strong>

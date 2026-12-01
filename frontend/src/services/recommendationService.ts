@@ -1,17 +1,11 @@
 import api, { API_BASE_URL } from "@/services/api";
 import type {
-  GhiNhanTuongTacRequest,
-  GhiNhanTuongTacResponse,
   GoiYQueryParams,
   GoiYResponse,
-  TinGoiYItemDto,
 } from "@/types/recommendation";
 
-const CACHE_KEY_RECOMMENDATIONS = "bds_cached_recommendations";
-
 /**
- * Service tích hợp API Gợi ý bất động sản và Ghi nhận tương tác người dùng
- * FR-03 / UC-03, FR-04 / UC-04, AC-03, Q14, Q16, Q28, BR-01, BR-06
+ * Service tích hợp API gợi ý bất động sản (FR-03 / UC-03, AC-03, Q14, Q16, BR-01, BR-06)
  */
 export const recommendationService = {
   /**
@@ -33,68 +27,11 @@ export const recommendationService = {
         },
       });
 
-      const data = response.data;
-      this.luuVaoCache(data);
-      return data;
+      return response.data;
     } catch (error) {
       console.warn("Lỗi khi gọi API gợi ý GET /api/recommendations:", error);
-      // Fallback về cache trước đó nếu có để giao diện không bị gián đoạn
-      const cached = this.layTuCache();
-      if (cached) {
-        return cached;
-      }
       throw error;
     }
-  },
-
-  /**
-   * Gọi API POST /api/recommendations/interactions để ghi nhận lượt xem từ trang chi tiết (UC-03, UC-04, Q28).
-   * - Người dùng đăng nhập: lưu vào bảng lich_su_xem để cập nhật điểm nền trong 5 phút.
-   * - Khách: ghi nhận xem tin công khai (thanhCong: false).
-   */
-  async ghiNhanTuongTac(
-    tinId: string,
-    loaiTuongTac: string = "xem"
-  ): Promise<GhiNhanTuongTacResponse> {
-    const payload: GhiNhanTuongTacRequest = {
-      tinId,
-      loaiTuongTac,
-    };
-
-    const response = await api.post<GhiNhanTuongTacResponse>(
-      "/recommendations/interactions",
-      payload
-    );
-
-    return response.data;
-  },
-
-  /**
-   * Định dạng giá hiển thị chuẩn Việt Nam (tỷ, triệu, triệu/tháng)
-   */
-  formatPrice(giaGoc: number | string, donViGia?: string, loaiGiaoDich?: string): string {
-    const rawGia = typeof giaGoc === "number" ? giaGoc : parseFloat(String(giaGoc)) || 0;
-
-    let suffix = "";
-    if (loaiGiaoDich === "cho_thue" || donViGia?.includes("thang")) {
-      suffix = "/tháng";
-    } else if (donViGia?.includes("nam")) {
-      suffix = "/năm";
-    } else if (donViGia?.includes("ngay")) {
-      suffix = "/ngày";
-    } else if (donViGia?.includes("m2")) {
-      suffix = "/m²";
-    }
-
-    if (rawGia >= 1_000_000_000) {
-      const scaled = (rawGia / 1_000_000_000).toFixed(1).replace(/\.0$/, "");
-      return `${scaled} tỷ${suffix}`;
-    }
-    if (rawGia >= 1_000_000) {
-      const scaled = (rawGia / 1_000_000).toFixed(1).replace(/\.0$/, "");
-      return `${scaled} triệu${suffix}`;
-    }
-    return `${rawGia.toLocaleString("vi-VN")} VNĐ${suffix}`;
   },
 
   /**
@@ -133,29 +70,5 @@ export const recommendationService = {
       default:
         return "Bất động sản";
     }
-  },
-
-  luuVaoCache(data: GoiYResponse): void {
-    try {
-      sessionStorage.setItem(CACHE_KEY_RECOMMENDATIONS, JSON.stringify(data));
-    } catch {
-      // Bỏ qua lỗi quota sessionStorage
-    }
-  },
-
-  layTuCache(): GoiYResponse | null {
-    try {
-      const raw = sessionStorage.getItem(CACHE_KEY_RECOMMENDATIONS);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  },
-
-  timTinTheoId(tinId: string): TinGoiYItemDto | undefined {
-    const cached = this.layTuCache();
-    if (!cached) return undefined;
-    const all = [...(cached.duocTaiTro || []), ...(cached.goiYTuNhien || [])];
-    return all.find((item) => String(item.tinId) === String(tinId));
   },
 };
