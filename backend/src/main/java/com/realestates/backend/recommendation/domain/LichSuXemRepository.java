@@ -8,6 +8,11 @@ public interface LichSuXemRepository {
 
     void save(LichSuXem lichSu);
 
+    default boolean saveIfTinCongKhai(LichSuXem lichSu) {
+        save(lichSu);
+        return true;
+    }
+
     List<LichSuXem> findByTaiKhoanId(UUID taiKhoanId);
 
     /**

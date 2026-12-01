@@ -12,6 +12,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
@@ -47,6 +48,22 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
                 lichSu.tinId(),
                 Timestamp.from(lichSu.thoiDiemXem())
         );
+    }
+
+    @Override
+    @Transactional
+    public boolean saveIfTinCongKhai(LichSuXem lichSu) {
+        if (lichSu == null) return false;
+        List<UUID> tinHopLe = jdbcTemplate.query("""
+                SELECT t.id
+                FROM se214.tin_bat_dong_san t
+                JOIN se214.tai_khoan tk ON tk.id = t.chu_id
+                WHERE t.id = ? AND t.trang_thai = 'da_duyet' AND tk.trang_thai = 'hoat_dong'
+                FOR UPDATE OF t, tk
+                """, (rs, rowNum) -> rs.getObject(1, UUID.class), lichSu.tinId());
+        if (tinHopLe.isEmpty()) return false;
+        save(lichSu);
+        return true;
     }
 
     @Override

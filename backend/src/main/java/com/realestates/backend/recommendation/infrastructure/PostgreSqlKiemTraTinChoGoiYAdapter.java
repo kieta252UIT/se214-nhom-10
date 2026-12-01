@@ -116,6 +116,10 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
                 JOIN se214.phien_ban_tin pb ON pb.id = t.phien_ban_da_duyet_id
                 JOIN se214.tai_khoan tk ON tk.id = t.chu_id
                 WHERE t.trang_thai = 'da_duyet' AND tk.trang_thai = 'hoat_dong'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM se214.goi_day_tin g
+                      WHERE g.tin_id = t.id AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > ?
+                  )
                 """);
 
         List<Object> params = new ArrayList<>();
@@ -123,7 +127,8 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
         buildFilterSql(sql, params, tieuChi);
 
-        sql.append(" ORDER BY t.ngay_dang DESC LIMIT 200");
+        sql.append(" ORDER BY t.ngay_dang DESC");
+        params.add(1, Timestamp.from(now));
         List<ThongTinTinGoiY> ketQua = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
         return locTheoGia(ketQua, tieuChi);
     }
@@ -152,9 +157,9 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
                 FROM se214.tin_bat_dong_san t
                 JOIN se214.phien_ban_tin pb ON pb.id = t.phien_ban_da_duyet_id
                 JOIN se214.tai_khoan tk ON tk.id = t.chu_id
-                JOIN se214.goi_day_tin g ON g.tin_id = t.id
                 WHERE t.trang_thai = 'da_duyet' AND tk.trang_thai = 'hoat_dong'
-                  AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > ?
+                  AND EXISTS (SELECT 1 FROM se214.goi_day_tin g WHERE g.tin_id = t.id
+                      AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > ?)
                 """);
 
         List<Object> params = new ArrayList<>();
@@ -162,9 +167,8 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
         buildFilterSql(sql, params, tieuChi);
 
-        sql.append(" LIMIT 50");
         List<ThongTinTinGoiY> ketQua = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
-        return locTheoGia(ketQua, tieuChi);
+        return locTheoGia(ketQua, tieuChi).stream().distinct().toList();
     }
 
     private List<ThongTinTinGoiY> locTheoGia(List<ThongTinTinGoiY> danhSach, TieuChiGoiY tieuChi) {
@@ -206,8 +210,7 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
             params.add(tieuChi.khuVuc());
         }
 
-        // Lọc giá trực tiếp trên SQL trước khi giới hạn ORDER BY ... LIMIT 200
-        // để tránh trường hợp 200 tin mới ngoài khoảng giá đẩy mất tin cũ đúng giá.
+        // Lọc giá ngay trong SQL trước khi sắp xếp toàn bộ tập tin đủ điều kiện.
         if (tieuChi.giaMinVnd() != null && tieuChi.giaMinVnd().compareTo(BigDecimal.ZERO) > 0) {
             sql.append("""
                      AND (CASE pb.don_vi_gia

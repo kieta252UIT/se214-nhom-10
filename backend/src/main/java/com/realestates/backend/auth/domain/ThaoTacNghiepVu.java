@@ -20,6 +20,7 @@ public enum ThaoTacNghiepVu {
     CHINH_SUA_TIN_CUA_MINH(false, true),
     XOA_MEM_TIN_CUA_MINH(false, true),
     GUI_BAO_CAO_VI_PHAM(false, false),
+    GHI_NHAN_LUOT_XEM_TIN(false, false),
     KICH_HOAT_GOI_DAY_TIN(false, true),
 
     // Nhóm chỉ dành cho vai trò Kiểm duyệt viên (kiem_duyet_vien)

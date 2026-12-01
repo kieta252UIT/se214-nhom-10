@@ -1,15 +1,16 @@
 package com.realestates.backend.recommendation.application;
 
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
-import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
+import com.realestates.backend.auth.domain.ThaoTacNghiepVu;
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
-import com.realestates.backend.recommendation.dto.GhiNhanTuongTacRequest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -42,22 +43,21 @@ public class TuongTacApplicationService {
      * Ghi nhận tương tác của người dùng theo quyền (FR-03, UC-03, Q28).
      * Nếu là người dùng đã đăng nhập, lưu vào lịch sử tương tác để cập nhật điểm gợi ý nền trong 5 phút.
      */
-    public boolean ghiNhanTuongTac(String rawSessionCookie, GhiNhanTuongTacRequest request) {
-        Objects.requireNonNull(request, "request không được null");
-
-        Optional<PrincipalPhienHienTai> principalOpt = permissionAndCsrfService
-                .phanGiaiPrincipalTuyChonChoYeuCauCongKhai(rawSessionCookie);
-
-        if (principalOpt.isEmpty()) {
-            return false; // Khách xem tin công khai, không gắn với tài khoản định danh
-        }
-
-        UUID taiKhoanId = principalOpt.get().getTaiKhoanId();
-        Instant now = clock.instant();
-
-        LichSuXem lichSu = LichSuXem.taoMoi(taiKhoanId, request.tinId(), now);
-        lichSuXemRepository.save(lichSu);
-
-        return true;
+    public boolean ghiNhanTuongTac(String rawSessionCookie, UUID tinId) {
+        Objects.requireNonNull(tinId, "tinId không được null");
+        return permissionAndCsrfService.thucThiGhiCoKiemLaiQuyenTrongTransaction(
+                rawSessionCookie,
+                ThaoTacNghiepVu.GHI_NHAN_LUOT_XEM_TIN,
+                () -> null,
+                tinId,
+                Map.of(),
+                principal -> {
+                    LichSuXem lichSu = LichSuXem.taoMoi(principal.getTaiKhoanId(), tinId, clock.instant());
+                    if (!lichSuXemRepository.saveIfTinCongKhai(lichSu)) {
+                        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                    }
+                    return true;
+                }
+        );
     }
 }

@@ -143,8 +143,8 @@ class JobTinhDiemGoiYNenServiceTest {
             private boolean daChenNgang = false;
 
             @Override
-            public synchronized boolean isLeaseHeldBy(String jobName, String instanceId, Instant nowTime) {
-                if ("instance-old-01".equals(instanceId) && !daChenNgang) {
+            public synchronized boolean executeWithValidLease(String jobName, String leaseToken, Instant nowTime, Runnable action) {
+                if (!daChenNgang) {
                     daChenNgang = true;
                     // Giả lập thời gian trôi qua quá 2 phút khiến lease của instance 1 hết hạn
                     Instant thoiDiemSauKhiHetHan = nowTime.plus(Duration.ofMinutes(3));
@@ -152,7 +152,7 @@ class JobTinhDiemGoiYNenServiceTest {
                     acquireOrRenewLease(jobName, "instance-new-02", Duration.ofMinutes(2), thoiDiemSauKhiHetHan);
                     diemGoiYRepository.save(new DiemGoiY(userId, tinId, new BigDecimal("99.00"), thoiDiemSauKhiHetHan));
                 }
-                return super.isLeaseHeldBy(jobName, instanceId, nowTime);
+                return super.executeWithValidLease(jobName, leaseToken, nowTime, action);
             }
         }
 
@@ -220,7 +220,7 @@ class JobTinhDiemGoiYNenServiceTest {
         Clock clockLuot2 = Clock.fixed(nowLuot2, ZoneOffset.UTC);
         JobTinhDiemGoiYNenService jobServiceLuot2 = new JobTinhDiemGoiYNenService(
                 leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
-                thuatToanTinhDiem, clockLuot2, "worker-node-1"
+                thuatToanTinhDiem, clockLuot2, "worker-node-2"
         );
 
         var ketQuaLuan2 = jobServiceLuot2.chayJobTinhDiemNen(Duration.ofMinutes(5));

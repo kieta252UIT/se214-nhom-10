@@ -4,6 +4,7 @@ import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.recommendation.domain.DiemGoiY;
 import com.realestates.backend.recommendation.domain.DiemGoiYRepository;
+import com.realestates.backend.recommendation.domain.JobLeaseRepository;
 import com.realestates.backend.recommendation.domain.TieuChiGoiY;
 import com.realestates.backend.recommendation.domain.ViTriToaDo;
 import com.realestates.backend.recommendation.dto.GoiYQueryRequest;
@@ -38,6 +39,7 @@ public class GoiYApplicationService {
     private final CurrentPermissionAndCsrfService permissionAndCsrfService;
     private final KiemTraTinChoGoiYPort kiemTraTinPort;
     private final DiemGoiYRepository diemGoiYRepository;
+    private final JobLeaseRepository jobLeaseRepository;
     private final ThuatToanTinhDiemGoiY thuatToanTinhDiem;
     private final Clock clock;
     private final Random random;
@@ -46,15 +48,24 @@ public class GoiYApplicationService {
     public GoiYApplicationService(
             CurrentPermissionAndCsrfService permissionAndCsrfService,
             KiemTraTinChoGoiYPort kiemTraTinPort,
-            DiemGoiYRepository diemGoiYRepository
+            DiemGoiYRepository diemGoiYRepository,
+            JobLeaseRepository jobLeaseRepository
     ) {
-        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, new ThuatToanTinhDiemGoiY(), Clock.systemUTC(), new Random());
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, jobLeaseRepository,
+                new ThuatToanTinhDiemGoiY(), Clock.systemUTC(), new Random());
+    }
+
+    public GoiYApplicationService(CurrentPermissionAndCsrfService permissionAndCsrfService,
+            KiemTraTinChoGoiYPort kiemTraTinPort, DiemGoiYRepository diemGoiYRepository,
+            ThuatToanTinhDiemGoiY thuatToanTinhDiem, Clock clock, Random random) {
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, null, thuatToanTinhDiem, clock, random);
     }
 
     public GoiYApplicationService(
             CurrentPermissionAndCsrfService permissionAndCsrfService,
             KiemTraTinChoGoiYPort kiemTraTinPort,
             DiemGoiYRepository diemGoiYRepository,
+            JobLeaseRepository jobLeaseRepository,
             ThuatToanTinhDiemGoiY thuatToanTinhDiem,
             Clock clock,
             Random random
@@ -62,6 +73,7 @@ public class GoiYApplicationService {
         this.permissionAndCsrfService = Objects.requireNonNull(permissionAndCsrfService, "permissionAndCsrfService không được null");
         this.kiemTraTinPort = Objects.requireNonNull(kiemTraTinPort, "kiemTraTinPort không được null");
         this.diemGoiYRepository = Objects.requireNonNull(diemGoiYRepository, "diemGoiYRepository không được null");
+        this.jobLeaseRepository = jobLeaseRepository;
         this.thuatToanTinhDiem = Objects.requireNonNull(thuatToanTinhDiem, "thuatToanTinhDiem không được null");
         this.clock = Objects.requireNonNull(clock, "clock không được null");
         this.random = Objects.requireNonNull(random, "random không được null");
@@ -144,8 +156,25 @@ public class GoiYApplicationService {
 
         // Nếu là người dùng có danh tính: kiểm tra điểm nền
         if (taiKhoanId != null) {
-            Map<UUID, BigDecimal> mapDiemNen = diemGoiYRepository.findByTaiKhoanId(taiKhoanId).stream()
-                    .collect(Collectors.toMap(DiemGoiY::tinId, DiemGoiY::diem, (d1, d2) -> d1));
+            Map<UUID, BigDecimal> mapDiemNen;
+            try {
+                if (jobLeaseRepository != null) {
+                    String jobName = JobTinhDiemGoiYNenService.TEN_JOB;
+                    Optional<Instant> checkpoint = jobLeaseRepository.findLastProcessedAt(jobName);
+                    Optional<Instant> failure = jobLeaseRepository.findLastFailedAt(jobName);
+                    boolean staleCheckpoint = checkpoint.filter(value -> !value.isBefore(now.minus(java.time.Duration.ofMinutes(10))))
+                            .isEmpty();
+                    boolean jobFailedAfterLastSuccess = failure.isPresent()
+                            && (checkpoint.isEmpty() || failure.get().isAfter(checkpoint.get()));
+                    if (staleCheckpoint || jobFailedAfterLastSuccess) {
+                        return xepHangTuNhienGanTruoc(danhSachTin, toaDoApDung, now, limit);
+                    }
+                }
+                mapDiemNen = diemGoiYRepository.findByTaiKhoanId(taiKhoanId).stream()
+                        .collect(Collectors.toMap(DiemGoiY::tinId, DiemGoiY::diem, (d1, d2) -> d1));
+            } catch (RuntimeException khoDiemTamLoi) {
+                mapDiemNen = Map.of();
+            }
 
             if (!mapDiemNen.isEmpty()) {
                 // Có điểm nền: xếp hạng theo điểm nền giảm dần, khóa phụ là khoảng cách và độ mới
@@ -154,10 +183,13 @@ public class GoiYApplicationService {
                             BigDecimal khoangCach = tin.toaDo() != null
                                     ? tin.toaDo().tinhKhoangCachKm(toaDoApDung)
                                     : BigDecimal.valueOf(9999);
-                            BigDecimal diem = mapDiemNen.getOrDefault(
-                                    tin.tinId(),
-                                    thuatToanTinhDiem.tinhDiemNguoiMoiHoacKhach(tin, toaDoApDung, now)
-                            );
+                            BigDecimal diemNen = mapDiemNen.get(tin.tinId());
+                            BigDecimal diem = diemNen == null
+                                    ? thuatToanTinhDiem.tinhDiemNguoiMoiHoacKhach(tin, toaDoApDung, now)
+                                    : diemNen.multiply(new BigDecimal("0.70"))
+                                            .add(thuatToanTinhDiem.tinhDiemViTri(tin.toaDo(), toaDoApDung)
+                                                    .multiply(new BigDecimal("0.30")))
+                                            .setScale(4, java.math.RoundingMode.HALF_UP);
                             return toDto(tin, khoangCach, diem, false);
                         })
                         .sorted(Comparator.comparing(TinGoiYItemDto::diemGoiY, Comparator.reverseOrder())
@@ -170,6 +202,11 @@ public class GoiYApplicationService {
         }
 
         // Fallback: Khách hoặc Người mới chưa có điểm nền -> "Gần trước, mới sau"
+        return xepHangTuNhienGanTruoc(danhSachTin, toaDoApDung, now, limit);
+    }
+
+    private List<TinGoiYItemDto> xepHangTuNhienGanTruoc(List<ThongTinTinGoiY> danhSachTin,
+            ViTriToaDo toaDoApDung, Instant now, int limit) {
         return danhSachTin.stream()
                 .map(tin -> {
                     BigDecimal khoangCach = tin.toaDo() != null

@@ -31,15 +31,23 @@ public class ThuatToanTinhDiemGoiY {
             Map<java.util.UUID, ThongTinTinGoiY> mapTatCaTin,
             Instant now
     ) {
-        BigDecimal diemSoThich = tinhDiemSoThichLichSu(tin, lichSuTuongTac, mapTatCaTin);
-        BigDecimal diemDoMoi = tinhDiemDoMoi(tin.ngayDang(), now);
-        BigDecimal diemKhoangCach = tinhDiemKhoangCach(tin.toaDo(), toaDoNguoiDung);
-
-        BigDecimal diemTongHop = diemSoThich.multiply(TRONG_SO_SO_THICH)
-                .add(diemDoMoi.multiply(TRONG_SO_DO_MOI))
+        BigDecimal diemNen = tinhDiemNenLichSu(tin, lichSuTuongTac, mapTatCaTin, now);
+        BigDecimal diemKhoangCach = tinhDiemViTri(tin.toaDo(), toaDoNguoiDung);
+        return diemNen.multiply(new BigDecimal("0.70"))
                 .add(diemKhoangCach.multiply(TRONG_SO_KHOANG_CACH));
+    }
 
-        return diemTongHop.setScale(4, RoundingMode.HALF_UP);
+    /** Điểm lịch sử/độ mới độc lập GPS, được lưu làm điểm nền. */
+    public BigDecimal tinhDiemNenLichSu(ThongTinTinGoiY tin, List<LichSuXem> lichSuTuongTac,
+            Map<java.util.UUID, ThongTinTinGoiY> mapTatCaTin, Instant now) {
+        BigDecimal preference = tinhDiemSoThichLichSu(tin, lichSuTuongTac, mapTatCaTin);
+        BigDecimal recency = tinhDiemDoMoi(tin.ngayDang(), now);
+        return preference.multiply(TRONG_SO_SO_THICH).add(recency.multiply(TRONG_SO_DO_MOI))
+                .divide(new BigDecimal("0.70"), 4, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal tinhDiemViTri(ViTriToaDo toaDoTin, ViTriToaDo toaDoNguoiDung) {
+        return tinhDiemKhoangCach(toaDoTin, toaDoNguoiDung).setScale(4, RoundingMode.HALF_UP);
     }
 
     /**
