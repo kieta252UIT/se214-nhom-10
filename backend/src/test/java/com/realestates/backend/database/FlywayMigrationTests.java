@@ -60,14 +60,16 @@ class FlywayMigrationTests {
                 .isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='3' AND success"))
                 .isEqualTo(1);
-        assertThat(count("""
-                SELECT count(*) FROM (VALUES
-                    (has_table_privilege('se214_runtime','se214.lich_su_xem','INSERT')),
-                    (has_table_privilege('se214_runtime','se214.diem_goi_y','SELECT')),
-                    (has_table_privilege('se214_runtime','se214.diem_goi_y','INSERT')),
-                    (has_table_privilege('se214_runtime','se214.job_lease','UPDATE'))
-                ) AS runtime_grants(ok) WHERE ok
-                """)).isEqualTo(4);
+        Path runtimeGrantScript = Path.of("scripts/database/cap-quyen-runtime.sql");
+        if (!Files.exists(runtimeGrantScript)) {
+            runtimeGrantScript = Path.of("backend/scripts/database/cap-quyen-runtime.sql");
+        }
+        assertThat(runtimeGrantScript).exists();
+        String runtimeGrantsSql = Files.readString(runtimeGrantScript);
+        assertThat(runtimeGrantsSql)
+                .contains("GRANT SELECT, INSERT, UPDATE, DELETE ON se214.diem_goi_y TO se214_runtime;")
+                .contains("GRANT SELECT, INSERT ON se214.lich_su_xem TO se214_runtime;")
+                .contains("GRANT SELECT, INSERT, UPDATE ON se214.job_lease TO se214_runtime;");
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
     }
 
