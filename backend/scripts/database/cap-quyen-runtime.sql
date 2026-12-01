@@ -45,13 +45,26 @@ GRANT SELECT, INSERT, UPDATE ON
     se214.han_muc_thang
 TO se214_runtime;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_tin TO se214_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    se214.anh_tin,
+    se214.anh_bang_chung
+TO se214_runtime;
 GRANT SELECT, INSERT, DELETE ON se214.yeu_thich_tin TO se214_runtime;
 
--- Sprint 1 chi doc/cap nhat goi va bao cao da khoi tao boi fixture/quan tri.
-GRANT SELECT, UPDATE ON se214.goi_day_tin, se214.bao_cao_vi_pham TO se214_runtime;
+-- Goi day tin (chua len V4) chi doc/cap nhat ban ghi hien co.
+GRANT SELECT, UPDATE ON se214.goi_day_tin TO se214_runtime;
+
+-- Cac bang V3 (bao cao vi pham, thong bao, yeu cau khoa tai khoan) cho phep doc/chen/cap nhat, khong xoa.
+GRANT SELECT, INSERT, UPDATE ON
+    se214.bao_cao_vi_pham,
+    se214.thong_bao,
+    se214.yeu_cau_khoa_tai_khoan
+TO se214_runtime;
+
+-- Cac bang lich su/nhat ky chi ghi them (append-only), khong cap UPDATE/DELETE.
 GRANT SELECT, INSERT ON
     se214.su_kien_goi,
+    se214.su_kien_vi_pham,
     se214.yeu_cau_ghi,
     se214.nhat_ky_kiem_toan
 TO se214_runtime;
