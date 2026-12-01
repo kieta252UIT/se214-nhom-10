@@ -192,7 +192,7 @@ export function ProfilePage() {
                 padding: "0 16px",
               }}
             >
-              <span>Nạp ví & Gói đẩy tin</span>
+              <span>Ví điện tử và Gói đẩy tin</span>
               <span>→</span>
             </Link>
             <Link

@@ -25,15 +25,14 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'se214_runtime dang so huu doi tuong trong se214; REVOKE khong loai bo quyen chu so huu.';
     END IF;
-END
+END;
 $verify$;
 
 REVOKE ALL ON SCHEMA se214 FROM PUBLIC;
 REVOKE ALL ON SCHEMA se214 FROM se214_runtime;
 GRANT USAGE ON SCHEMA se214 TO se214_runtime;
 
--- Khoi tao lai quyen cua runtime theo danh sach cho phep; ca bang lich su Flyway
--- va bang moi chua duoc ra soat deu khong tu dong co quyen runtime.
+-- Khoi tao lai quyen runtime theo danh sach cho phep.
 REVOKE ALL ON ALL TABLES IN SCHEMA se214 FROM PUBLIC, se214_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA se214 FROM PUBLIC, se214_runtime;
 
@@ -45,13 +44,28 @@ GRANT SELECT, INSERT, UPDATE ON
     se214.han_muc_thang
 TO se214_runtime;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_tin TO se214_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    se214.anh_tin,
+    se214.anh_bang_chung
+TO se214_runtime;
+
 GRANT SELECT, INSERT, DELETE ON se214.yeu_thich_tin TO se214_runtime;
 
--- Sprint 1 chi doc/cap nhat goi va bao cao da khoi tao boi fixture/quan tri.
-GRANT SELECT, UPDATE ON se214.goi_day_tin, se214.bao_cao_vi_pham TO se214_runtime;
+-- Bao cao, thong bao, yeu cau khoa, goi day tin va vi.
+GRANT SELECT, INSERT, UPDATE ON
+    se214.bao_cao_vi_pham,
+    se214.thong_bao,
+    se214.yeu_cau_khoa_tai_khoan,
+    se214.goi_day_tin,
+    se214.vi_dien_tu
+TO se214_runtime;
+
+-- Cac bang lich su va nhat ky chi ghi them.
 GRANT SELECT, INSERT ON
     se214.su_kien_goi,
+    se214.su_kien_vi_pham,
+    se214.giao_dich_vi,
+    se214.lan_mua_goi,
     se214.yeu_cau_ghi,
     se214.nhat_ky_kiem_toan
 TO se214_runtime;
