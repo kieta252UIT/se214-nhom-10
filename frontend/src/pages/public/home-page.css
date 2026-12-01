@@ -725,3 +725,99 @@
     justify-content: center;
   }
 }
+
+/* ==========================================================
+   STYLE KHU VỰC GỢI Ý & ĐƯỢC TÀI TRỢ (FR-03 / UC-03, BR-06)
+   ========================================================== */
+
+/* Badge Được tài trợ (BR-06, Q16) */
+.home-property-image .home-sponsored-tag {
+  background: #fef08a;
+  color: #854d0e;
+  font-weight: 800;
+  border: 1px solid #fde047;
+}
+
+/* Khu vực Được tài trợ riêng biệt (SRS 3.1.3, AC-02.4) */
+.home-sponsored-section {
+  width: 100%;
+  background: #fcf9ee;
+  border-bottom: 1px solid #f3edd2;
+  padding: 64px max(24px, calc((100vw - 966px) / 2));
+}
+
+.home-sponsored-section .home-eyebrow {
+  color: #b45309;
+}
+
+/* Chip ngữ cảnh gợi ý (AC-03.1, AC-03.2) */
+.home-context-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #e6f6ee;
+  color: #04715c;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 6px;
+}
+
+.home-context-badge svg {
+  width: 14px;
+  height: 14px;
+}
+
+.home-distance-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #04715c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.home-empty-notice {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 48px 24px;
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px dashed #d1ded8;
+  color: #6e827b;
+  font-size: 14px;
+}
+
+.home-skeleton-card {
+  border-radius: 13px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 1px 0 rgb(11 47 37 / 3%);
+  animation: homePulse 1.5s ease-in-out infinite;
+}
+
+.home-skeleton-img {
+  width: 100%;
+  height: 220px;
+  background: #e2e8e5;
+}
+
+.home-skeleton-body {
+  padding: 21px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-skeleton-line {
+  height: 16px;
+  background: #e2e8e5;
+  border-radius: 4px;
+}
+
+@keyframes homePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+

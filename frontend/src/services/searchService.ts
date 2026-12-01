@@ -143,4 +143,12 @@ export const searchService = {
     );
     return response.data;
   },
+
+  /**
+   * POST /api/listings/{listingId}/views
+   * Ghi nhận lượt xem của người dùng đã đăng nhập và xác minh email.
+   */
+  async recordListingView(listingId: string): Promise<void> {
+    await api.post(`/listings/${encodeURIComponent(listingId)}/views`);
+  },
 };
