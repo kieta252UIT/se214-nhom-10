@@ -219,8 +219,13 @@ class PostgreSqlJobLeaseFencingTests {
     }
 
     private void cleanup(String jobName, UUID userId, UUID tinId) {
-        jdbc.update("DELETE FROM se214.lich_su_xem WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
-        jdbc.update("DELETE FROM se214.diem_goi_y WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
-        jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbc.update("DELETE FROM se214.lich_su_xem WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
+            jdbc.update("DELETE FROM se214.diem_goi_y WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
+            jdbc.update("DELETE FROM se214.phien_ban_tin WHERE tin_id = ?", tinId);
+            jdbc.update("DELETE FROM se214.tin_bat_dong_san WHERE id = ?", tinId);
+            jdbc.update("DELETE FROM se214.tai_khoan WHERE id = ?", userId);
+        });
     }
 }
