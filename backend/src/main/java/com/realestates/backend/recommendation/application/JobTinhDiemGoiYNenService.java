@@ -95,22 +95,24 @@ public class JobTinhDiemGoiYNenService {
      */
     public KetQuaChayJob chayJobTinhDiemNen(Duration cuaSoCapNhatTuongTac) {
         Instant now = clock.instant();
-
-        // 1. Cố gắng giành lease trong 2 phút
-        Optional<String> leaseTokenOpt = jobLeaseRepository.acquireLeaseToken(
-                TEN_JOB,
-                instanceId,
-                Duration.ofMinutes(2),
-                now
-        );
-
-        if (leaseTokenOpt.isEmpty()) {
-            log.info("Tiến trình {} bỏ qua nhịp chạy vì lease đang thuộc về tiến trình khác", instanceId);
-            return new KetQuaChayJob(false, 0, 0, "Lease đang được giữ bởi tiến trình khác");
-        }
-        String leaseToken = leaseTokenOpt.get();
+        String leaseToken = null;
 
         try {
+            // 1. Cố gắng giành lease trong 2 phút
+            Optional<String> leaseTokenOpt = jobLeaseRepository.acquireLeaseToken(
+                    TEN_JOB,
+                    instanceId,
+                    Duration.ofMinutes(2),
+                    now
+            );
+
+            if (leaseTokenOpt.isEmpty()) {
+                log.info("Tiến trình {} bỏ qua nhịp chạy vì lease đang thuộc về tiến trình khác", instanceId);
+                return new KetQuaChayJob(false, 0, 0, "Lease đang được giữ bởi tiến trình khác");
+            }
+            final String activeToken = leaseTokenOpt.get();
+            leaseToken = activeToken;
+
             // 2. Mốc quét: Lưu mốc xử lý thành công và tiếp tục từ mốc đó
             // Tránh bỏ sót tương tác xảy ra trong lúc job đang chạy hoặc thời gian chờ fixedDelay
             Instant mocQuetHienTai = now;
@@ -128,10 +130,10 @@ public class JobTinhDiemGoiYNenService {
             List<UUID> danhSachUserId = lichSuXemRepository.findTaiKhoanCoTuongTacTrongKhoang(tuThoiDiem, mocQuetHienTai);
 
             if (danhSachUserId.isEmpty()) {
-                boolean checkpointed = jobLeaseRepository.executeWithValidLease(TEN_JOB, leaseToken, clock.instant(),
-                        () -> jobLeaseRepository.updateLastProcessedAtWithToken(TEN_JOB, leaseToken, mocQuetHienTai));
+                boolean checkpointed = jobLeaseRepository.executeWithValidLease(TEN_JOB, activeToken, clock.instant(),
+                        () -> jobLeaseRepository.updateLastProcessedAtWithToken(TEN_JOB, activeToken, mocQuetHienTai));
                 if (checkpointed) {
-                    jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, leaseToken, clock.instant());
+                    jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, activeToken, clock.instant());
                 } else {
                     return new KetQuaChayJob(false, 0, 0, "Mất quyền giữ lease khi cập nhật checkpoint");
                 }
@@ -166,11 +168,11 @@ public class JobTinhDiemGoiYNenService {
             // Khóa dòng lease, xác thực fencing token, ghi điểm và checkpoint trong cùng giao dịch.
             boolean ghiThanhCong = jobLeaseRepository.executeWithValidLease(
                     TEN_JOB,
-                    leaseToken,
+                    activeToken,
                     clock.instant(),
                     () -> {
                         diemGoiYRepository.saveAll(tatCaDiemMoi);
-                        if (!jobLeaseRepository.updateLastProcessedAtWithToken(TEN_JOB, leaseToken, mocQuetHienTai)) {
+                        if (!jobLeaseRepository.updateLastProcessedAtWithToken(TEN_JOB, activeToken, mocQuetHienTai)) {
                             throw new IllegalStateException("Không thể cập nhật checkpoint với lease token hiện tại");
                         }
                     }
@@ -180,7 +182,7 @@ public class JobTinhDiemGoiYNenService {
                 return new KetQuaChayJob(false, 0, 0, "Mất quyền giữ lease tại bước ghi");
             }
 
-            jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, leaseToken, clock.instant());
+            jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, activeToken, clock.instant());
 
             return new KetQuaChayJob(
                     true,
@@ -191,8 +193,17 @@ public class JobTinhDiemGoiYNenService {
 
         } catch (Exception ex) {
             log.error("Lỗi trong quá trình chạy job tính điểm nền", ex);
-            jobLeaseRepository.recordFailure(TEN_JOB, leaseToken, clock.instant());
-            jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, leaseToken, clock.instant());
+            try {
+                Instant failedAt = clock.instant();
+                if (leaseToken != null) {
+                    jobLeaseRepository.recordFailure(TEN_JOB, leaseToken, failedAt);
+                    jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, leaseToken, failedAt);
+                } else {
+                    jobLeaseRepository.recordAcquireFailure(TEN_JOB, instanceId, failedAt);
+                }
+            } catch (Exception recordEx) {
+                log.warn("Không thể ghi nhận trạng thái lỗi cho job {}", TEN_JOB, recordEx);
+            }
             throw ex;
         }
     }

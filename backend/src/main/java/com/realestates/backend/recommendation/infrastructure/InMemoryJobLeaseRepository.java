@@ -107,6 +107,12 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     }
 
     @Override
+    public synchronized boolean recordAcquireFailure(String jobName, String instanceId, Instant failedAt) {
+        failures.put(jobName, failedAt);
+        return true;
+    }
+
+    @Override
     public synchronized boolean releaseLease(String jobName, String instanceId, Instant now) {
         JobLease current = store.get(jobName);
         if (current != null && current.thuocVe(instanceId)) {

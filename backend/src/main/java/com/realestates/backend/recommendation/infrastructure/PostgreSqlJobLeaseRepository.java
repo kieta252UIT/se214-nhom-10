@@ -154,6 +154,17 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     }
 
     @Override
+    public boolean recordAcquireFailure(String jobName, String instanceId, Instant failedAt) {
+        Timestamp ts = Timestamp.from(failedAt);
+        return jdbcTemplate.update("""
+                INSERT INTO se214.job_lease (job_name, instance_id, lease_token, lease_until, last_heartbeat, last_failed_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (job_name)
+                DO UPDATE SET last_failed_at = EXCLUDED.last_failed_at
+                """, jobName, instanceId, UUID.randomUUID().toString(), ts, ts, ts) > 0;
+    }
+
+    @Override
     public boolean releaseLease(String jobName, String instanceId, Instant now) {
         String sql = """
                 UPDATE se214.job_lease

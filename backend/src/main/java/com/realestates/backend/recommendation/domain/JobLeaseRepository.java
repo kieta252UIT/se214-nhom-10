@@ -38,6 +38,10 @@ public interface JobLeaseRepository {
 
     boolean recordFailure(String jobName, String leaseToken, Instant failedAt);
 
+    default boolean recordAcquireFailure(String jobName, String instanceId, Instant failedAt) {
+        return false;
+    }
+
     /**
      * Giải phóng lease khi job kết thúc.
      */

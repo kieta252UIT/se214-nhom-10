@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -128,6 +129,15 @@ public class InMemoryKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort {
 
     public void clear() {
         danhSachTin.clear();
+    }
+
+    public Optional<ThongTinTinGoiY> findThongTinTin(UUID tinId) {
+        if (tinId == null) {
+            return Optional.empty();
+        }
+        return danhSachTin.stream()
+                .filter(tin -> tinId.equals(tin.tinId()))
+                .findFirst();
     }
 
     @Override
