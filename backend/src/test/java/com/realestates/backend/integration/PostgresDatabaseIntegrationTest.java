@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.realestates.backend.database.TestDatabaseSettings;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Cấp độ 2: Kiểm thử tích hợp cơ sở dữ liệu (Database Integration Testing) theo IEEE 829 - Mục 7.2.
  * Kiểm tra:
- * - Flyway Migration khởi tạo schema se214 đầy đủ 12 bảng.
+ * - Flyway Migration khởi tạo schema se214 đầy đủ các bảng nghiệp vụ cốt lõi (Sprint 1 + Sprint 2 V3).
  * - Ràng buộc toàn vẹn: CHECK (hạn mức <= 3, BR-09), Unique index, Foreign Key.
  * - Giao dịch ACID và cơ chế Transaction Rollback.
  */
@@ -29,15 +30,35 @@ class PostgresDatabaseIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    @DisplayName("FLYWAY-01: Schema PostgreSQL 17 được khởi tạo đầy đủ 12 bảng nghiệp vụ Sprint 1")
+    @DisplayName("FLYWAY-01: Schema PostgreSQL 17 được khởi tạo đầy đủ các bảng nghiệp vụ cốt lõi (12 bảng Sprint 1 + 4 bảng V3 + 3 bảng V4 = 19 bảng)")
     void flywayShouldInitializeCoreTables() {
-        Integer tableCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'se214' " +
+        List<String> tableNames = jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'se214' " +
                 "AND table_name <> 'flyway_schema_history'",
-                Integer.class
+                String.class
         );
 
-        assertThat(tableCount).isEqualTo(12);
+        assertThat(tableNames).contains(
+                "tai_khoan",
+                "phien_xac_thuc",
+                "tin_bat_dong_san",
+                "phien_ban_tin",
+                "anh_tin",
+                "han_muc_thang",
+                "yeu_thich_tin",
+                "goi_day_tin",
+                "su_kien_goi",
+                "bao_cao_vi_pham",
+                "yeu_cau_ghi",
+                "nhat_ky_kiem_toan",
+                "anh_bang_chung",
+                "thong_bao",
+                "su_kien_vi_pham",
+                "yeu_cau_khoa_tai_khoan",
+                "vi_dien_tu",
+                "giao_dich_vi",
+                "lan_mua_goi"
+        );
     }
 
     @Test

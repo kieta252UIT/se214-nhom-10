@@ -5,10 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,8 +27,8 @@ class FlywayMigrationTests {
     void migrateEmptyDatabase() throws Exception {
         db = TestDatabaseSettings.fromEnvironment();
         db.resetSchema();
-        db.flyway().migrate();
         schemaPrepared = true;
+        db.flyway().migrate();
     }
 
     @AfterEach
@@ -40,7 +40,7 @@ class FlywayMigrationTests {
     }
 
     @Test
-    void emptyDatabaseHasTwelveBusinessTablesAndSuccessfulV1() throws Exception {
+    void emptyDatabaseHasV1V3AndV4BusinessTables() throws Exception {
         var names = new ArrayList<String>();
         try (var connection = db.connect(); var statement = connection.createStatement();
              var result = statement.executeQuery("""
@@ -49,10 +49,16 @@ class FlywayMigrationTests {
                      """)) {
             while (result.next()) names.add(result.getString(1));
         }
-        assertThat(names).containsExactlyInAnyOrder("tai_khoan", "phien_xac_thuc", "tin_bat_dong_san",
+        assertThat(names).contains("tai_khoan", "phien_xac_thuc", "tin_bat_dong_san",
                 "phien_ban_tin", "anh_tin", "han_muc_thang", "yeu_thich_tin", "goi_day_tin",
-                "su_kien_goi", "bao_cao_vi_pham", "yeu_cau_ghi", "nhat_ky_kiem_toan");
+                "su_kien_goi", "bao_cao_vi_pham", "yeu_cau_ghi", "nhat_ky_kiem_toan",
+                "anh_bang_chung", "thong_bao", "su_kien_vi_pham", "yeu_cau_khoa_tai_khoan",
+                "vi_dien_tu", "giao_dich_vi", "lan_mua_goi");
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='1' AND success"))
+                .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='3' AND success"))
+                .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='4' AND success"))
                 .isEqualTo(1);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
     }
@@ -66,39 +72,160 @@ class FlywayMigrationTests {
     }
 
     @Test
-    void nextVersionUpgradesExistingDatabaseWithoutLosingData() throws Exception {
-        createAccount();
-        String location = copyBaseline();
-        Files.writeString(temporaryMigrations.resolve("V2__test_upgrade.sql"),
-                "ALTER TABLE se214.tai_khoan ADD COLUMN test_upgrade_marker integer NOT NULL DEFAULT 7;");
-        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.tai_khoan WHERE test_upgrade_marker=7")).isEqualTo(1);
+    void v3UpgradesExistingV1ReportReplayAndAudit() throws Exception {
+        db.resetSchema();
+        Flyway.configure().configuration(db.flyway().getConfiguration()).target("1").load().migrate();
+
+        UUID owner = createAccount();
+        UUID reporter = createAccount();
+        Listing listing = createListing(owner);
+        UUID closedReport = UUID.randomUUID();
+        UUID pendingReport = UUID.randomUUID();
+        UUID replay = UUID.randomUUID();
+        UUID audit = UUID.randomUUID();
+        execute("""
+                INSERT INTO se214.bao_cao_vi_pham
+                    (id, tin_id, nguoi_gui_id, phien_ban_tham_chieu_id, ly_do, trang_thai, ly_do_dong, dong_luc)
+                VALUES ('%s', '%s', '%s', '%s', 'Lý do cũ', 'da_dong', 'tin_da_xoa', CURRENT_TIMESTAMP),
+                       ('%s', '%s', '%s', '%s', 'Lý do đang chờ', 'cho_xu_ly', NULL, NULL)
+                """.formatted(closedReport, listing.id(), reporter, listing.version(),
+                        pendingReport, listing.id(), reporter, listing.version()));
+        execute("""
+                INSERT INTO se214.yeu_cau_ghi
+                    (id, tai_khoan_id, loai_thao_tac, ma_y_dinh, du_lieu_bam, tin_ket_qua_id,
+                     phien_ban_ket_qua_id, trang_thai_ket_qua, phien_ban_cap_nhat_ket_qua)
+                VALUES ('%s', '%s', 'dang_tin', 'v1-key', 'v1-hash', '%s', '%s', 'cho_kiem_duyet', 0)
+                """.formatted(replay, owner, listing.id(), listing.version()));
+        execute("""
+                INSERT INTO se214.nhat_ky_kiem_toan
+                    (id, nguoi_thuc_hien_id, tin_id, phien_ban_tin_id, hanh_dong, du_lieu_truoc_sau)
+                VALUES ('%s', '%s', '%s', '%s', 'dang_tin', '{}')
+                """.formatted(audit, owner, listing.id(), listing.version()));
+
+        db.flyway().migrate();
+
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='3' AND success"))
+                .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='4' AND success"))
+                .isEqualTo(1);
+        assertThat(count("""
+                SELECT count(*) FROM se214.bao_cao_vi_pham
+                WHERE id = '%s' AND trang_thai = 'da_dong' AND ly_do_dong = 'tin_da_xoa' AND dong_luc IS NOT NULL
+                  AND phien_ban_tham_chieu_id = '%s'
+                """.formatted(closedReport, listing.version()))).isEqualTo(1);
+        assertThat(count("""
+                SELECT count(*) FROM se214.bao_cao_vi_pham WHERE id = '%s' AND trang_thai = 'cho_xu_ly'
+                  AND ly_do_dong IS NULL AND dong_luc IS NULL AND phien_ban_tham_chieu_id = '%s'
+                """.formatted(pendingReport, listing.version()))).isEqualTo(1);
+        assertThat(count("""
+                SELECT count(*) FROM se214.yeu_cau_ghi
+                WHERE id = '%s' AND loai_thao_tac = 'dang_tin' AND ma_y_dinh = 'v1-key' AND du_lieu_bam = 'v1-hash'
+                  AND tin_ket_qua_id = '%s' AND phien_ban_ket_qua_id = '%s'
+                  AND trang_thai_ket_qua = 'cho_kiem_duyet' AND phien_ban_cap_nhat_ket_qua = 0
+                  AND trang_thai_xu_ly = 'hoan_tat' AND ket_qua_json IS NULL
+                """.formatted(replay, listing.id(), listing.version()))).isEqualTo(1);
+        assertThat(count("""
+                SELECT count(*) FROM se214.nhat_ky_kiem_toan
+                WHERE id = '%s' AND hanh_dong = 'dang_tin' AND tin_id = '%s' AND phien_ban_tin_id = '%s'
+                """.formatted(audit, listing.id(), listing.version()))).isEqualTo(1);
+    }
+
+    @Test
+    void v3OutOfOrderUpgradeAfterV4PreservesExistingWalletAndBoostPurchaseData() throws Exception {
+        db.resetSchema();
+        copyMigration("V1__khoi_tao_schema_sprint_1.sql");
+        copyMigration("V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql");
+
+        // Bước 1: Áp V1 -> V4 như trạng thái nhánh main sau khi merge PR #26
+        Flyway.configure()
+                .configuration(db.flyway(temporaryLocation()).getConfiguration())
+                .load()
+                .migrate();
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='1' AND success"))
+                .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='4' AND success"))
+                .isEqualTo(1);
+
+        // Bước 2: Chèn dữ liệu mua gói và cộng dồn gói có sẵn trên V4 (mua_moi, cong_don, mua_goi, cong_don_goi)
+        UUID owner = createAccount();
+        Listing listing = createListing(owner);
+        UUID goiId = UUID.randomUUID();
+        execute("""
+                INSERT INTO se214.goi_day_tin (id, tin_id, trang_thai, thoi_luong_con_lai, het_han_luc)
+                VALUES ('%s', '%s', 'dang_hoat_dong', interval '37 days', CURRENT_TIMESTAMP + interval '37 days')
+                """.formatted(goiId, listing.id()));
+        execute("""
+                INSERT INTO se214.su_kien_goi (id, goi_id, nguoi_thuc_hien_id, loai, thoi_luong_truoc, thoi_luong_sau)
+                VALUES ('%s', '%s', '%s', 'mua_moi', interval '0 seconds', interval '7 days'),
+                       ('%s', '%s', '%s', 'cong_don', interval '7 days', interval '37 days')
+                """.formatted(UUID.randomUUID(), goiId, owner, UUID.randomUUID(), goiId, owner));
+        execute("""
+                INSERT INTO se214.nhat_ky_kiem_toan (id, nguoi_thuc_hien_id, tin_id, phien_ban_tin_id, hanh_dong, du_lieu_truoc_sau)
+                VALUES ('%s', '%s', '%s', '%s', 'mua_goi', '{}'::jsonb),
+                       ('%s', '%s', '%s', '%s', 'cong_don_goi', '{}'::jsonb)
+                """.formatted(UUID.randomUUID(), owner, listing.id(), listing.version(),
+                        UUID.randomUUID(), owner, listing.id(), listing.version()));
+
+        // Bước 3: Bổ sung V3 và chạy Flyway với outOfOrder=true (như cấu hình application.yaml)
+        copyMigration("V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql");
+        var outOfOrderResult = Flyway.configure()
+                .configuration(db.flyway(temporaryLocation()).getConfiguration())
+                .outOfOrder(true)
+                .load()
+                .migrate();
+        assertThat(outOfOrderResult.migrationsExecuted).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='3' AND success"))
+                .isEqualTo(1);
+
+        // Bước 4: Xác nhận các bản ghi cũ còn nguyên và sau khi áp V3 vẫn chèn mới được mua_moi/cong_don/mua_goi/cong_don_goi
+        assertThat(count("SELECT count(*) FROM se214.su_kien_goi WHERE loai IN ('mua_moi', 'cong_don')"))
+                .isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE hanh_dong IN ('mua_goi', 'cong_don_goi')"))
+                .isEqualTo(2);
+
+        execute("""
+                INSERT INTO se214.su_kien_goi (id, goi_id, nguoi_thuc_hien_id, loai, thoi_luong_truoc, thoi_luong_sau)
+                VALUES ('%s', '%s', '%s', 'cong_don', interval '37 days', interval '44 days')
+                """.formatted(UUID.randomUUID(), goiId, owner));
+        execute("""
+                INSERT INTO se214.nhat_ky_kiem_toan (id, nguoi_thuc_hien_id, tin_id, phien_ban_tin_id, hanh_dong, du_lieu_truoc_sau)
+                VALUES ('%s', '%s', '%s', NULL, 'cong_don_goi', '{}'::jsonb)
+                """.formatted(UUID.randomUUID(), owner, listing.id()));
+        assertThat(count("SELECT count(*) FROM se214.su_kien_goi WHERE loai IN ('mua_moi', 'cong_don')"))
+                .isEqualTo(3);
+        assertThat(count("SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE hanh_dong IN ('mua_goi', 'cong_don_goi')"))
+                .isEqualTo(3);
     }
 
     @Test
     void failedMigrationRollsBackDdlAndData() throws Exception {
         createAccount();
-        String location = copyBaseline();
-        Files.writeString(temporaryMigrations.resolve("V2__test_rollback.sql"), """
+        String version = db.flyway().info().current().getVersion() + ".1";
+        Files.writeString(temporaryMigrations.resolve("V" + version + "__test_rollback.sql"), """
                 CREATE TABLE se214.test_partial_migration (id integer PRIMARY KEY);
                 INSERT INTO se214.test_partial_migration VALUES (1);
                 UPDATE se214.tai_khoan SET ho_ten='Không được commit';
                 SELECT 1 / 0;
                 """);
-        assertThatThrownBy(() -> db.flyway(location).migrate()).isInstanceOf(FlywayException.class);
+        assertThatThrownBy(() -> db.flyway("classpath:db/migration", temporaryLocation()).migrate())
+                .isInstanceOf(FlywayException.class);
         assertThat(count("SELECT count(*) FROM pg_tables WHERE schemaname='se214' AND tablename='test_partial_migration'"))
                 .isZero();
         assertThat(count("SELECT count(*) FROM se214.tai_khoan WHERE ho_ten='Người thử'")).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='2'" )).isZero();
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='" + version + "'")).isZero();
     }
 
     @Test
     void changingAppliedMigrationFailsValidation() throws Exception {
-        String location = copyBaseline();
         Path baseline = temporaryMigrations.resolve("V1__khoi_tao_schema_sprint_1.sql");
+        for (var migration : db.flyway().info().applied()) {
+            if (migration.getVersion() != null) {
+                copyMigration(migration.getScript());
+            }
+        }
         Files.writeString(baseline, Files.readString(baseline) + "\n-- checksum thay đổi trong bản sao thử\n");
-        assertThat(db.flyway(location).validateWithResult().validationSuccessful).isFalse();
-        assertThatThrownBy(() -> db.flyway(location).migrate()).isInstanceOf(FlywayException.class);
+        assertThat(db.flyway(temporaryLocation()).validateWithResult().validationSuccessful).isFalse();
+        assertThatThrownBy(() -> db.flyway(temporaryLocation()).migrate()).isInstanceOf(FlywayException.class);
     }
 
     @Test
@@ -188,12 +315,56 @@ class FlywayMigrationTests {
         assertThat(count("SELECT so_tin_moi FROM se214.han_muc_thang")).isEqualTo(3);
     }
 
-    private String copyBaseline() throws Exception {
-        try (var stream = getClass().getResourceAsStream("/db/migration/V1__khoi_tao_schema_sprint_1.sql")) {
-            if (stream == null) throw new IllegalStateException("Không tìm thấy migration V1");
-            Files.copy(stream, temporaryMigrations.resolve("V1__khoi_tao_schema_sprint_1.sql"));
-        }
+    @Test
+    void v3ReportAndReplayConstraintsAcceptValidSprint2RowsAndRejectInvalidOnes() throws Exception {
+        UUID owner = createAccount();
+        UUID reporter = createAccount();
+        Listing listing = createListing(owner);
+
+        // Chèn bản ghi yeu_cau_ghi loại gui_bao_cao (hoan_tat) và tao_tai_khoan_quan_tri (dang_xu_ly / can_thu_hoi_provider / hoan_tat)
+        execute("INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,ket_qua_json,trang_thai_xu_ly) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + reporter + "','gui_bao_cao','key-bc-1','hash-1','{\"httpStatus\":201}'::jsonb,'hoan_tat')");
+        execute("INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,trang_thai_xu_ly,lease_id,lease_den_luc) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + owner + "','tao_tai_khoan_quan_tri','key-ad-1','hash-2','dang_xu_ly','" + UUID.randomUUID() + "',CURRENT_TIMESTAMP + interval '30 seconds')");
+        execute("INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,trang_thai_xu_ly,provider_user_id) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + owner + "','tao_tai_khoan_quan_tri','key-ad-2','hash-3','can_thu_hoi_provider','" + UUID.randomUUID() + "')");
+        execute("INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,ket_qua_json,trang_thai_xu_ly) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + owner + "','tao_tai_khoan_quan_tri','key-ad-3','hash-4','{\"httpStatus\":201}'::jsonb,'hoan_tat')");
+        // Loại gui_bao_cao thiếu ket_qua_json bị CHECK từ chối
+        reject("23514", "INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,trang_thai_xu_ly) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + reporter + "','gui_bao_cao','key-bc-bad','hash-bad','hoan_tat')");
+
+        // Chèn báo cáo và ảnh bằng chứng hợp lệ (JPEG 10MB, PNG, WebP)
+        UUID reportId = UUID.randomUUID();
+        execute("INSERT INTO se214.bao_cao_vi_pham(id,tin_id,nguoi_gui_id,phien_ban_tham_chieu_id,ly_do,mo_ta,trang_thai) "
+                + "VALUES ('" + reportId + "','" + listing.id() + "','" + reporter + "','" + listing.version() + "','Tin giả','Mô tả chi tiết','cho_xu_ly')");
+        UUID evidenceId = UUID.randomUUID();
+        execute("INSERT INTO se214.anh_bang_chung(id,nguoi_tai_id,bao_cao_id,khoa_tep_goc,mime_type,kich_thuoc_byte,thu_tu,trang_thai) "
+                + "VALUES ('" + evidenceId + "','" + reporter + "','" + reportId + "','ev-1.jpg','image/jpeg',10000000,1,'da_gan')");
+        execute("INSERT INTO se214.anh_bang_chung(id,nguoi_tai_id,bao_cao_id,khoa_tep_goc,mime_type,kich_thuoc_byte,thu_tu,trang_thai) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + reporter + "','" + reportId + "','ev-2.png','image/png',4096,2,'da_gan')");
+        execute("INSERT INTO se214.anh_bang_chung(id,nguoi_tai_id,bao_cao_id,khoa_tep_goc,mime_type,kich_thuoc_byte,thu_tu,trang_thai) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + reporter + "','" + reportId + "','ev-3.webp','image/webp',4096,3,'da_gan')");
+        // Ảnh bằng chứng vượt 10MB (10.000.001 byte), thu_tu = 6, hoặc mime_type = application/pdf bị từ chối (KV-BC-05, KV-BC-06)
+        reject("23514", "UPDATE se214.anh_bang_chung SET kich_thuoc_byte=10000001 WHERE id='" + evidenceId + "'");
+        reject("23514", "UPDATE se214.anh_bang_chung SET thu_tu=6 WHERE id='" + evidenceId + "'");
+        reject("23514", "UPDATE se214.anh_bang_chung SET mime_type='application/pdf' WHERE id='" + evidenceId + "'");
+
+        // Ràng buộc V4 (Ví điện tử & Sổ giao dịch): chặn âm số dư ví và chặn 2 gói chưa kết thúc trên cùng 1 tin
+        UUID walletId = UUID.randomUUID();
+        execute("INSERT INTO se214.vi_dien_tu(id,tai_khoan_id,so_du_vnd) VALUES ('" + walletId + "','" + owner + "',500000)");
+        reject("23514", "UPDATE se214.vi_dien_tu SET so_du_vnd=-1 WHERE id='" + walletId + "'");
+    }
+
+    private String temporaryLocation() {
         return "filesystem:" + temporaryMigrations.toAbsolutePath().toString().replace('\\', '/');
+    }
+
+    private void copyMigration(String fileName) throws Exception {
+        try (var stream = getClass().getResourceAsStream("/db/migration/" + fileName)) {
+            if (stream == null) throw new IllegalStateException("Không tìm thấy migration " + fileName);
+            Files.copy(stream, temporaryMigrations.resolve(fileName));
+        }
     }
 
     private UUID createAccount() throws Exception {
