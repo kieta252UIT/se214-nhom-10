@@ -96,11 +96,11 @@ class FlywayMigrationTests {
         execute("UPDATE se214.tin_bat_dong_san SET trang_thai='da_duyet', phien_ban_da_duyet_id='"
                 + listing.version() + "' WHERE id='" + listing.id() + "'");
         UUID goiId = UUID.randomUUID();
-        execute("INSERT INTO se214.goi_day_tin (id, tin_id, trang_thai, thoi_luong_con_lai) VALUES ('"
-                + goiId + "', '" + listing.id() + "', 'dang_chay', interval '7 days')");
+        execute("INSERT INTO se214.goi_day_tin (id, tin_id, trang_thai, thoi_luong_con_lai, het_han_luc) VALUES ('"
+                + goiId + "', '" + listing.id() + "', 'tam_dung_cho_duyet', interval '7 days', NULL)");
         UUID baoCaoId = UUID.randomUUID();
-        execute("INSERT INTO se214.bao_cao_vi_pham (id, tin_id, nguoi_gui_id, phien_ban_tham_chieu_id, ly_do, mo_ta) VALUES ('"
-                + baoCaoId + "', '" + listing.id() + "', '" + owner + "', '" + listing.version() + "', 'lua_dao', 'Mô tả test')");
+        execute("INSERT INTO se214.bao_cao_vi_pham (id, tin_id, nguoi_gui_id, phien_ban_tham_chieu_id, ly_do) VALUES ('"
+                + baoCaoId + "', '" + listing.id() + "', '" + owner + "', '" + listing.version() + "', 'lua_dao')");
 
         String jobName = "runtime-smoke-" + UUID.randomUUID();
         Instant now = Instant.now();
@@ -122,14 +122,14 @@ class FlywayMigrationTests {
 
                 // Kiểm tra không mất quyền của các module cũ trên main
                 runtimeJdbc.update(
-                        "UPDATE se214.goi_day_tin SET trang_thai = 'tam_dung_cho_duyet' WHERE id = ?",
+                        "UPDATE se214.goi_day_tin SET trang_thai = 'ket_thuc_do_go_tin' WHERE id = ?",
                         goiId);
                 runtimeJdbc.update(
-                        "UPDATE se214.bao_cao_vi_pham SET trang_thai = 'da_xu_ly' WHERE id = ?",
+                        "UPDATE se214.bao_cao_vi_pham SET trang_thai = 'da_dong', ly_do_dong = 'tin_da_xoa', dong_luc = CURRENT_TIMESTAMP WHERE id = ?",
                         baoCaoId);
                 runtimeJdbc.update(
-                        "INSERT INTO se214.yeu_cau_ghi (khoa_yeu_cau, thao_tac, tai_khoan_id, ma_ket_qua, ket_qua_tom_tat) VALUES (?, 'smoke_test', ?, 200, 'ok')",
-                        "smoke-" + UUID.randomUUID(), owner);
+                        "INSERT INTO se214.yeu_cau_ghi (id, tai_khoan_id, loai_thao_tac, ma_y_dinh, du_lieu_bam, tin_ket_qua_id, phien_ban_ket_qua_id, trang_thai_ket_qua, phien_ban_cap_nhat_ket_qua) VALUES (?, ?, 'dang_tin', ?, 'hash', ?, ?, 'da_duyet', 1)",
+                        UUID.randomUUID(), owner, "smoke-" + UUID.randomUUID(), listing.id(), listing.version());
             } finally {
                 runtimeJdbc.execute("RESET ROLE");
             }
@@ -141,9 +141,9 @@ class FlywayMigrationTests {
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner
                 + "' AND tin_id='" + listing.id() + "' AND diem=75")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_day_tin WHERE id='" + goiId
-                + "' AND trang_thai='tam_dung_cho_duyet'")).isEqualTo(1);
+                + "' AND trang_thai='ket_thuc_do_go_tin'")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.bao_cao_vi_pham WHERE id='" + baoCaoId
-                + "' AND trang_thai='da_xu_ly'")).isEqualTo(1);
+                + "' AND trang_thai='da_dong'")).isEqualTo(1);
     }
 
     @Test
