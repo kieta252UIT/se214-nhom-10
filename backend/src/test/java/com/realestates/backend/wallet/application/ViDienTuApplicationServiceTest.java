@@ -7,6 +7,7 @@ import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
 import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
+import com.realestates.backend.auth.exception.AuthValidationException;
 import com.realestates.backend.wallet.domain.ViDienTu;
 import com.realestates.backend.wallet.dto.ViDienTuResponse;
 import com.realestates.backend.wallet.exception.TestBalanceSeedDisabledException;
@@ -17,6 +18,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -128,5 +134,50 @@ class ViDienTuApplicationServiceTest {
         );
         assertEquals("KHONG_CHO_PHEP_KHOI_TAO_SO_DU_THU", ex.getMaLoi());
         assertTrue(viDienTuRepository.findByTaiKhoanId(userId).isEmpty(), "Không được tạo ví hoặc cộng tiền khi bị chặn");
+    }
+
+    @Test
+    @DisplayName("Review Điểm 4: Hai lượt seed đồng thời ở in-memory giữ ví và sổ nhất quán")
+    void testHaiLuotSeedDongThoiInMemoryNhatQuan() throws Exception {
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<ViDienTu> f1 = pool.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return viDienTuApplicationService.khoiTaoSoDuThuNhatQuan(userId, new BigDecimal("100000"), "Seed 1");
+            });
+            Future<ViDienTu> f2 = pool.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return viDienTuApplicationService.khoiTaoSoDuThuNhatQuan(userId, new BigDecimal("100000"), "Seed 2");
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            f1.get(5, TimeUnit.SECONDS);
+            f2.get(5, TimeUnit.SECONDS);
+        }
+
+        ViDienTu vi = viDienTuRepository.findByTaiKhoanId(userId).orElseThrow();
+        assertEquals(0, new BigDecimal("200000").compareTo(vi.soDuVnd()));
+        assertEquals(2, giaoDichViRepository.findByViId(vi.id()).size());
+        assertTrue(viDienTuApplicationService.kiemToanNhatQuanSoDu(vi.id()));
+    }
+
+    @Test
+    @DisplayName("Review Điểm 5: Chuẩn hóa số tiền seed về scale 0 và trả 400 cho số <= 0 hoặc có phần lẻ")
+    void testChuanHoaVaKiemTraSoTienSeed() {
+        when(permissionAndCsrfService.kiemTraPhienVaQuyenHienTai("valid-cookie")).thenReturn(principal);
+
+        ViDienTuResponse normalized = viDienTuApplicationService.khoiTaoSoDuThu(
+                "valid-cookie", new BigDecimal("500000.00"), "Số nguyên có .00");
+        assertEquals(0, normalized.soDuVnd().scale());
+        assertEquals(0, new BigDecimal("500000").compareTo(normalized.soDuVnd()));
+
+        for (BigDecimal invalid : new BigDecimal[]{BigDecimal.ZERO, new BigDecimal("-1000"), new BigDecimal("100.5")}) {
+            AuthValidationException ex = assertThrows(AuthValidationException.class,
+                    () -> viDienTuApplicationService.khoiTaoSoDuThu("valid-cookie", invalid, "Sai số tiền"));
+            assertEquals("DU_LIEU_KHONG_HOP_LE", ex.getMaLoi());
+        }
     }
 }

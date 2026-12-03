@@ -396,9 +396,9 @@ class WalletIntegrationSmokeTest {
                 .andExpect(jsonPath("$.canXacNhanCongDon").value(false))
                 .andExpect(jsonPath("$.soDuHienTaiVnd").value(500000))
                 .andExpect(jsonPath("$.cacGoiHoTro.length()").value(2))
-                .andExpect(jsonPath("$.cacGoiHoTro[0].maGoi").value("GOI_7_NGAY"))
+                .andExpect(jsonPath("$.cacGoiHoTro[0].maGoi").value("7_ngay"))
                 .andExpect(jsonPath("$.cacGoiHoTro[0].giaVnd").value(49000))
-                .andExpect(jsonPath("$.cacGoiHoTro[1].maGoi").value("GOI_30_NGAY"))
+                .andExpect(jsonPath("$.cacGoiHoTro[1].maGoi").value("30_ngay"))
                 .andExpect(jsonPath("$.cacGoiHoTro[1].giaVnd").value(179000));
 
         mockMvc.perform(get("/api/listings/" + listingId + "/packages/current")

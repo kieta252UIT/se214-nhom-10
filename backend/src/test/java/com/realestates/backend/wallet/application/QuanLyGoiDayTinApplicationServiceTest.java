@@ -163,20 +163,20 @@ class QuanLyGoiDayTinApplicationServiceTest {
         assertTrue(quote.duDieuKienMua());
         assertFalse(quote.canXacNhanCongDon());
 
-        // 2. Người dùng khác xem báo giá tin của chủ tin -> bị chặn
-        ListingNotEligibleForPackageException exQuoteOther = assertThrows(
-                ListingNotEligibleForPackageException.class,
+        // 2. Người dùng khác xem báo giá tin của chủ tin -> che tồn tại bằng 404 KHONG_TIM_THAY
+        com.realestates.backend.listing.exception.ListingNotFoundException exQuoteOther = assertThrows(
+                com.realestates.backend.listing.exception.ListingNotFoundException.class,
                 () -> goiDayTinService.layThongTinGoiVaSoDu(cookieNguoiKhac, tinId)
         );
-        assertEquals("KHONG_PHAI_CHU_TIN", exQuoteOther.getMaLoi());
+        assertEquals("KHONG_TIM_THAY", exQuoteOther.getMaLoi());
 
-        // 3. Người dùng khác cố mua gói trên tin của chủ tin -> bị chặn, không trừ tiền của ai
-        YeuCauMuaGoiRequest reqOther = new YeuCauMuaGoiRequest("GOI_7_NGAY", "INTENT_OTHER_01", false);
-        ListingNotEligibleForPackageException exBuyOther = assertThrows(
-                ListingNotEligibleForPackageException.class,
+        // 3. Người dùng khác cố mua gói trên tin của chủ tin -> che tồn tại bằng 404 KHONG_TIM_THAY, không trừ tiền của ai
+        YeuCauMuaGoiRequest reqOther = new YeuCauMuaGoiRequest("7_ngay", "INTENT_OTHER_01", false);
+        com.realestates.backend.listing.exception.ListingNotFoundException exBuyOther = assertThrows(
+                com.realestates.backend.listing.exception.ListingNotFoundException.class,
                 () -> goiDayTinService.muaGoi(cookieNguoiKhac, tinId, reqOther)
         );
-        assertEquals("KHONG_PHAI_CHU_TIN", exBuyOther.getMaLoi());
+        assertEquals("KHONG_TIM_THAY", exBuyOther.getMaLoi());
         assertEquals(new BigDecimal("500000"), viDienTuRepository.findByTaiKhoanId(nguoiKhacId).orElseThrow().soDuVnd());
         assertTrue(goiDayTinRepository.findGoiChuaKetThuc(tinId).isEmpty());
     }
@@ -498,5 +498,181 @@ class QuanLyGoiDayTinApplicationServiceTest {
                         nowFixed
                 ))
         );
+    }
+
+    @Test
+    @DisplayName("Review Điểm 4: Seed xen giữa lúc đọc ví và lúc trừ tiền ở chế độ in-memory vẫn giữ số dư cuối cùng 551000")
+    void testSeedXenGiuaLucMuaTrongInMemoryVanNhatQuan551000() {
+        viDienTuService.khoiTaoSoDuThuNhatQuan(chuId, new BigDecimal("500000"), "Khởi tạo ví 500k");
+
+        InMemoryKiemTraTinAdapter interleavedAdapter = new InMemoryKiemTraTinAdapter(Optional.empty()) {
+            private boolean daSeedXenGiua = false;
+
+            @Override
+            public Optional<ThongTinTinKiemTra> khoaVaDocThongTinTin(UUID id) {
+                Optional<ThongTinTinKiemTra> result = super.khoaVaDocThongTinTin(id);
+                if (!daSeedXenGiua) {
+                    daSeedXenGiua = true;
+                    // Giả lập luồng seed cộng 100000 ngay sau khi lockedViRef đọc 500000 và trước thucThiTrongKhoaTaiKhoan
+                    Thread seedThread = new Thread(() ->
+                            viDienTuService.khoiTaoSoDuThuNhatQuan(chuId, new BigDecimal("100000"), "Seed xen giữa 100k")
+                    );
+                    seedThread.start();
+                    try {
+                        seedThread.join(5000);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(ex);
+                    }
+                }
+                return result;
+            }
+        };
+        interleavedAdapter.mockTin(tinId, chuId, "da_duyet");
+
+        QuanLyGoiDayTinApplicationService interleavedService = new QuanLyGoiDayTinApplicationService(
+                permissionService,
+                taiKhoanRepository,
+                interleavedAdapter,
+                viDienTuRepository,
+                giaoDichViRepository,
+                goiDayTinRepository,
+                lanMuaGoiRepository,
+                fixedClock
+        );
+
+        KetQuaMuaGoiResponse response = interleavedService.muaGoi(
+                cookieChinhChu,
+                tinId,
+                "INTENT_INTERLEAVED_SEED",
+                new YeuCauMuaGoiRequest("7_ngay", null, false)
+        );
+
+        assertEquals(0, new BigDecimal("551000").compareTo(response.soDuConLaiVnd()));
+        ViDienTu viCuoi = viDienTuRepository.findByTaiKhoanId(chuId).orElseThrow();
+        assertEquals(0, new BigDecimal("551000").compareTo(viCuoi.soDuVnd()));
+        assertTrue(viDienTuService.kiemToanNhatQuanSoDu(viCuoi.id()));
+    }
+
+    @Test
+    @DisplayName("Review Điểm 2: Replay snapshot thiếu trangThaiGoi khi gói đã hết hạn vẫn khôi phục dang_hoat_dong từ lịch sử và báo lỗi nếu thiếu dữ liệu")
+    void testReplaySnapshotThieuTrangThaiGoiKhiGoiDaHetHan() {
+        viDienTuService.khoiTaoSoDuThuNhatQuan(chuId, new BigDecimal("500000"), "Khởi tạo ví 500k");
+
+        KetQuaMuaGoiResponse lanDau = goiDayTinService.muaGoi(
+                cookieChinhChu,
+                tinId,
+                "INTENT_PARTIAL_SNAPSHOT",
+                new YeuCauMuaGoiRequest("7_ngay", null, false)
+        );
+
+        ViDienTu vi = viDienTuRepository.findByTaiKhoanId(chuId).orElseThrow();
+        GiaoDichVi gdGoc = giaoDichViRepository.findByViIdAndLoaiAndMaYDinh(
+                vi.id(), "mua_goi", "INTENT_PARTIAL_SNAPSHOT"
+        ).orElseThrow();
+
+        // Lưu lại snapshot thiếu trangThaiGoi và hetHanLuc
+        String snapshotThieuTruong = "{\"thanhCong\":true,\"thongDiep\":\"Mua và kích hoạt gói đẩy tin thành công\","
+                + "\"giaoDichId\":\"" + gdGoc.id() + "\",\"soDuSauVnd\":\"451000\"}";
+        giaoDichViRepository.save(new GiaoDichVi(
+                gdGoc.id(), gdGoc.viId(), gdGoc.loai(), gdGoc.trangThai(), gdGoc.chieuBienDong(),
+                gdGoc.soTien(), gdGoc.soDuTruoc(), gdGoc.soDuSau(), gdGoc.maYDinh(), gdGoc.duLieuBam(),
+                snapshotThieuTruong, gdGoc.giaoDichGocId(), gdGoc.maThuTienCong(),
+                gdGoc.thoiDiemGhiNhan(), gdGoc.ghiChu()
+        ));
+
+        // Đánh dấu gói đã hết hạn sau lần mua đầu
+        GoiDayTin goiHienTai = goiDayTinRepository.findById(lanDau.goi().id()).orElseThrow();
+        goiDayTinRepository.save(goiHienTai.chuyenHetHan());
+
+        KetQuaMuaGoiResponse replay = goiDayTinService.muaGoi(
+                cookieChinhChu,
+                tinId,
+                "INTENT_PARTIAL_SNAPSHOT",
+                new YeuCauMuaGoiRequest("7_ngay", null, false)
+        );
+
+        assertEquals("dang_hoat_dong", replay.goi().trangThai());
+        assertEquals(lanDau.lanMuaId(), replay.lanMuaId());
+        assertEquals(lanDau.goi().id(), replay.goi().id());
+        assertEquals(lanDau.goi().hetHanLuc(), replay.goi().hetHanLuc());
+
+        // Khi mất cả dữ liệu lịch sử lẫn trường trong snapshot -> báo lỗi rõ ràng (không trả hạn/thời lượng null)
+        InMemoryLanMuaGoiRepository emptyLanMuaRepo = new InMemoryLanMuaGoiRepository();
+        InMemoryGoiDayTinRepository emptyAuditGoiRepo = new InMemoryGoiDayTinRepository();
+        QuanLyGoiDayTinApplicationService serviceThieuLichSu = new QuanLyGoiDayTinApplicationService(
+                permissionService,
+                taiKhoanRepository,
+                kiemTraTinAdapter,
+                viDienTuRepository,
+                giaoDichViRepository,
+                emptyAuditGoiRepo,
+                emptyLanMuaRepo,
+                fixedClock
+        );
+        assertThrows(
+                IllegalStateException.class,
+                () -> serviceThieuLichSu.muaGoi(
+                        cookieChinhChu,
+                        tinId,
+                        "INTENT_PARTIAL_SNAPSHOT",
+                        new YeuCauMuaGoiRequest("7_ngay", null, false)
+                )
+        );
+    }
+
+    @Test
+    @DisplayName("Review Điểm 2: Replay gói cộng dồn (7 ngày + 30 ngày = 37 ngày) khi snapshot thiếu hạn và gói đã hết hạn vẫn giữ đúng 37 ngày")
+    void testReplayGoiCongDonSnapshotThieuTruongSauKhiGoiHetHanVanGiu37Ngay() {
+        viDienTuService.khoiTaoSoDuThuNhatQuan(chuId, new BigDecimal("500000"), "Khởi tạo ví 500k");
+
+        // Lần 1: Mua gói 7 ngày -> còn 7 ngày
+        goiDayTinService.muaGoi(
+                cookieChinhChu,
+                tinId,
+                "INTENT_BASE_7D",
+                new YeuCauMuaGoiRequest("7_ngay", null, false)
+        );
+
+        // Lần 2: Cộng dồn gói 30 ngày -> tổng 37 ngày
+        KetQuaMuaGoiResponse lanCongDon = goiDayTinService.muaGoi(
+                cookieChinhChu,
+                tinId,
+                "INTENT_STACK_30D",
+                new YeuCauMuaGoiRequest("30_ngay", null, true)
+        );
+        assertEquals(Duration.ofDays(37).getSeconds(), lanCongDon.goi().thoiLuongConLaiGiay());
+        assertEquals(nowFixed.plus(Duration.ofDays(37)), lanCongDon.goi().hetHanLuc());
+
+        // Làm snapshot của giao dịch cộng dồn thiếu hetHanLuc, thoiLuongConLaiGiay và trangThaiGoi
+        ViDienTu vi = viDienTuRepository.findByTaiKhoanId(chuId).orElseThrow();
+        GiaoDichVi gdCongDon = giaoDichViRepository.findByViIdAndLoaiAndMaYDinh(
+                vi.id(), "mua_goi", "INTENT_STACK_30D"
+        ).orElseThrow();
+        String snapshotThieu = "{\"thanhCong\":true,\"thongDiep\":\"Mua và kích hoạt gói đẩy tin thành công\","
+                + "\"giaoDichId\":\"" + gdCongDon.id() + "\",\"soDuSauVnd\":\"" + gdCongDon.soDuSau().toPlainString() + "\"}";
+        giaoDichViRepository.save(new GiaoDichVi(
+                gdCongDon.id(), gdCongDon.viId(), gdCongDon.loai(), gdCongDon.trangThai(), gdCongDon.chieuBienDong(),
+                gdCongDon.soTien(), gdCongDon.soDuTruoc(), gdCongDon.soDuSau(), gdCongDon.maYDinh(), gdCongDon.duLieuBam(),
+                snapshotThieu, gdCongDon.giaoDichGocId(), gdCongDon.maThuTienCong(),
+                gdCongDon.thoiDiemGhiNhan(), gdCongDon.ghiChu()
+        ));
+
+        // Cho gói hết hạn trước khi replay
+        GoiDayTin goiHienTai = goiDayTinRepository.findById(lanCongDon.goi().id()).orElseThrow();
+        goiDayTinRepository.save(goiHienTai.chuyenHetHan());
+
+        KetQuaMuaGoiResponse replay = goiDayTinService.muaGoi(
+                cookieChinhChu,
+                tinId,
+                "INTENT_STACK_30D",
+                new YeuCauMuaGoiRequest("30_ngay", null, true)
+        );
+
+        assertEquals("dang_hoat_dong", replay.goi().trangThai());
+        assertEquals(lanCongDon.lanMuaId(), replay.lanMuaId());
+        assertEquals(lanCongDon.goi().id(), replay.goi().id());
+        assertEquals(nowFixed.plus(Duration.ofDays(37)), replay.goi().hetHanLuc());
+        assertEquals(Duration.ofDays(37).getSeconds(), replay.goi().thoiLuongConLaiGiay());
     }
 }

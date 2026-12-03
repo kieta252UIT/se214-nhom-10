@@ -3,6 +3,8 @@ package com.realestates.backend.wallet.application;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
+import com.realestates.backend.auth.dto.FieldErrorItem;
+import com.realestates.backend.auth.exception.AuthValidationException;
 import com.realestates.backend.auth.exception.InsufficientPermissionException;
 import com.realestates.backend.wallet.domain.GiaoDichVi;
 import com.realestates.backend.wallet.domain.GiaoDichViRepository;
@@ -11,6 +13,7 @@ import com.realestates.backend.wallet.domain.ViDienTuRepository;
 import com.realestates.backend.wallet.dto.ViDienTuResponse;
 import com.realestates.backend.wallet.exception.TestBalanceSeedDisabledException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -83,7 +86,7 @@ public class ViDienTuApplicationService {
 
         UUID taiKhoanId = principal.getTaiKhoanId();
         ViDienTu vi = viDienTuRepository.findByTaiKhoanId(taiKhoanId)
-                .orElseGet(() -> viDienTuRepository.save(ViDienTu.khoiTao(taiKhoanId)));
+                .orElseGet(() -> viDienTuRepository.createIfAbsent(taiKhoanId));
 
         List<GiaoDichVi> danhSachGiaoDich = giaoDichViRepository.findByViId(vi.id());
 
@@ -118,8 +121,8 @@ public class ViDienTuApplicationService {
         if (!allowTestBalanceSeed) {
             throw new TestBalanceSeedDisabledException();
         }
-        BigDecimal amount = (soTien != null && soTien.compareTo(BigDecimal.ZERO) > 0)
-                ? soTien
+        BigDecimal amount = soTien != null
+                ? chuanHoaSoTienSeed(soTien)
                 : new BigDecimal("500000");
         String note = (ghiChu != null && !ghiChu.isBlank())
                 ? ghiChu
@@ -132,34 +135,50 @@ public class ViDienTuApplicationService {
     public ViDienTu khoiTaoSoDuThuNhatQuan(UUID taiKhoanId, BigDecimal soTien, String ghiChu) {
         Objects.requireNonNull(taiKhoanId, "taiKhoanId không được null");
         Objects.requireNonNull(soTien, "soTien không được null");
-        if (soTien.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("Số tiền khởi tạo phải lớn hơn 0");
+        BigDecimal soTienChuan = chuanHoaSoTienSeed(soTien);
+
+        return viDienTuRepository.thucThiTrongKhoaTaiKhoan(taiKhoanId, () -> {
+            Instant now = clock.instant();
+            ViDienTu vi = viDienTuRepository.findByTaiKhoanIdForUpdate(taiKhoanId).orElse(null);
+            if (vi == null) {
+                viDienTuRepository.createIfAbsent(taiKhoanId);
+                vi = viDienTuRepository.findByTaiKhoanIdForUpdate(taiKhoanId)
+                        .orElseThrow(() -> new IllegalStateException("Không thể khóa ví sau khi khởi tạo."));
+            }
+
+            BigDecimal soDuTruoc = vi.soDuVnd();
+            vi = vi.congTien(soTienChuan, now);
+            viDienTuRepository.save(vi);
+
+            GiaoDichVi butToan = GiaoDichVi.taoButToanCongTien(
+                    vi.id(),
+                    "khoi_tao_thu_nghiem",
+                    soTienChuan,
+                    soDuTruoc,
+                    vi.soDuVnd(),
+                    "SEED_INTENT_" + UUID.randomUUID(),
+                    ghiChu != null ? ghiChu : "Khởi tạo số dư thử nghiệm minh bạch theo sổ giao dịch",
+                    now
+            );
+            giaoDichViRepository.save(butToan);
+
+            return vi;
+        });
+    }
+
+    private static BigDecimal chuanHoaSoTienSeed(BigDecimal soTien) {
+        if (soTien.compareTo(BigDecimal.ZERO) <= 0 || soTien.stripTrailingZeros().scale() > 0) {
+            throw new AuthValidationException(
+                    "DU_LIEU_KHONG_HOP_LE",
+                    "Số tiền khởi tạo phải là số nguyên dương (VND).",
+                    List.of(new FieldErrorItem(
+                            "soTien",
+                            "DU_LIEU_KHONG_HOP_LE",
+                            "Số tiền khởi tạo phải là số nguyên dương (VND)."
+                    ))
+            );
         }
-        if (soTien.stripTrailingZeros().scale() > 0) {
-            throw new IllegalArgumentException("Số tiền khởi tạo phải là số nguyên VND");
-        }
-
-        Instant now = clock.instant();
-        ViDienTu vi = viDienTuRepository.findByTaiKhoanIdForUpdate(taiKhoanId)
-                .orElseGet(() -> viDienTuRepository.save(ViDienTu.khoiTao(taiKhoanId)));
-
-        BigDecimal soDuTruoc = vi.soDuVnd();
-        vi = vi.congTien(soTien, now);
-        viDienTuRepository.save(vi);
-
-        GiaoDichVi butToan = GiaoDichVi.taoButToanCongTien(
-                vi.id(),
-                "khoi_tao_thu_nghiem",
-                soTien,
-                soDuTruoc,
-                vi.soDuVnd(),
-                "SEED_INTENT_" + UUID.randomUUID(),
-                ghiChu != null ? ghiChu : "Khởi tạo số dư thử nghiệm minh bạch theo sổ giao dịch",
-                now
-        );
-        giaoDichViRepository.save(butToan);
-
-        return vi;
+        return soTien.stripTrailingZeros().setScale(0, RoundingMode.UNNECESSARY);
     }
 
     public boolean kiemToanNhatQuanSoDu(UUID viId) {

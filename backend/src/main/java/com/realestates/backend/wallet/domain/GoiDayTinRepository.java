@@ -31,4 +31,16 @@ public interface GoiDayTinRepository {
     ) {
         // Mặc định no-op nếu repository chưa cài đặt
     }
+
+    default Optional<ThongTinKiemToanGoi> findNhatKyKiemToanTheoGiaoDichId(UUID giaoDichId) {
+        return Optional.empty();
+    }
+
+    record ThongTinKiemToanGoi(
+            UUID lanMuaId,
+            UUID goiId,
+            Instant hetHanLuc,
+            Instant thoiDiem
+    ) {
+    }
 }

@@ -342,6 +342,7 @@ class PostgreSqlAnhTinRepositoryTests {
         } finally {
             jdbcTemplate.update("DELETE FROM se214.anh_tin WHERE id IN (?, ?)", anhCommitId, anhBiChanId);
             jdbcTemplate.update("DELETE FROM se214.phien_xac_thuc WHERE tai_khoan_id = ?", taiKhoanId);
+            jdbcTemplate.update("DELETE FROM se214.vi_dien_tu WHERE tai_khoan_id = ?", taiKhoanId);
             jdbcTemplate.update("DELETE FROM se214.tai_khoan WHERE id = ?", taiKhoanId);
         }
     }
