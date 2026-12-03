@@ -220,7 +220,7 @@ class PostgreSqlJobLeaseFencingTests {
 
     private void cleanup(String jobName, UUID userId, UUID tinId) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            jdbc.execute("SET CONSTRAINTS ALL DEFERRED");
+            jdbc.execute("SET LOCAL session_replication_role = replica");
             jdbc.update("DELETE FROM se214.lich_su_xem WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
             jdbc.update("DELETE FROM se214.diem_goi_y WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
             jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
