@@ -30,6 +30,7 @@ class PostgreSqlGoiYAdapterTests {
         Instant now = Instant.parse("2026-11-24T10:00:00Z");
         UUID owner = account("owner");
         UUID reviewer = account("reviewer");
+        String khuVuc = "khu-vuc-test-" + UUID.randomUUID();
         UUID expected = null;
         for (int i = 0; i < 201; i++) {
             boolean oldMatching = i == 200;
@@ -49,12 +50,12 @@ class PostgreSqlGoiYAdapterTests {
                          dien_tich_m2,dia_chi,khu_vuc,vi_do,kinh_do,ket_qua_so_bo,ket_qua_kiem_duyet,
                          nguoi_duyet_id,thoi_diem_quyet_dinh)
                     VALUES (?, ?, 1, 'Tin test', 'Mô tả test', 'ban', 'can_ho', ?, 'vnd_tong',
-                            50, 'Địa chỉ', 'Quan 1', 10.7, 106.7, 'hop_le', 'da_duyet', ?, ?)
-                    """, versionId, listingId, price, reviewer, Timestamp.from(posted));
+                            50, 'Địa chỉ', ?, 10.7, 106.7, 'hop_le', 'da_duyet', ?, ?)
+                    """, versionId, listingId, price, khuVuc, reviewer, Timestamp.from(posted));
         }
 
         var result = adapter.layDanhSachTinCongKhaiHopLe(
-                new TieuChiGoiY(null, null, new BigDecimal("1000000000"), null, null), now);
+                new TieuChiGoiY(null, null, new BigDecimal("1000000000"), null, khuVuc), now);
 
         assertThat(result.stream().map(ThongTinTinGoiY::tinId).toList()).containsExactly(expected);
     }
