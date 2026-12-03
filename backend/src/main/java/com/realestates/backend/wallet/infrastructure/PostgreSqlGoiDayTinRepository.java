@@ -2,11 +2,10 @@ package com.realestates.backend.wallet.infrastructure;
 
 import com.realestates.backend.wallet.domain.GoiDayTin;
 import com.realestates.backend.wallet.domain.GoiDayTinRepository;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,7 +39,7 @@ public class PostgreSqlGoiDayTinRepository implements GoiDayTinRepository {
                 UUID.fromString(rs.getString("id")),
                 UUID.fromString(rs.getString("tin_id")),
                 rs.getString("trang_thai"),
-                Duration.ofSeconds(thoiLuongGiay),
+                Duration.ofSeconds(Math.max(0L, thoiLuongGiay)),
                 hetHanTs != null ? hetHanTs.toInstant() : null
         );
     };
@@ -117,14 +116,111 @@ public class PostgreSqlGoiDayTinRepository implements GoiDayTinRepository {
                 het_han_luc = EXCLUDED.het_han_luc
         """;
         Timestamp hetHanTs = goi.hetHanLuc() != null ? Timestamp.from(goi.hetHanLuc()) : null;
+        long sec = Math.max(0L, goi.thoiLuongConLai().getSeconds());
         jdbcTemplate.update(
                 sql,
                 goi.id(),
                 goi.tinId(),
                 goi.trangThai(),
-                String.valueOf(goi.thoiLuongConLai().getSeconds()),
+                String.valueOf(sec),
                 hetHanTs
         );
         return goi;
+    }
+
+    @Override
+    public void ghiSuKienGoi(
+            UUID goiId,
+            UUID nguoiThucHienId,
+            String loai,
+            Duration thoiLuongTruoc,
+            Duration thoiLuongSau,
+            Instant thoiDiem
+    ) {
+        String sql = """
+            INSERT INTO se214.su_kien_goi (
+                id, goi_id, nguoi_thuc_hien_id, loai,
+                thoi_luong_truoc, thoi_luong_sau, thoi_diem
+            )
+            VALUES (?, ?, ?, ?, (? || ' seconds')::interval, (? || ' seconds')::interval, ?)
+        """;
+        long truocGiay = thoiLuongTruoc != null ? Math.max(0L, thoiLuongTruoc.getSeconds()) : 0L;
+        long sauGiay = thoiLuongSau != null ? Math.max(0L, thoiLuongSau.getSeconds()) : 0L;
+        jdbcTemplate.update(
+                sql,
+                UUID.randomUUID(),
+                goiId,
+                nguoiThucHienId,
+                loai,
+                String.valueOf(truocGiay),
+                String.valueOf(sauGiay),
+                Timestamp.from(thoiDiem != null ? thoiDiem : Instant.now())
+        );
+    }
+
+    @Override
+    public void ghiNhatKyKiemToanGoi(
+            UUID nguoiThucHienId,
+            UUID tinId,
+            String hanhDong,
+            String duLieuTruocSauJson,
+            Instant thoiDiem
+    ) {
+        String sql = """
+            INSERT INTO se214.nhat_ky_kiem_toan (
+                id, nguoi_thuc_hien_id, tin_id, phien_ban_tin_id,
+                hanh_dong, du_lieu_truoc_sau, ly_do, thoi_diem
+            )
+            VALUES (?, ?, ?, NULL, ?, CAST(? AS jsonb), NULL, ?)
+        """;
+        jdbcTemplate.update(
+                sql,
+                UUID.randomUUID(),
+                nguoiThucHienId,
+                tinId,
+                hanhDong,
+                duLieuTruocSauJson != null ? duLieuTruocSauJson : "{}",
+                Timestamp.from(thoiDiem != null ? thoiDiem : Instant.now())
+        );
+    }
+
+    @Override
+    public Optional<ThongTinKiemToanGoi> findNhatKyKiemToanTheoGiaoDichId(UUID giaoDichId) {
+        if (giaoDichId == null) {
+            return Optional.empty();
+        }
+        String sql = """
+            SELECT du_lieu_truoc_sau::text AS json_data, thoi_diem
+            FROM se214.nhat_ky_kiem_toan
+            WHERE hanh_dong IN ('mua_goi', 'cong_don_goi')
+              AND du_lieu_truoc_sau->>'giaoDichId' = ?
+            ORDER BY thoi_diem DESC
+            LIMIT 1
+        """;
+        List<ThongTinKiemToanGoi> rows = jdbcTemplate.query(sql, (rs, rowNum) -> {
+            String json = rs.getString("json_data");
+            Timestamp ts = rs.getTimestamp("thoi_diem");
+            Instant thoiDiem = ts != null ? ts.toInstant() : null;
+            UUID lanMuaId = null;
+            UUID goiId = null;
+            Instant hetHanLuc = null;
+            if (json != null && !json.isBlank()) {
+                try {
+                    var root = new tools.jackson.databind.ObjectMapper().readTree(json);
+                    if (root.hasNonNull("lanMuaId")) {
+                        lanMuaId = UUID.fromString(root.get("lanMuaId").asText());
+                    }
+                    if (root.hasNonNull("goiId")) {
+                        goiId = UUID.fromString(root.get("goiId").asText());
+                    }
+                    if (root.hasNonNull("hetHanLuc")) {
+                        hetHanLuc = Instant.parse(root.get("hetHanLuc").asText());
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return new ThongTinKiemToanGoi(lanMuaId, goiId, hetHanLuc, thoiDiem);
+        }, giaoDichId.toString());
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
     }
 }

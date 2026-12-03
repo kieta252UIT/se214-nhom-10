@@ -29,7 +29,7 @@ public class InMemoryKiemTraTinAdapter implements KiemTraTinChoGoiPort {
     }
 
     @Override
-    public Optional<ThongTinTinKiemTra> docThongTinTin(UUID tinId) {
+    public Optional<ThongTinTinKiemTra> khoaVaDocThongTinTin(UUID tinId) {
         if (tinId == null) {
             return Optional.empty();
         }
@@ -49,10 +49,5 @@ public class InMemoryKiemTraTinAdapter implements KiemTraTinChoGoiPort {
             }
         }
         return Optional.empty();
-    }
-
-    @Override
-    public Optional<ThongTinTinKiemTra> khoaVaDocThongTinTin(UUID tinId) {
-        return docThongTinTin(tinId);
     }
 }

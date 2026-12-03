@@ -2,11 +2,13 @@ package com.realestates.backend.wallet.exception;
 
 public class PurchaseIntentConflictException extends RuntimeException {
 
-    public PurchaseIntentConflictException() {
-        super("Mã ý định mua đã được dùng với nội dung khác");
+    public static final String MA_LOI = "XUNG_DOT_MA_Y_DINH";
+
+    public PurchaseIntentConflictException(String message) {
+        super(message);
     }
 
     public String getMaLoi() {
-        return "XUNG_DOT_MA_Y_DINH";
+        return MA_LOI;
     }
 }

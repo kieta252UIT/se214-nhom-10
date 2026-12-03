@@ -19,6 +19,9 @@ public record ViDienTu(
         if (soDuVnd.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Số dư ví không được âm: " + soDuVnd);
         }
+        if (soDuVnd.stripTrailingZeros().scale() > 0) {
+            throw new IllegalArgumentException("Số dư ví phải là số nguyên VND: " + soDuVnd);
+        }
     }
 
     public static ViDienTu khoiTao(UUID taiKhoanId) {
@@ -36,6 +39,9 @@ public record ViDienTu(
         if (soTien.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Số tiền trừ phải lớn hơn 0");
         }
+        if (soTien.stripTrailingZeros().scale() > 0) {
+            throw new IllegalArgumentException("Số tiền trừ phải là số nguyên VND");
+        }
         if (this.soDuVnd.compareTo(soTien) < 0) {
             throw new IllegalStateException("Số dư không đủ để trừ tiền");
         }
@@ -52,6 +58,9 @@ public record ViDienTu(
         Objects.requireNonNull(soTien, "soTien không được null");
         if (soTien.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Số tiền cộng phải lớn hơn 0");
+        }
+        if (soTien.stripTrailingZeros().scale() > 0) {
+            throw new IllegalArgumentException("Số tiền cộng phải là số nguyên VND");
         }
         return new ViDienTu(
                 this.id,

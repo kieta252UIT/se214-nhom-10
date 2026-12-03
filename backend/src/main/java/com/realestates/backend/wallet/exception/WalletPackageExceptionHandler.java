@@ -21,7 +21,7 @@ public class WalletPackageExceptionHandler {
             HttpServletRequest request
     ) {
         return AuthExceptionHandler.buildErrorResponse(
-                HttpStatus.BAD_REQUEST,
+                HttpStatus.CONFLICT,
                 ex.getMaLoi(),
                 ex.getMessage(),
                 List.of(),
@@ -43,14 +43,28 @@ public class WalletPackageExceptionHandler {
         );
     }
 
+    @ExceptionHandler(PurchaseIntentConflictException.class)
+    public ResponseEntity<LoiApiResponse> handlePurchaseIntentConflict(
+            PurchaseIntentConflictException ex,
+            HttpServletRequest request
+    ) {
+        return AuthExceptionHandler.buildErrorResponse(
+                HttpStatus.CONFLICT,
+                ex.getMaLoi(),
+                ex.getMessage(),
+                List.of(),
+                request
+        );
+    }
+
     @ExceptionHandler(ListingNotEligibleForPackageException.class)
     public ResponseEntity<LoiApiResponse> handleListingNotEligible(
             ListingNotEligibleForPackageException ex,
             HttpServletRequest request
     ) {
-        HttpStatus status = "KHONG_PHAI_CHU_TIN".equals(ex.getMaLoi())
+        HttpStatus status = ListingNotEligibleForPackageException.MA_LOI_KHONG_PHAI_CHU_TIN.equals(ex.getMaLoi())
                 ? HttpStatus.FORBIDDEN
-                : HttpStatus.UNPROCESSABLE_ENTITY;
+                : HttpStatus.CONFLICT;
         return AuthExceptionHandler.buildErrorResponse(
                 status,
                 ex.getMaLoi(),
@@ -74,13 +88,13 @@ public class WalletPackageExceptionHandler {
         );
     }
 
-    @ExceptionHandler(PurchaseIntentConflictException.class)
-    public ResponseEntity<LoiApiResponse> handlePurchaseIntentConflict(
-            PurchaseIntentConflictException ex,
+    @ExceptionHandler(TestBalanceSeedDisabledException.class)
+    public ResponseEntity<LoiApiResponse> handleTestBalanceSeedDisabled(
+            TestBalanceSeedDisabledException ex,
             HttpServletRequest request
     ) {
         return AuthExceptionHandler.buildErrorResponse(
-                HttpStatus.CONFLICT,
+                HttpStatus.FORBIDDEN,
                 ex.getMaLoi(),
                 ex.getMessage(),
                 List.of(),

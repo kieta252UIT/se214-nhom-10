@@ -12,7 +12,9 @@ public interface KiemTraTinChoGoiPort {
     ) {
     }
 
-    Optional<ThongTinTinKiemTra> docThongTinTin(UUID tinId);
+    default Optional<ThongTinTinKiemTra> docThongTinTin(UUID tinId) {
+        return khoaVaDocThongTinTin(tinId);
+    }
 
     Optional<ThongTinTinKiemTra> khoaVaDocThongTinTin(UUID tinId);
 }

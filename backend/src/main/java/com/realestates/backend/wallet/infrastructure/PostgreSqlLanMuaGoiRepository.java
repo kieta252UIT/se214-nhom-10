@@ -2,9 +2,6 @@ package com.realestates.backend.wallet.infrastructure;
 
 import com.realestates.backend.wallet.domain.LanMuaGoi;
 import com.realestates.backend.wallet.domain.LanMuaGoiRepository;
-import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.List;
@@ -35,7 +32,7 @@ public class PostgreSqlLanMuaGoiRepository implements LanMuaGoiRepository {
     }
 
     private static final RowMapper<LanMuaGoi> ROW_MAPPER = (rs, rowNum) -> {
-        long thoiLuongGiay = rs.getLong("thoi_luong_da_cap_giay");
+        long thoiLuongGiay = rs.getLong("thoi_luong_giay");
         return new LanMuaGoi(
                 UUID.fromString(rs.getString("id")),
                 UUID.fromString(rs.getString("goi_id")),
@@ -53,7 +50,7 @@ public class PostgreSqlLanMuaGoiRepository implements LanMuaGoiRepository {
         }
         String sql = """
             SELECT id, goi_id, giao_dich_vi_id, gia_da_mua,
-                   thoi_luong_da_cap_giay,
+                   COALESCE(thoi_luong_da_cap_giay, EXTRACT(EPOCH FROM thoi_luong_da_cap)::bigint) AS thoi_luong_giay,
                    thoi_diem_mua
             FROM se214.lan_mua_goi
             WHERE id = ?
@@ -72,7 +69,7 @@ public class PostgreSqlLanMuaGoiRepository implements LanMuaGoiRepository {
         }
         String sql = """
             SELECT id, goi_id, giao_dich_vi_id, gia_da_mua,
-                   thoi_luong_da_cap_giay,
+                   COALESCE(thoi_luong_da_cap_giay, EXTRACT(EPOCH FROM thoi_luong_da_cap)::bigint) AS thoi_luong_giay,
                    thoi_diem_mua
             FROM se214.lan_mua_goi
             WHERE giao_dich_vi_id = ?
@@ -91,7 +88,7 @@ public class PostgreSqlLanMuaGoiRepository implements LanMuaGoiRepository {
         }
         String sql = """
             SELECT id, goi_id, giao_dich_vi_id, gia_da_mua,
-                   thoi_luong_da_cap_giay,
+                   COALESCE(thoi_luong_da_cap_giay, EXTRACT(EPOCH FROM thoi_luong_da_cap)::bigint) AS thoi_luong_giay,
                    thoi_diem_mua
             FROM se214.lan_mua_goi
             WHERE goi_id = ?
@@ -105,17 +102,20 @@ public class PostgreSqlLanMuaGoiRepository implements LanMuaGoiRepository {
         Objects.requireNonNull(lanMua, "lanMua không được null");
         String sql = """
             INSERT INTO se214.lan_mua_goi (
-                id, goi_id, giao_dich_vi_id, gia_da_mua, thoi_luong_da_cap_giay, thoi_diem_mua
+                id, goi_id, giao_dich_vi_id, gia_da_mua,
+                thoi_luong_da_cap, thoi_luong_da_cap_giay, thoi_diem_mua
             )
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, (? || ' seconds')::interval, ?, ?)
         """;
+        long seconds = lanMua.thoiLuongDaCap().getSeconds();
         jdbcTemplate.update(
                 sql,
                 lanMua.id(),
                 lanMua.goiId(),
                 lanMua.giaoDichViId(),
                 lanMua.giaDaMua(),
-                lanMua.thoiLuongDaCap().getSeconds(),
+                String.valueOf(seconds),
+                seconds,
                 Timestamp.from(lanMua.thoiDiemMua())
         );
         return lanMua;

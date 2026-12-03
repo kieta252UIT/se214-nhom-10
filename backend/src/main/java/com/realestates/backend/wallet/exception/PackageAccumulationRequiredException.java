@@ -5,7 +5,7 @@ import java.time.Instant;
 
 public class PackageAccumulationRequiredException extends RuntimeException {
 
-    public static final String MA_LOI = "GOI_DANG_CON_HIEU_LUC_CAN_XAC_NHAN";
+    public static final String MA_LOI = "CAN_XAC_NHAN_CONG_DON";
 
     private final Instant hetHanLuc;
     private final Duration thoiLuongConLai;
