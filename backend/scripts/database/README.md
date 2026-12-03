@@ -37,10 +37,8 @@ psql "$env:DB_MIGRATOR_URL" -W -f scripts/database/cap-quyen-runtime.sql
 | `tai_khoan`, `phien_xac_thuc`, `tin_bat_dong_san`, `phien_ban_tin`, `han_muc_thang` | SELECT, INSERT, UPDATE |
 | `anh_tin` | SELECT, INSERT, UPDATE, DELETE; cần DELETE để dọn metadata ảnh tạm |
 | `yeu_thich_tin` | SELECT, INSERT, DELETE |
-| `goi_day_tin` | SELECT, INSERT, UPDATE; mua mới hoặc cộng dồn gói |
-| `bao_cao_vi_pham` | SELECT, UPDATE |
-| `vi_dien_tu` | SELECT, INSERT, UPDATE; tạo ví 0 VND và cập nhật số dư nguyên tử |
-| `su_kien_goi`, `yeu_cau_ghi`, `nhat_ky_kiem_toan`, `giao_dich_vi`, `lan_mua_goi` | SELECT, INSERT; chỉ thêm lịch sử/giao dịch |
+| `goi_day_tin`, `bao_cao_vi_pham` | SELECT, UPDATE; khởi tạo fixture bằng migrator/quản trị |
+| `su_kien_goi`, `yeu_cau_ghi`, `nhat_ky_kiem_toan` | SELECT, INSERT; chỉ thêm lịch sử |
 | `flyway_schema_history` | Không có quyền |
 
 Không cấp `TRUNCATE`, `REFERENCES`, `TRIGGER`, quyền sequence hoặc quyền tạo đối tượng trong `se214` cho runtime. Các bảng mới ở migration sau cần được bổ sung có chủ ý vào danh sách quyền. Không cấp mặc định mọi quyền trên bảng tương lai.
