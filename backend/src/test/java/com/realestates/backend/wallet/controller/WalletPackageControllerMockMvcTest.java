@@ -233,10 +233,12 @@ class WalletPackageControllerMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tinId").value(listingId.toString()))
                 .andExpect(jsonPath("$.soDuHienTaiVnd").value(500000))
-                .andExpect(jsonPath("$.duDieuKienMua").value(true));
+                .andExpect(jsonPath("$.duDieuKienMua").value(true))
+                .andExpect(jsonPath("$.cacGoiHoTro[0].maGoi").value("7_ngay"))
+                .andExpect(jsonPath("$.cacGoiHoTro[1].maGoi").value("30_ngay"));
 
-        String payload7Ngay = "{\"maGoi\":\"GOI_7_NGAY\",\"maYDinh\":\"MVC_INTENT_01\",\"dongYCongDon\":false}";
-        mockMvc.perform(post("/api/listings/" + listingId + "/boost-purchases")
+        String payload7Ngay = "{\"maGoi\":\"7_ngay\",\"maYDinh\":\"MVC_INTENT_01\",\"dongYCongDon\":false}";
+        String firstBody = mockMvc.perform(post("/api/listings/" + listingId + "/boost-purchases")
                         .header(HttpHeaders.ORIGIN, ORIGIN)
                         .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfToken)
                         .header("Idempotency-Key", "MVC_INTENT_01")
@@ -248,7 +250,31 @@ class WalletPackageControllerMockMvcTest {
                         .content(payload7Ngay))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.thanhCong").value(true))
-                .andExpect(jsonPath("$.soDuConLaiVnd").value(451000));
+                .andExpect(jsonPath("$.soDuConLaiVnd").value(451000))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        // Thay đổi số dư và trạng thái gói hiện tại, sau đó phát lại cùng Idempotency-Key -> phải trả nguyên JSON lần đầu
+        viDienTuService.khoiTaoSoDuThuNhatQuan(ownerId, new BigDecimal("200000"), "Nạp thêm sau khi mua");
+        var currentPackage = goiDayTinRepository.findGoiChuaKetThuc(listingId).orElseThrow();
+        goiDayTinRepository.save(currentPackage.chuyenHetHan());
+
+        String replayBody = mockMvc.perform(post("/api/listings/" + listingId + "/boost-purchases")
+                        .header(HttpHeaders.ORIGIN, ORIGIN)
+                        .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfToken)
+                        .header("Idempotency-Key", "MVC_INTENT_01")
+                        .cookie(
+                                new Cookie("__Host-se214_session", rawSessionCookie),
+                                new Cookie("__Host-se214_csrf", csrfToken)
+                        )
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload7Ngay))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(replayBody).isEqualTo(firstBody);
 
         // Gửi lại cùng mã ý định nhưng đổi gói sang GOI_30_NGAY -> 409 XUNG_DOT_MA_Y_DINH
         String payloadConflict = "{\"maGoi\":\"GOI_30_NGAY\",\"maYDinh\":\"MVC_INTENT_01\",\"dongYCongDon\":false}";
@@ -264,5 +290,63 @@ class WalletPackageControllerMockMvcTest {
                         .content(payloadConflict))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.maLoi").value("XUNG_DOT_MA_Y_DINH"));
+    }
+
+    @Test
+    @DisplayName("Review Điểm 1 & 8: Tin khác chủ/không tồn tại cùng trả 404 KHONG_TIM_THAY; thiếu Idempotency-Key trả 400 DU_LIEU_KHONG_HOP_LE")
+    void testOwnership404AndRequiredIdempotencyKeyHeader() throws Exception {
+        viDienTuService.khoiTaoSoDuThuNhatQuan(ownerId, new BigDecimal("500000"), "Khởi tạo ví 500k");
+
+        UUID otherOwnerId = UUID.randomUUID();
+        UUID otherListingId = UUID.randomUUID();
+        UUID missingListingId = UUID.randomUUID();
+        kiemTraTinAdapter.mockTin(otherListingId, otherOwnerId, "da_duyet");
+
+        // Tin của người khác và tin không tồn tại đều trả 404 KHONG_TIM_THAY ở cả quote và purchase
+        for (UUID targetListingId : List.of(otherListingId, missingListingId)) {
+            mockMvc.perform(get("/api/listings/" + targetListingId + "/boost-quote")
+                            .cookie(new Cookie("__Host-se214_session", rawSessionCookie)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.maLoi").value("KHONG_TIM_THAY"));
+
+            mockMvc.perform(post("/api/listings/" + targetListingId + "/boost-purchases")
+                            .header(HttpHeaders.ORIGIN, ORIGIN)
+                            .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfToken)
+                            .header("Idempotency-Key", "OWNERSHIP_" + targetListingId)
+                            .cookie(
+                                    new Cookie("__Host-se214_session", rawSessionCookie),
+                                    new Cookie("__Host-se214_csrf", csrfToken)
+                            )
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"maGoi\":\"7_ngay\",\"dongYCongDon\":false}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.maLoi").value("KHONG_TIM_THAY"));
+        }
+
+        // Gửi body có maYDinh nhưng thiếu header Idempotency-Key (kể cả có path parameter ở cuối URL) -> 400 DU_LIEU_KHONG_HOP_LE, ví/sổ/gói giữ nguyên
+        var walletBefore = viDienTuRepository.findByTaiKhoanId(ownerId).orElseThrow();
+        int ledgerSizeBefore = giaoDichViRepository.findByViId(walletBefore.id()).size();
+
+        for (String path : List.of(
+                "/api/listings/" + listingId + "/boost-purchases",
+                "/api/listings/" + listingId + "/boost-purchases;matrix=1"
+        )) {
+            mockMvc.perform(post(path)
+                            .header(HttpHeaders.ORIGIN, ORIGIN)
+                            .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfToken)
+                            .cookie(
+                                    new Cookie("__Host-se214_session", rawSessionCookie),
+                                    new Cookie("__Host-se214_csrf", csrfToken)
+                            )
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"maGoi\":\"7_ngay\",\"maYDinh\":\"BODY_ONLY_INTENT\",\"dongYCongDon\":false}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        }
+
+        var walletAfter = viDienTuRepository.findByTaiKhoanId(ownerId).orElseThrow();
+        org.assertj.core.api.Assertions.assertThat(walletAfter.soDuVnd()).isEqualByComparingTo("500000");
+        org.assertj.core.api.Assertions.assertThat(giaoDichViRepository.findByViId(walletAfter.id())).hasSize(ledgerSizeBefore);
+        org.assertj.core.api.Assertions.assertThat(goiDayTinRepository.findGoiChuaKetThuc(listingId)).isEmpty();
     }
 }

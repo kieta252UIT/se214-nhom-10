@@ -7,6 +7,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
@@ -17,6 +19,7 @@ public class InMemoryViDienTuRepository implements ViDienTuRepository {
 
     private final ConcurrentMap<UUID, ViDienTu> storeById = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, UUID> taiKhoanToViId = new ConcurrentHashMap<>();
+    private final ConcurrentMap<UUID, ReentrantLock> accountLocks = new ConcurrentHashMap<>();
 
     @Override
     public synchronized Optional<ViDienTu> findByTaiKhoanId(UUID taiKhoanId) {
@@ -49,6 +52,25 @@ public class InMemoryViDienTuRepository implements ViDienTuRepository {
     }
 
     @Override
+    public synchronized ViDienTu createIfAbsent(UUID taiKhoanId) {
+        Objects.requireNonNull(taiKhoanId, "taiKhoanId không được null");
+        return findByTaiKhoanId(taiKhoanId).orElseGet(() -> save(ViDienTu.khoiTao(taiKhoanId)));
+    }
+
+    @Override
+    public <T> T thucThiTrongKhoaTaiKhoan(UUID taiKhoanId, Supplier<T> action) {
+        Objects.requireNonNull(taiKhoanId, "taiKhoanId không được null");
+        Objects.requireNonNull(action, "action không được null");
+        ReentrantLock lock = accountLocks.computeIfAbsent(taiKhoanId, ignored -> new ReentrantLock());
+        lock.lock();
+        try {
+            return action.get();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
     public synchronized ViDienTu save(ViDienTu vi) {
         Objects.requireNonNull(vi, "vi không được null");
         UUID existingViId = taiKhoanToViId.get(vi.taiKhoanId());
@@ -65,5 +87,6 @@ public class InMemoryViDienTuRepository implements ViDienTuRepository {
     public synchronized void clear() {
         storeById.clear();
         taiKhoanToViId.clear();
+        accountLocks.clear();
     }
 }

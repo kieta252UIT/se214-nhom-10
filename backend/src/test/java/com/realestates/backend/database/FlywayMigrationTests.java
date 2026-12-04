@@ -515,9 +515,7 @@ class FlywayMigrationTests {
                     now.plusSeconds(3600),
                     "v1"
             ));
-            ViDienTu vi = viRepo.findByTaiKhoanId(owner)
-                    .orElseGet(() -> ViDienTu.khoiTao(owner))
-                    .congTien(new BigDecimal("500000"), now);
+            ViDienTu vi = viRepo.createIfAbsent(owner).congTien(new BigDecimal("500000"), now);
             viRepo.save(vi);
 
             runtimeJdbc.execute("SET ROLE se214_runtime");

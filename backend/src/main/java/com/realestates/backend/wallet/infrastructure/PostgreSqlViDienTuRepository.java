@@ -90,23 +90,50 @@ public class PostgreSqlViDienTuRepository implements ViDienTuRepository {
     }
 
     @Override
+    public ViDienTu createIfAbsent(UUID taiKhoanId) {
+        Objects.requireNonNull(taiKhoanId, "taiKhoanId không được null");
+        ViDienTu viMoi = ViDienTu.khoiTao(taiKhoanId);
+        jdbcTemplate.update("""
+                INSERT INTO se214.vi_dien_tu (id, tai_khoan_id, so_du_vnd, tao_luc, cap_nhat_luc)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (tai_khoan_id) DO NOTHING
+                """,
+                viMoi.id(),
+                viMoi.taiKhoanId(),
+                viMoi.soDuVnd(),
+                Timestamp.from(viMoi.taoLuc()),
+                Timestamp.from(viMoi.capNhatLuc())
+        );
+        return findByTaiKhoanId(taiKhoanId)
+                .orElseThrow(() -> new IllegalStateException("Không thể đọc ví điện tử sau khi khởi tạo."));
+    }
+
+    @Override
     public ViDienTu save(ViDienTu vi) {
         Objects.requireNonNull(vi, "vi không được null");
-        String sql = """
-            INSERT INTO se214.vi_dien_tu (id, tai_khoan_id, so_du_vnd, tao_luc, cap_nhat_luc)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (tai_khoan_id) DO UPDATE SET
-                so_du_vnd = EXCLUDED.so_du_vnd,
-                cap_nhat_luc = EXCLUDED.cap_nhat_luc
-        """;
-        jdbcTemplate.update(
-                sql,
-                vi.id(),
-                vi.taiKhoanId(),
+        int updated = jdbcTemplate.update("""
+                UPDATE se214.vi_dien_tu
+                SET so_du_vnd = ?, cap_nhat_luc = ?
+                WHERE id = ? AND tai_khoan_id = ?
+                """,
                 vi.soDuVnd(),
-                Timestamp.from(vi.taoLuc()),
-                Timestamp.from(vi.capNhatLuc())
+                Timestamp.from(vi.capNhatLuc()),
+                vi.id(),
+                vi.taiKhoanId()
         );
+        if (updated == 0) {
+            jdbcTemplate.update("""
+                    INSERT INTO se214.vi_dien_tu (id, tai_khoan_id, so_du_vnd, tao_luc, cap_nhat_luc)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (tai_khoan_id) DO NOTHING
+                    """,
+                    vi.id(),
+                    vi.taiKhoanId(),
+                    vi.soDuVnd(),
+                    Timestamp.from(vi.taoLuc()),
+                    Timestamp.from(vi.capNhatLuc())
+            );
+        }
         return findByTaiKhoanId(vi.taiKhoanId()).orElse(vi);
     }
 }

@@ -446,6 +446,30 @@ class PostgreSqlWalletSmokeTests {
         return kq.tinId();
     }
 
+    @Test
+    @DisplayName("Review Điểm 3: Khởi tạo ví dự phòng (createIfAbsent) không ghi đè số dư đã seed trên PostgreSQL")
+    void createIfAbsentDoesNotOverwriteExistingFundedWallet() {
+        TaiKhoanSession user = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID userId = user.taiKhoan().getId();
+        ViDienTuApplicationService walletService = new ViDienTuApplicationService(
+                permissionAndCsrfService,
+                viDienTuRepository,
+                giaoDichViRepository,
+                Clock.fixed(T0, ZoneOffset.UTC),
+                true
+        );
+
+        var seeded = walletService.khoiTaoSoDuThuNhatQuan(
+                userId, new java.math.BigDecimal("500000"), "Seed 500k trước khi gọi createIfAbsent");
+        var afterCreateIfAbsent = viDienTuRepository.createIfAbsent(userId);
+        var fromDb = viDienTuRepository.findByTaiKhoanId(userId).orElseThrow();
+
+        assertThat(afterCreateIfAbsent.id()).isEqualTo(seeded.id());
+        assertThat(afterCreateIfAbsent.soDuVnd()).isEqualByComparingTo("500000");
+        assertThat(fromDb.id()).isEqualTo(seeded.id());
+        assertThat(fromDb.soDuVnd()).isEqualByComparingTo("500000");
+    }
+
     private record TaiKhoanSession(TaiKhoan taiKhoan, String rawCookie) {
     }
 }

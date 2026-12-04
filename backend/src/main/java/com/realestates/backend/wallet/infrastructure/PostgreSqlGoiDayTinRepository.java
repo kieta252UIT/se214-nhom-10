@@ -5,6 +5,7 @@ import com.realestates.backend.wallet.domain.GoiDayTinRepository;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -181,5 +182,45 @@ public class PostgreSqlGoiDayTinRepository implements GoiDayTinRepository {
                 duLieuTruocSauJson != null ? duLieuTruocSauJson : "{}",
                 Timestamp.from(thoiDiem != null ? thoiDiem : Instant.now())
         );
+    }
+
+    @Override
+    public Optional<ThongTinKiemToanGoi> findNhatKyKiemToanTheoGiaoDichId(UUID giaoDichId) {
+        if (giaoDichId == null) {
+            return Optional.empty();
+        }
+        String sql = """
+            SELECT du_lieu_truoc_sau::text AS json_data, thoi_diem
+            FROM se214.nhat_ky_kiem_toan
+            WHERE hanh_dong IN ('mua_goi', 'cong_don_goi')
+              AND du_lieu_truoc_sau->>'giaoDichId' = ?
+            ORDER BY thoi_diem DESC
+            LIMIT 1
+        """;
+        List<ThongTinKiemToanGoi> rows = jdbcTemplate.query(sql, (rs, rowNum) -> {
+            String json = rs.getString("json_data");
+            Timestamp ts = rs.getTimestamp("thoi_diem");
+            Instant thoiDiem = ts != null ? ts.toInstant() : null;
+            UUID lanMuaId = null;
+            UUID goiId = null;
+            Instant hetHanLuc = null;
+            if (json != null && !json.isBlank()) {
+                try {
+                    var root = new tools.jackson.databind.ObjectMapper().readTree(json);
+                    if (root.hasNonNull("lanMuaId")) {
+                        lanMuaId = UUID.fromString(root.get("lanMuaId").asText());
+                    }
+                    if (root.hasNonNull("goiId")) {
+                        goiId = UUID.fromString(root.get("goiId").asText());
+                    }
+                    if (root.hasNonNull("hetHanLuc")) {
+                        hetHanLuc = Instant.parse(root.get("hetHanLuc").asText());
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return new ThongTinKiemToanGoi(lanMuaId, goiId, hetHanLuc, thoiDiem);
+        }, giaoDichId.toString());
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
     }
 }
