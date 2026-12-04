@@ -465,20 +465,8 @@ class PostgreSqlGoiYIntegrationTests {
 
         insertListing(tinCanHo, UUID.randomUUID(), owner, reviewer, "GOIY-P1-A-" + UUID.randomUUID(),
                 new BigDecimal("1500000000"), t1000.minusSeconds(3600));
-        jdbc.update("""
-                INSERT INTO se214.tin_bat_dong_san
-                    (id, chu_id, trang_thai, ngay_dang, phien_ban_hien_tai_id, phien_ban_da_duyet_id)
-                VALUES (?, ?, 'da_duyet', ?, ?, ?)
-                """, tinNhaPho, owner, Timestamp.from(t1000.minusSeconds(3600)), tinNhaPho, tinNhaPho);
-        jdbc.update("""
-                INSERT INTO se214.phien_ban_tin
-                    (id,tin_id,so_phien_ban,tieu_de,mo_ta,loai_giao_dich,loai_bds,gia_goc,don_vi_gia,
-                     dien_tich_m2,dia_chi,khu_vuc,vi_do,kinh_do,ket_qua_so_bo,ket_qua_kiem_duyet,
-                     nguoi_duyet_id,thoi_diem_quyet_dinh)
-                VALUES (?, ?, 1, 'Nhà phố B', 'Mô tả test', 'ban', 'nha_rieng', ?, 'vnd_tong',
-                        80, 'Địa chỉ', ?, 10.7, 106.7, 'hop_le', 'da_duyet', ?, ?)
-                """, tinNhaPho, tinNhaPho, new BigDecimal("3500000000"), "GOIY-P1-B-" + UUID.randomUUID(),
-                reviewer, Timestamp.from(t1000.minusSeconds(3600)));
+        insertListing(tinNhaPho, UUID.randomUUID(), owner, reviewer, "GOIY-P1-B-" + UUID.randomUUID(),
+                new BigDecimal("3500000000"), t1000.minusSeconds(3600));
 
         String jobName = com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService.TEN_JOB;
         jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
