@@ -76,6 +76,36 @@ GRANT SELECT, INSERT ON se214.lich_su_xem TO se214_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON se214.goi_y_tai_khoan_can_tinh TO se214_runtime;
 GRANT SELECT, INSERT, UPDATE ON se214.job_lease TO se214_runtime;
 
+-- Giu quyen cac bang Sprint 2 khac neu schema da co (vi du sau khi merge cac nhanh Sprint 2).
+DO $sprint2$
+BEGIN
+    IF to_regclass('se214.anh_bang_chung') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_bang_chung TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.bao_cao_vi_pham') IS NOT NULL AND to_regclass('se214.anh_bang_chung') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON se214.bao_cao_vi_pham, se214.goi_day_tin TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.thong_bao') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON se214.thong_bao TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.yeu_cau_khoa_tai_khoan') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON se214.yeu_cau_khoa_tai_khoan TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.vi_dien_tu') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON se214.vi_dien_tu TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.su_kien_vi_pham') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT ON se214.su_kien_vi_pham TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.giao_dich_vi') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT ON se214.giao_dich_vi TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.lan_mua_goi') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT ON se214.lan_mua_goi TO se214_runtime';
+    END IF;
+END
+$sprint2$;
+
 -- UUID do backend cap: khong can cap USAGE sequence. Khong cap quyen lich su
 -- Flyway, TRUNCATE, CREATE, DELETE tin/tai khoan, hoac UPDATE/DELETE audit.
 COMMIT;
