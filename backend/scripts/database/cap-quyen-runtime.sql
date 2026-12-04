@@ -70,7 +70,7 @@ GRANT SELECT, INSERT ON
     se214.nhat_ky_kiem_toan
 TO se214_runtime;
 
--- Module goi y va job lease (Task S2-04, S2-10 / Task 5)
+-- Module goi y va job lease (Task S2-04, S2-10).
 GRANT SELECT, INSERT, UPDATE, DELETE ON se214.diem_goi_y TO se214_runtime;
 GRANT SELECT, INSERT ON se214.lich_su_xem TO se214_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON se214.goi_y_tai_khoan_can_tinh TO se214_runtime;

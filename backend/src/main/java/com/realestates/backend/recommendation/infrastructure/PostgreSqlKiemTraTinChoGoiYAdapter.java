@@ -47,6 +47,7 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
         BigDecimal giaGoc = rs.getBigDecimal("gia_goc");
         String donViGia = rs.getString("don_vi_gia");
         BigDecimal dienTichM2 = rs.getBigDecimal("dien_tich_m2");
+
         BigDecimal giaTongChuan = giaGoc;
         BigDecimal giaM2Chuan = giaGoc;
         if (giaGoc != null && dienTichM2 != null && dienTichM2.compareTo(BigDecimal.ZERO) > 0) {
@@ -116,21 +117,27 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
                 JOIN se214.phien_ban_tin pb ON pb.id = t.phien_ban_da_duyet_id
                 JOIN se214.tai_khoan tk ON tk.id = t.chu_id
                 WHERE t.trang_thai = 'da_duyet' AND tk.trang_thai = 'hoat_dong'
-                  AND NOT EXISTS (
-                      SELECT 1 FROM se214.goi_day_tin g
-                      WHERE g.tin_id = t.id AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > ?
-                  )
                 """);
 
         List<Object> params = new ArrayList<>();
         params.add(Timestamp.from(now));
 
+        if (tieuChi != null) {
+            sql.append("""
+                     AND NOT EXISTS (
+                         SELECT 1 FROM se214.goi_day_tin g
+                         WHERE g.tin_id = t.id
+                           AND g.trang_thai = 'dang_hoat_dong'
+                           AND g.het_han_luc > ?
+                     )""");
+            params.add(Timestamp.from(now));
+        }
+
         buildFilterSql(sql, params, tieuChi);
 
         sql.append(" ORDER BY t.ngay_dang DESC");
-        params.add(1, Timestamp.from(now));
-        List<ThongTinTinGoiY> ketQua = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
-        return locTheoGia(ketQua, tieuChi);
+        List<ThongTinTinGoiY> danhSach = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
+        return locTheoGiaNeuCo(danhSach, tieuChi);
     }
 
     @Override
@@ -157,9 +164,9 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
                 FROM se214.tin_bat_dong_san t
                 JOIN se214.phien_ban_tin pb ON pb.id = t.phien_ban_da_duyet_id
                 JOIN se214.tai_khoan tk ON tk.id = t.chu_id
+                JOIN se214.goi_day_tin g ON g.tin_id = t.id
                 WHERE t.trang_thai = 'da_duyet' AND tk.trang_thai = 'hoat_dong'
-                  AND EXISTS (SELECT 1 FROM se214.goi_day_tin g WHERE g.tin_id = t.id
-                      AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > ?)
+                  AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > ?
                 """);
 
         List<Object> params = new ArrayList<>();
@@ -167,27 +174,24 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
         buildFilterSql(sql, params, tieuChi);
 
-        List<ThongTinTinGoiY> ketQua = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
-        return locTheoGia(ketQua, tieuChi).stream().distinct().toList();
+        List<ThongTinTinGoiY> danhSach = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
+        return locTheoGiaNeuCo(danhSach, tieuChi);
     }
 
-    private List<ThongTinTinGoiY> locTheoGia(List<ThongTinTinGoiY> danhSach, TieuChiGoiY tieuChi) {
-        if (tieuChi == null || (tieuChi.giaMinVnd() == null && tieuChi.giaMaxVnd() == null)) {
-            return danhSach;
+    @Override
+    public boolean kiemTraTinHopLeCongKhai(UUID tinId, Instant now) {
+        if (tinId == null) {
+            return false;
         }
-        return danhSach.stream()
-                .filter(t -> {
-                    if (tieuChi.giaMinVnd() != null && t.giaTongChuan() != null
-                            && t.giaTongChuan().compareTo(tieuChi.giaMinVnd()) < 0) {
-                        return false;
-                    }
-                    if (tieuChi.giaMaxVnd() != null && t.giaTongChuan() != null
-                            && t.giaTongChuan().compareTo(tieuChi.giaMaxVnd()) > 0) {
-                        return false;
-                    }
-                    return true;
-                })
-                .toList();
+        String sql = """
+                SELECT EXISTS (
+                    SELECT 1 FROM se214.tin_bat_dong_san t
+                    JOIN se214.tai_khoan tk ON tk.id = t.chu_id
+                    WHERE t.id = ? AND t.trang_thai = 'da_duyet' AND tk.trang_thai = 'hoat_dong'
+                )
+                """;
+        Boolean exists = jdbcTemplate.queryForObject(sql, Boolean.class, tinId);
+        return Boolean.TRUE.equals(exists);
     }
 
     private void buildFilterSql(StringBuilder sql, List<Object> params, TieuChiGoiY tieuChi) {
@@ -210,37 +214,41 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
             params.add(tieuChi.khuVuc());
         }
 
-        // Lọc giá ngay trong SQL trước khi sắp xếp toàn bộ tập tin đủ điều kiện.
-        if (tieuChi.giaMinVnd() != null && tieuChi.giaMinVnd().compareTo(BigDecimal.ZERO) > 0) {
-            sql.append("""
-                     AND (CASE pb.don_vi_gia
-                            WHEN 'vnd_tong' THEN pb.gia_goc
-                            WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
-                            WHEN 'vnd_thang' THEN pb.gia_goc
-                            WHEN 'vnd_ngay' THEN pb.gia_goc * 30
-                            WHEN 'vnd_nam' THEN pb.gia_goc / 12.0
-                            WHEN 'vnd_m2_ngay' THEN (pb.gia_goc * 30) * pb.dien_tich_m2
-                            WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
-                            ELSE pb.gia_goc
-                         END) >= ?
-            """);
+        String giaTongSql = """
+                ROUND(CASE pb.don_vi_gia
+                    WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
+                    WHEN 'vnd_ngay' THEN pb.gia_goc * 30
+                    WHEN 'vnd_nam' THEN pb.gia_goc / 12
+                    WHEN 'vnd_m2_ngay' THEN pb.gia_goc * pb.dien_tich_m2 * 30
+                    WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
+                    ELSE pb.gia_goc
+                END, 2)""";
+        if (tieuChi.giaMinVnd() != null) {
+            sql.append(" AND ").append(giaTongSql).append(" >= ?");
             params.add(tieuChi.giaMinVnd());
         }
-
-        if (tieuChi.giaMaxVnd() != null && tieuChi.giaMaxVnd().compareTo(BigDecimal.ZERO) > 0) {
-            sql.append("""
-                     AND (CASE pb.don_vi_gia
-                            WHEN 'vnd_tong' THEN pb.gia_goc
-                            WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
-                            WHEN 'vnd_thang' THEN pb.gia_goc
-                            WHEN 'vnd_ngay' THEN pb.gia_goc * 30
-                            WHEN 'vnd_nam' THEN pb.gia_goc / 12.0
-                            WHEN 'vnd_m2_ngay' THEN (pb.gia_goc * 30) * pb.dien_tich_m2
-                            WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
-                            ELSE pb.gia_goc
-                         END) <= ?
-            """);
+        if (tieuChi.giaMaxVnd() != null) {
+            sql.append(" AND ").append(giaTongSql).append(" <= ?");
             params.add(tieuChi.giaMaxVnd());
         }
+    }
+
+    private List<ThongTinTinGoiY> locTheoGiaNeuCo(List<ThongTinTinGoiY> danhSach, TieuChiGoiY tieuChi) {
+        if (tieuChi == null || (tieuChi.giaMinVnd() == null && tieuChi.giaMaxVnd() == null)) {
+            return danhSach;
+        }
+        return danhSach.stream()
+                .filter(tin -> {
+                    if (tieuChi.giaMinVnd() != null && tin.giaTongChuan() != null
+                            && tin.giaTongChuan().compareTo(tieuChi.giaMinVnd()) < 0) {
+                        return false;
+                    }
+                    if (tieuChi.giaMaxVnd() != null && tin.giaTongChuan() != null
+                            && tin.giaTongChuan().compareTo(tieuChi.giaMaxVnd()) > 0) {
+                        return false;
+                    }
+                    return true;
+                })
+                .toList();
     }
 }

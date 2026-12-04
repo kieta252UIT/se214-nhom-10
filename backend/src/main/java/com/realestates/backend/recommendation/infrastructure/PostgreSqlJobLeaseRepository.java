@@ -9,12 +9,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
@@ -47,7 +47,6 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     public Optional<String> acquireLeaseToken(String jobName, String instanceId, Duration duration, Instant now) {
         String token = UUID.randomUUID().toString();
         Instant leaseUntil = now.plus(duration);
-
         String sql = """
                 INSERT INTO se214.job_lease (job_name, instance_id, lease_token, lease_until, last_heartbeat)
                 VALUES (?, ?, ?, ?, ?)
@@ -59,7 +58,6 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
                 WHERE se214.job_lease.lease_until < ?
                    OR se214.job_lease.instance_id = ?
                 """;
-
         int rows = jdbcTemplate.update(
                 sql,
                 jobName,
@@ -70,7 +68,6 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
                 Timestamp.from(now),
                 instanceId
         );
-
         return rows > 0 ? Optional.of(token) : Optional.empty();
     }
 
@@ -88,7 +85,7 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     public boolean updateLastProcessedAt(String jobName, String instanceId, Instant lastProcessedAt) {
         String sql = """
                 UPDATE se214.job_lease
-                SET last_processed_at = ?, last_heartbeat = ?
+                SET last_processed_at = ?, last_heartbeat = ?, last_failed_at = NULL
                 WHERE job_name = ? AND instance_id = ?
                 """;
         int rows = jdbcTemplate.update(
@@ -141,8 +138,10 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     @Override
     public Optional<Instant> findLastFailedAt(String jobName) {
         return jdbcTemplate.query("SELECT last_failed_at FROM se214.job_lease WHERE job_name = ?",
-                (rs, rowNum) -> rs.getTimestamp(1), jobName).stream().filter(Objects::nonNull)
-                .map(Timestamp::toInstant).findFirst();
+                (rs, rowNum) -> rs.getTimestamp(1), jobName).stream()
+                .filter(Objects::nonNull)
+                .map(Timestamp::toInstant)
+                .findFirst();
     }
 
     @Override

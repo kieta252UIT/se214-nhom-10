@@ -92,9 +92,9 @@ class GhiNhanLuotXemApiTests {
 
         lichSuXemRepository = new InMemoryLichSuXemRepository(kiemTraTinAdapter);
         TuongTacApplicationService service = new TuongTacApplicationService(
-                permissionAndCsrfService, lichSuXemRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+                permissionAndCsrfService, lichSuXemRepository, kiemTraTinAdapter, Clock.fixed(NOW, ZoneOffset.UTC));
 
-        mockMvc = MockMvcBuilders.standaloneSetup(new GhiNhanLuotXemController(service, cookieConfig))
+        mockMvc = MockMvcBuilders.standaloneSetup(new LuotXemTinController(service, cookieConfig))
                 .setControllerAdvice(
                         new ListingExceptionHandler(),
                         new AuthExceptionHandler(),

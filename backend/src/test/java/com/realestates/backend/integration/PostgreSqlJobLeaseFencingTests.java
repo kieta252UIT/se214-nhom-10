@@ -175,6 +175,10 @@ class PostgreSqlJobLeaseFencingTests {
 
         try {
             jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
+            jdbc.update("DELETE FROM se214.goi_y_tai_khoan_can_tinh");
+            jdbc.update("DELETE FROM se214.lich_su_xem WHERE thoi_diem_xem >= ? AND thoi_diem_xem <= ?",
+                    Timestamp.from(t2.minus(Duration.ofMinutes(10))),
+                    Timestamp.from(t3.plus(Duration.ofMinutes(1))));
             viewTxThread.start();
             assertThat(viewInserted.await(10, TimeUnit.SECONDS)).isTrue();
 
@@ -214,6 +218,10 @@ class PostgreSqlJobLeaseFencingTests {
 
         try {
             jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", JobTinhDiemGoiYNenService.TEN_JOB);
+            jdbc.update("DELETE FROM se214.goi_y_tai_khoan_can_tinh");
+            jdbc.update("DELETE FROM se214.lich_su_xem WHERE thoi_diem_xem >= ? AND thoi_diem_xem <= ?",
+                    Timestamp.from(t0.minus(Duration.ofMinutes(10))),
+                    Timestamp.from(restartAt.plus(Duration.ofMinutes(1))));
             JobTinhDiemGoiYNenService workerBeforeRestart = new JobTinhDiemGoiYNenService(
                     leaseRepository,
                     lichSuXemRepository,

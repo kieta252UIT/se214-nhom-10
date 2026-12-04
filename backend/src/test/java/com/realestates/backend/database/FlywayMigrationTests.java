@@ -8,6 +8,7 @@ import com.realestates.backend.auth.domain.PhienXacThuc;
 import com.realestates.backend.auth.infrastructure.DefaultAuthBrowserSessionLifecycleAdapter;
 import com.realestates.backend.auth.infrastructure.PostgreSqlPhienXacThucRepository;
 import com.realestates.backend.auth.infrastructure.PostgreSqlTaiKhoanRepository;
+import db.callback.LegacyTask14ChecksumAlignmentCallback;
 import com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService;
 import com.realestates.backend.recommendation.application.ThuatToanTinhDiemGoiY;
 import com.realestates.backend.recommendation.domain.DiemGoiY;
@@ -86,6 +87,7 @@ class FlywayMigrationTests {
         assertThat(names).contains("tai_khoan", "phien_xac_thuc", "tin_bat_dong_san",
                 "phien_ban_tin", "anh_tin", "han_muc_thang", "yeu_thich_tin", "goi_day_tin",
                 "su_kien_goi", "bao_cao_vi_pham", "yeu_cau_ghi", "nhat_ky_kiem_toan",
+                "diem_goi_y", "lich_su_xem", "goi_y_tai_khoan_can_tinh", "job_lease",
                 "anh_bang_chung", "thong_bao", "su_kien_vi_pham", "yeu_cau_khoa_tai_khoan",
                 "vi_dien_tu", "giao_dich_vi", "lan_mua_goi",
                 "diem_goi_y", "lich_su_xem", "goi_y_tai_khoan_can_tinh", "job_lease");
@@ -106,6 +108,12 @@ class FlywayMigrationTests {
                 .isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='8' AND success"))
                 .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success"))
+                .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success"))
+                .isEqualTo(1);
+        ensureRuntimeRole();
+        applyRuntimeGrants();
         assertThat(count("""
                 SELECT count(*) FROM (VALUES
                     (has_table_privilege('se214_runtime','se214.lich_su_xem','INSERT')),
@@ -123,7 +131,371 @@ class FlywayMigrationTests {
     }
 
     @Test
+    void upgradeFromOldV2WithLegacyScoresEnqueuesRecomputeAndValidates() throws Exception {
+        db.resetSchema();
+        copyMigration("V1__khoi_tao_schema_sprint_1.sql");
+        copyMigration("V2__thiet_ke_goi_y_va_job_lease.sql");
+        copyMigration("V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql");
+        copyMigration("V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql");
+        // Xác nhận bộ V1, V3, V4 đầu vào khớp đúng checksum cố định của commit 6df2646
+        try (var v1 = Files.newInputStream(temporaryMigrations.resolve("V1__khoi_tao_schema_sprint_1.sql"));
+             var v3 = Files.newInputStream(temporaryMigrations.resolve("V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql"));
+             var v4 = Files.newInputStream(temporaryMigrations.resolve("V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql"))) {
+            assertThat(LegacyTask14ChecksumAlignmentCallback.flywayChecksum(v1)).isEqualTo(-243877849);
+            assertThat(LegacyTask14ChecksumAlignmentCallback.flywayChecksum(v3)).isEqualTo(1984782283);
+            assertThat(LegacyTask14ChecksumAlignmentCallback.flywayChecksum(v4)).isEqualTo(-1673645433);
+        }
+        String location = temporaryLocation();
+        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(4);
+
+        UUID owner = createAccount();
+        Listing listing = createListing(owner);
+        execute("INSERT INTO se214.diem_goi_y(tai_khoan_id, tin_id, diem) VALUES ('" + owner + "','" + listing.id() + "', 65)");
+        execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
+        execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-cu', CURRENT_TIMESTAMP)");
+
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
+        assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.lich_su_xem WHERE tai_khoan_id='" + owner + "' AND ngay_xem IS NOT NULL")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.job_lease WHERE job_name='JOB_TINH_DIEM_GOI_Y' AND instance_id='worker-cu'")).isEqualTo(1);
+    }
+
+    @Test
+    void upgradeFromLegacyTask14Commit6df2646MigratesAndValidatesWithCurrentMigrations() throws Exception {
+        db.resetSchema();
+        copyMigration("V1__khoi_tao_schema_sprint_1.sql");
+        Files.writeString(temporaryMigrations.resolve("V2__thiet_ke_goi_y_va_job_lease.sql"), """
+                -- V2__thiet_ke_goi_y_va_job_lease.sql
+                -- Migration bổ sung các bảng cho Module Gợi ý (M02 / Task S2-04, S2-10):
+                -- Bảng điểm gợi ý nền (diem_goi_y), bảng lịch sử tương tác xem tin (lich_su_xem)
+                -- và bảng distributed job lease (job_lease) theo kiến trúc SDD-23.
+                -- Toàn bộ bảng nằm trong schema se214.
+
+                -- 1. BẢNG ĐIỂM GỢI Ý NỀN CHO CẶP (TÀI KHOẢN, TIN ĐĂNG)
+                CREATE TABLE IF NOT EXISTS se214.diem_goi_y (
+                    tai_khoan_id uuid NOT NULL REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
+                    tin_id uuid NOT NULL REFERENCES se214.tin_bat_dong_san(id) ON DELETE CASCADE,
+                    diem numeric NOT NULL CHECK (
+                        diem >= 0 AND diem <= 100\s
+                        AND diem::text NOT IN ('NaN', 'Infinity', '-Infinity')
+                    ),
+                    cap_nhat_luc timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (tai_khoan_id, tin_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_diem_goi_y_diem\s
+                    ON se214.diem_goi_y(tai_khoan_id, diem DESC);
+
+                -- 2. BẢNG LỊCH SỬ TƯƠNG TÁC XEM TIN
+                -- Theo TS2-09: Cùng tài khoản xem cùng tin nhiều lần trong một ngày theo giờ Việt Nam chỉ ghi 1 dòng
+                CREATE TABLE IF NOT EXISTS se214.lich_su_xem (
+                    id uuid PRIMARY KEY,
+                    tai_khoan_id uuid NOT NULL REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
+                    tin_id uuid NOT NULL REFERENCES se214.tin_bat_dong_san(id) ON DELETE CASCADE,
+                    thoi_diem_xem timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    ngay_xem date NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+                    CONSTRAINT uq_lich_su_xem_ngay UNIQUE (tai_khoan_id, tin_id, ngay_xem)
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_lich_su_xem_tai_khoan\s
+                    ON se214.lich_su_xem(tai_khoan_id, thoi_diem_xem DESC);
+
+                CREATE INDEX IF NOT EXISTS ix_lich_su_xem_thoi_diem\s
+                    ON se214.lich_su_xem(thoi_diem_xem);
+
+                -- 3. BẢNG DISTRIBUTED JOB LEASE (SDD-23: CAS update chống đụng độ nhiều tiến trình)
+                CREATE TABLE IF NOT EXISTS se214.job_lease (
+                    job_name text PRIMARY KEY,
+                    instance_id text NOT NULL,
+                    lease_until timestamptz NOT NULL,
+                    last_heartbeat timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """);
+        copyMigration("V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql");
+        copyMigration("V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql");
+        // Xác nhận bộ V1, V3, V4 đầu vào khớp đúng checksum cố định của commit 6df2646
+        try (var v1 = Files.newInputStream(temporaryMigrations.resolve("V1__khoi_tao_schema_sprint_1.sql"));
+             var v3 = Files.newInputStream(temporaryMigrations.resolve("V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql"));
+             var v4 = Files.newInputStream(temporaryMigrations.resolve("V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql"))) {
+            assertThat(LegacyTask14ChecksumAlignmentCallback.flywayChecksum(v1)).isEqualTo(-243877849);
+            assertThat(LegacyTask14ChecksumAlignmentCallback.flywayChecksum(v3)).isEqualTo(1984782283);
+            assertThat(LegacyTask14ChecksumAlignmentCallback.flywayChecksum(v4)).isEqualTo(-1673645433);
+        }
+        String location = temporaryLocation();
+        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(4);
+
+        UUID owner = createAccount();
+        Listing listing = createListing(owner);
+        execute("INSERT INTO se214.diem_goi_y(tai_khoan_id, tin_id, diem) VALUES ('" + owner + "','" + listing.id() + "', 65)");
+        execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
+        execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-6df', CURRENT_TIMESTAMP)");
+
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
+        assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.lich_su_xem WHERE tai_khoan_id='" + owner + "' AND ngay_xem IS NOT NULL")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.job_lease WHERE job_name='JOB_TINH_DIEM_GOI_Y' AND instance_id='worker-6df'")).isEqualTo(1);
+    }
+
+    @Test
+    void upgradeFromLegacyTask14Commit7e4468eMigratesAndValidatesWithCurrentMigrations() throws Exception {
+        db.resetSchema();
+        copyMigration("V1__khoi_tao_schema_sprint_1.sql");
+        Files.writeString(temporaryMigrations.resolve("V2__thiet_ke_goi_y_va_job_lease.sql"), """
+                -- V2__thiet_ke_goi_y_va_job_lease.sql
+                -- Migration bổ sung các bảng cho Module Gợi ý (M02 / Task S2-04, S2-10):
+                -- Bảng điểm gợi ý nền (diem_goi_y), bảng lịch sử tương tác xem tin (lich_su_xem)
+                -- và bảng distributed job lease (job_lease) theo kiến trúc SDD-23.
+                -- Toàn bộ bảng nằm trong schema se214.
+
+                -- 1. BẢNG ĐIỂM GỢI Ý NỀN CHO CẶP (TÀI KHOẢN, TIN ĐĂNG)
+                CREATE TABLE IF NOT EXISTS se214.diem_goi_y (
+                    tai_khoan_id uuid NOT NULL REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
+                    tin_id uuid NOT NULL REFERENCES se214.tin_bat_dong_san(id) ON DELETE CASCADE,
+                    diem numeric NOT NULL CHECK (
+                        diem >= 0 AND diem <= 100\s
+                        AND diem::text NOT IN ('NaN', 'Infinity', '-Infinity')
+                    ),
+                    cap_nhat_luc timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (tai_khoan_id, tin_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_diem_goi_y_diem\s
+                    ON se214.diem_goi_y(tai_khoan_id, diem DESC);
+
+                -- 2. BẢNG LỊCH SỬ TƯƠNG TÁC XEM TIN
+                -- Theo TS2-09: Cùng tài khoản xem cùng tin nhiều lần trong một ngày theo giờ Việt Nam chỉ ghi 1 dòng
+                CREATE TABLE IF NOT EXISTS se214.lich_su_xem (
+                    id uuid PRIMARY KEY,
+                    tai_khoan_id uuid NOT NULL REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
+                    tin_id uuid NOT NULL REFERENCES se214.tin_bat_dong_san(id) ON DELETE CASCADE,
+                    thoi_diem_xem timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    ngay_xem date NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+                    CONSTRAINT uq_lich_su_xem_ngay UNIQUE (tai_khoan_id, tin_id, ngay_xem)
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_lich_su_xem_tai_khoan\s
+                    ON se214.lich_su_xem(tai_khoan_id, thoi_diem_xem DESC);
+
+                CREATE INDEX IF NOT EXISTS ix_lich_su_xem_thoi_diem\s
+                    ON se214.lich_su_xem(thoi_diem_xem);
+
+                -- 3. BẢNG DISTRIBUTED JOB LEASE (SDD-23: CAS update chống đụng độ nhiều tiến trình)
+                CREATE TABLE IF NOT EXISTS se214.job_lease (
+                    job_name text PRIMARY KEY,
+                    instance_id text NOT NULL,
+                    lease_until timestamptz NOT NULL,
+                    last_heartbeat timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """);
+        copyMigration("V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql");
+        copyMigration("V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql");
+        Files.writeString(temporaryMigrations.resolve("V5__them_fencing_token_cho_job_lease.sql"), """
+                -- Mỗi lần giành lease phát hành một fencing token mới để chặn worker cũ ghi trễ.
+                ALTER TABLE se214.job_lease
+                    ADD COLUMN IF NOT EXISTS lease_token text NOT NULL DEFAULT gen_random_uuid()::text;
+
+                ALTER TABLE se214.job_lease
+                    ADD COLUMN IF NOT EXISTS last_failed_at timestamptz;
+                """);
+        copyMigration("V6__them_last_processed_at_cho_job_lease.sql");
+        Files.writeString(temporaryMigrations.resolve("V7__them_trang_thai_can_tinh_goi_y.sql"), """
+                -- Bảng đánh dấu tài khoản cần tính lại điểm gợi ý trong cùng transaction ghi tương tác (xem tin / yêu thích),
+                -- tránh bỏ sót tương tác commit muộn sau khi job đã tiến checkpoint.
+                CREATE TABLE IF NOT EXISTS se214.goi_y_tai_khoan_can_tinh (
+                    tai_khoan_id uuid PRIMARY KEY REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
+                    phien_ban bigint NOT NULL DEFAULT 1 CHECK (phien_ban >= 1),
+                    cap_nhat_luc timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """);
+        Files.writeString(temporaryMigrations.resolve("V8__them_phien_ban_cong_thuc_diem_goi_y.sql"), """
+                -- Đánh dấu phiên bản công thức cho điểm gợi ý nền (1 = công thức cũ gắn sẵn khoảng cách TP.HCM, 2 = điểm nền độc lập GPS).
+                -- Khi nâng cấp, các tài khoản đang có điểm công thức cũ được đưa vào hàng đợi tính lại.
+                ALTER TABLE se214.diem_goi_y
+                    ADD COLUMN IF NOT EXISTS phien_ban_cong_thuc integer NOT NULL DEFAULT 1;
+
+                INSERT INTO se214.goi_y_tai_khoan_can_tinh (tai_khoan_id, phien_ban, cap_nhat_luc)
+                SELECT DISTINCT tai_khoan_id, 1, CURRENT_TIMESTAMP
+                FROM se214.diem_goi_y
+                WHERE phien_ban_cong_thuc < 2
+                ON CONFLICT (tai_khoan_id) DO UPDATE
+                    SET phien_ban = se214.goi_y_tai_khoan_can_tinh.phien_ban + 1,
+                        cap_nhat_luc = EXCLUDED.cap_nhat_luc;
+                """);
+        String location = temporaryLocation();
+        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(8);
+
+        UUID owner = createAccount();
+        Listing listing = createListing(owner);
+        execute("INSERT INTO se214.diem_goi_y(tai_khoan_id, tin_id, diem, phien_ban_cong_thuc) VALUES ('"
+                + owner + "','" + listing.id() + "', 65, 1)");
+        UUID zeroVersionUser = createAccount();
+        Listing zeroVersionListing = createListing(zeroVersionUser);
+        execute("INSERT INTO se214.diem_goi_y(tai_khoan_id, tin_id, diem, phien_ban_cong_thuc) VALUES ('"
+                + zeroVersionUser + "','" + zeroVersionListing.id() + "', 70, 0)");
+        execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('"
+                + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
+        execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until, lease_token) "
+                + "VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-7e4', CURRENT_TIMESTAMP, 'token-7e4')");
+
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + zeroVersionUser + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + zeroVersionUser + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.lich_su_xem WHERE tai_khoan_id='" + owner + "' AND ngay_xem IS NOT NULL")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.job_lease WHERE job_name='JOB_TINH_DIEM_GOI_Y' AND lease_token='token-7e4'")).isEqualTo(1);
+        // Ràng buộc V10 phải chặn phien_ban_cong_thuc = 0 sau khi nâng cấp từ V8 cũ của 7e4468e
+        reject("23514", "UPDATE se214.diem_goi_y SET phien_ban_cong_thuc = 0 WHERE tai_khoan_id='" + owner + "'");
+    }
+
+    @Test
+    void callbackStopsWhenTargetV8WasUnexpectedlyModifiedDuringUpgradeFrom7e4468e() throws Exception {
+        db.resetSchema();
+        copyMigration("V1__khoi_tao_schema_sprint_1.sql");
+        Files.writeString(temporaryMigrations.resolve("V2__thiet_ke_goi_y_va_job_lease.sql"), """
+                -- V2__thiet_ke_goi_y_va_job_lease.sql
+                -- Migration bổ sung các bảng cho Module Gợi ý (M02 / Task S2-04, S2-10):
+                -- Bảng điểm gợi ý nền (diem_goi_y), bảng lịch sử tương tác xem tin (lich_su_xem)
+                -- và bảng distributed job lease (job_lease) theo kiến trúc SDD-23.
+                -- Toàn bộ bảng nằm trong schema se214.
+
+                -- 1. BẢNG ĐIỂM GỢI Ý NỀN CHO CẶP (TÀI KHOẢN, TIN ĐĂNG)
+                CREATE TABLE IF NOT EXISTS se214.diem_goi_y (
+                    tai_khoan_id uuid NOT NULL REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
+                    tin_id uuid NOT NULL REFERENCES se214.tin_bat_dong_san(id) ON DELETE CASCADE,
+                    diem numeric NOT NULL CHECK (
+                        diem >= 0 AND diem <= 100\s
+                        AND diem::text NOT IN ('NaN', 'Infinity', '-Infinity')
+                    ),
+                    cap_nhat_luc timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (tai_khoan_id, tin_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_diem_goi_y_diem\s
+                    ON se214.diem_goi_y(tai_khoan_id, diem DESC);
+
+                -- 2. BẢNG LỊCH SỬ TƯƠNG TÁC XEM TIN
+                -- Theo TS2-09: Cùng tài khoản xem cùng tin nhiều lần trong một ngày theo giờ Việt Nam chỉ ghi 1 dòng
+                CREATE TABLE IF NOT EXISTS se214.lich_su_xem (
+                    id uuid PRIMARY KEY,
+                    tai_khoan_id uuid NOT NULL REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
+                    tin_id uuid NOT NULL REFERENCES se214.tin_bat_dong_san(id) ON DELETE CASCADE,
+                    thoi_diem_xem timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    ngay_xem date NOT NULL DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,
+                    CONSTRAINT uq_lich_su_xem_ngay UNIQUE (tai_khoan_id, tin_id, ngay_xem)
+                );
+
+                CREATE INDEX IF NOT EXISTS ix_lich_su_xem_tai_khoan\s
+                    ON se214.lich_su_xem(tai_khoan_id, thoi_diem_xem DESC);
+
+                CREATE INDEX IF NOT EXISTS ix_lich_su_xem_thoi_diem\s
+                    ON se214.lich_su_xem(thoi_diem_xem);
+
+                -- 3. BẢNG DISTRIBUTED JOB LEASE (SDD-23: CAS update chống đụng độ nhiều tiến trình)
+                CREATE TABLE IF NOT EXISTS se214.job_lease (
+                    job_name text PRIMARY KEY,
+                    instance_id text NOT NULL,
+                    lease_until timestamptz NOT NULL,
+                    last_heartbeat timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """);
+        copyMigration("V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql");
+        copyMigration("V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql");
+        Files.writeString(temporaryMigrations.resolve("V5__them_fencing_token_cho_job_lease.sql"), """
+                -- Mỗi lần giành lease phát hành một fencing token mới để chặn worker cũ ghi trễ.
+                ALTER TABLE se214.job_lease
+                    ADD COLUMN IF NOT EXISTS lease_token text NOT NULL DEFAULT gen_random_uuid()::text;
+
+                ALTER TABLE se214.job_lease
+                    ADD COLUMN IF NOT EXISTS last_failed_at timestamptz;
+                """);
+        copyMigration("V6__them_last_processed_at_cho_job_lease.sql");
+        Files.writeString(temporaryMigrations.resolve("V7__them_trang_thai_can_tinh_goi_y.sql"), """
+                -- Bảng đánh dấu tài khoản cần tính lại điểm gợi ý trong cùng transaction ghi tương tác (xem tin / yêu thích),
+                -- tránh bỏ sót tương tác commit muộn sau khi job đã tiến checkpoint.
+                CREATE TABLE IF NOT EXISTS se214.goi_y_tai_khoan_can_tinh (
+                    tai_khoan_id uuid PRIMARY KEY REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
+                    phien_ban bigint NOT NULL DEFAULT 1 CHECK (phien_ban >= 1),
+                    cap_nhat_luc timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """);
+        String v8Legacy = """
+                -- Đánh dấu phiên bản công thức cho điểm gợi ý nền (1 = công thức cũ gắn sẵn khoảng cách TP.HCM, 2 = điểm nền độc lập GPS).
+                -- Khi nâng cấp, các tài khoản đang có điểm công thức cũ được đưa vào hàng đợi tính lại.
+                ALTER TABLE se214.diem_goi_y
+                    ADD COLUMN IF NOT EXISTS phien_ban_cong_thuc integer NOT NULL DEFAULT 1;
+
+                INSERT INTO se214.goi_y_tai_khoan_can_tinh (tai_khoan_id, phien_ban, cap_nhat_luc)
+                SELECT DISTINCT tai_khoan_id, 1, CURRENT_TIMESTAMP
+                FROM se214.diem_goi_y
+                WHERE phien_ban_cong_thuc < 2
+                ON CONFLICT (tai_khoan_id) DO UPDATE
+                    SET phien_ban = se214.goi_y_tai_khoan_can_tinh.phien_ban + 1,
+                        cap_nhat_luc = EXCLUDED.cap_nhat_luc;
+                """;
+        Files.writeString(temporaryMigrations.resolve("V8__them_phien_ban_cong_thuc_diem_goi_y.sql"), v8Legacy);
+        assertThat(db.flyway(temporaryLocation()).migrate().migrationsExecuted).isEqualTo(8);
+        var checksumsBefore = new java.util.LinkedHashMap<String, Integer>();
+        for (String ver : List.of("2", "5", "7", "8")) {
+            try (var conn = db.connect();
+                 var ps = conn.prepareStatement("SELECT checksum FROM se214.flyway_schema_history WHERE version = ?")) {
+                ps.setString(1, ver);
+                try (var rs = ps.executeQuery()) {
+                    assertThat(rs.next()).isTrue();
+                    checksumsBefore.put(ver, rs.getInt(1));
+                }
+            }
+        }
+
+        Path tamperedTargetDir = Files.createTempDirectory("tampered-v8-target");
+        try {
+            for (String m : List.of(
+                    "V1__khoi_tao_schema_sprint_1.sql",
+                    "V2__thiet_ke_goi_y_va_job_lease.sql",
+                    "V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql",
+                    "V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql",
+                    "V5__them_fencing_token_cho_job_lease.sql",
+                    "V6__them_last_processed_at_cho_job_lease.sql",
+                    "V7__them_trang_thai_can_tinh_goi_y.sql",
+                    "V8__them_phien_ban_cong_thuc_diem_goi_y.sql",
+                    "V9__them_ngay_xem_lich_su_xem.sql",
+                    "V10__bo_sung_rang_buoc_phien_ban_cong_thuc_diem_goi_y.sql"
+            )) {
+                try (var stream = getClass().getResourceAsStream("/db/migration/" + m)) {
+                    Files.copy(java.util.Objects.requireNonNull(stream), tamperedTargetDir.resolve(m));
+                }
+            }
+            Path targetV8 = tamperedTargetDir.resolve("V8__them_phien_ban_cong_thuc_diem_goi_y.sql");
+            Files.writeString(targetV8, Files.readString(targetV8)
+                    + "\nALTER TABLE se214.diem_goi_y ADD COLUMN IF NOT EXISTS unexpected_col integer;\n");
+
+            String tamperedLocation = "filesystem:" + tamperedTargetDir.toAbsolutePath().toString().replace('\\', '/');
+            var validateResult = db.flyway(tamperedLocation).validateWithResult();
+            assertThat(validateResult.validationSuccessful).isFalse();
+            for (var entry : checksumsBefore.entrySet()) {
+                assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='"
+                        + entry.getKey() + "' AND checksum=" + entry.getValue()))
+                        .isEqualTo(1);
+            }
+        } finally {
+            try (var walk = Files.walk(tamperedTargetDir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { Files.deleteIfExists(p); } catch (Exception ignored) {}
+                });
+            }
+        }
+    }
+
+    @Test
     void runtimeRoleCanWriteViewAcquireLeaseAndUpdateRecommendationScore() throws Exception {
+        ensureRuntimeRole();
+        applyRuntimeGrants();
         UUID owner = createAccount();
         Listing listing = createListing(owner);
         execute("UPDATE se214.tin_bat_dong_san SET trang_thai='da_duyet', phien_ban_da_duyet_id='"
@@ -221,7 +593,8 @@ class FlywayMigrationTests {
         copyMigration("V6__them_last_processed_at_cho_job_lease.sql");
         copyMigration("V7__them_trang_thai_can_tinh_goi_y.sql");
         copyMigration("V8__them_phien_ban_cong_thuc_diem_goi_y.sql");
-        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(3);
+        copyMigration("V9__them_ngay_xem_lich_su_xem.sql");
+        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(4);
         assertThat(db.flyway(location).validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.job_lease "
                 + "WHERE job_name='tinh_diem_goi_y' AND instance_id='worker-cu' AND lease_token='token-cu'")).isEqualTo(1);
@@ -458,6 +831,85 @@ class FlywayMigrationTests {
         execute("DELETE FROM se214.yeu_thich_tin");
         assertThat(count("SELECT count(*) FROM se214.tin_bat_dong_san")).isEqualTo(1);
         assertThat(count("SELECT so_tin_moi FROM se214.han_muc_thang")).isEqualTo(3);
+    }
+
+    @Test
+    void v3ReportAndReplayConstraintsAcceptValidSprint2RowsAndRejectInvalidOnes() throws Exception {
+        UUID owner = createAccount();
+        UUID reporter = createAccount();
+        Listing listing = createListing(owner);
+
+        // Chèn bản ghi yeu_cau_ghi loại gui_bao_cao (hoan_tat) và tao_tai_khoan_quan_tri (dang_xu_ly / can_thu_hoi_provider / hoan_tat)
+        execute("INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,ket_qua_json,trang_thai_xu_ly) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + reporter + "','gui_bao_cao','key-bc-1','hash-1','{\"httpStatus\":201}'::jsonb,'hoan_tat')");
+        execute("INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,trang_thai_xu_ly,lease_id,lease_den_luc) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + owner + "','tao_tai_khoan_quan_tri','key-ad-1','hash-2','dang_xu_ly','" + UUID.randomUUID() + "',CURRENT_TIMESTAMP + interval '30 seconds')");
+        execute("INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,trang_thai_xu_ly,provider_user_id) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + owner + "','tao_tai_khoan_quan_tri','key-ad-2','hash-3','can_thu_hoi_provider','" + UUID.randomUUID() + "')");
+        execute("INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,ket_qua_json,trang_thai_xu_ly) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + owner + "','tao_tai_khoan_quan_tri','key-ad-3','hash-4','{\"httpStatus\":201}'::jsonb,'hoan_tat')");
+        // Loại gui_bao_cao thiếu ket_qua_json bị CHECK từ chối
+        reject("23514", "INSERT INTO se214.yeu_cau_ghi(id,tai_khoan_id,loai_thao_tac,ma_y_dinh,du_lieu_bam,trang_thai_xu_ly) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + reporter + "','gui_bao_cao','key-bc-bad','hash-bad','hoan_tat')");
+
+        // Chèn báo cáo và ảnh bằng chứng hợp lệ (JPEG 10MB, PNG, WebP)
+        UUID reportId = UUID.randomUUID();
+        execute("INSERT INTO se214.bao_cao_vi_pham(id,tin_id,nguoi_gui_id,phien_ban_tham_chieu_id,ly_do,mo_ta,trang_thai) "
+                + "VALUES ('" + reportId + "','" + listing.id() + "','" + reporter + "','" + listing.version() + "','Tin giả','Mô tả chi tiết','cho_xu_ly')");
+        UUID evidenceId = UUID.randomUUID();
+        execute("INSERT INTO se214.anh_bang_chung(id,nguoi_tai_id,bao_cao_id,khoa_tep_goc,mime_type,kich_thuoc_byte,thu_tu,trang_thai) "
+                + "VALUES ('" + evidenceId + "','" + reporter + "','" + reportId + "','ev-1.jpg','image/jpeg',10000000,1,'da_gan')");
+        execute("INSERT INTO se214.anh_bang_chung(id,nguoi_tai_id,bao_cao_id,khoa_tep_goc,mime_type,kich_thuoc_byte,thu_tu,trang_thai) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + reporter + "','" + reportId + "','ev-2.png','image/png',4096,2,'da_gan')");
+        execute("INSERT INTO se214.anh_bang_chung(id,nguoi_tai_id,bao_cao_id,khoa_tep_goc,mime_type,kich_thuoc_byte,thu_tu,trang_thai) "
+                + "VALUES ('" + UUID.randomUUID() + "','" + reporter + "','" + reportId + "','ev-3.webp','image/webp',4096,3,'da_gan')");
+        // Ảnh bằng chứng vượt 10MB (10.000.001 byte), thu_tu = 6, hoặc mime_type = application/pdf bị từ chối (KV-BC-05, KV-BC-06)
+        reject("23514", "UPDATE se214.anh_bang_chung SET kich_thuoc_byte=10000001 WHERE id='" + evidenceId + "'");
+        reject("23514", "UPDATE se214.anh_bang_chung SET thu_tu=6 WHERE id='" + evidenceId + "'");
+        reject("23514", "UPDATE se214.anh_bang_chung SET mime_type='application/pdf' WHERE id='" + evidenceId + "'");
+
+        // Ràng buộc V4 (Ví điện tử & Sổ giao dịch): chặn âm số dư ví và chặn 2 gói chưa kết thúc trên cùng 1 tin
+        UUID walletId = UUID.randomUUID();
+        execute("INSERT INTO se214.vi_dien_tu(id,tai_khoan_id,so_du_vnd) VALUES ('" + walletId + "','" + owner + "',500000)");
+        reject("23514", "UPDATE se214.vi_dien_tu SET so_du_vnd=-1 WHERE id='" + walletId + "'");
+    }
+
+    @Test
+    void runtimeRoleCanWriteRecommendationTables() throws Exception {
+        ensureRuntimeRole();
+        applyRuntimeGrants();
+        UUID owner = createAccount();
+        Listing listing = createListing(owner);
+        execute("UPDATE se214.tin_bat_dong_san SET trang_thai='da_duyet', phien_ban_da_duyet_id='"
+                + listing.version() + "' WHERE id='" + listing.id() + "'");
+        Instant now = Instant.parse("2026-11-24T10:00:00Z");
+        String jobName = "runtime-rec-smoke-" + UUID.randomUUID();
+
+        try (var connection = db.connect()) {
+            JdbcTemplate runtimeJdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            PostgreSqlLichSuXemRepository lichSuRepo = new PostgreSqlLichSuXemRepository(runtimeJdbc);
+            PostgreSqlDiemGoiYRepository diemRepo = new PostgreSqlDiemGoiYRepository(runtimeJdbc);
+            PostgreSqlJobLeaseRepository leaseRepo = new PostgreSqlJobLeaseRepository(runtimeJdbc);
+
+            runtimeJdbc.execute("SET ROLE se214_runtime");
+            try {
+                assertThat(lichSuRepo.saveIfTinCongKhai(new LichSuXem(UUID.randomUUID(), owner, listing.id(), now)))
+                        .isTrue();
+                diemRepo.danhDauCanTinhLai(owner, now);
+                diemRepo.saveAll(List.of(new DiemGoiY(owner, listing.id(), new BigDecimal("75"), now)));
+                String token = leaseRepo.acquireLeaseToken(jobName, "runtime-smoke", Duration.ofMinutes(2), now)
+                        .orElseThrow();
+                assertThat(leaseRepo.updateLastProcessedAtWithToken(jobName, token, now)).isTrue();
+            } finally {
+                runtimeJdbc.execute("RESET ROLE");
+            }
+        }
+
+        assertThat(count("SELECT count(*) FROM se214.lich_su_xem WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.job_lease WHERE job_name='" + jobName
+                + "' AND last_processed_at IS NOT NULL")).isEqualTo(1);
     }
 
     @Test

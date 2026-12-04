@@ -6,7 +6,10 @@ import com.realestates.backend.listing.exception.ListingNotFoundException;
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository.ChuTinChuaDuocKhoaException;
+import com.realestates.backend.recommendation.dto.GhiNhanTuongTacRequest;
+import com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -19,33 +22,37 @@ public class TuongTacApplicationService {
 
     private final CurrentPermissionAndCsrfService permissionAndCsrfService;
     private final LichSuXemRepository lichSuXemRepository;
+    private final KiemTraTinChoGoiYPort kiemTraTinPort;
     private final Clock clock;
 
     @Autowired
     public TuongTacApplicationService(
             CurrentPermissionAndCsrfService permissionAndCsrfService,
-            LichSuXemRepository lichSuXemRepository
+            LichSuXemRepository lichSuXemRepository,
+            KiemTraTinChoGoiYPort kiemTraTinPort
     ) {
-        this(permissionAndCsrfService, lichSuXemRepository, Clock.systemUTC());
+        this(permissionAndCsrfService, lichSuXemRepository, kiemTraTinPort, Clock.systemUTC());
     }
 
     public TuongTacApplicationService(
             CurrentPermissionAndCsrfService permissionAndCsrfService,
             LichSuXemRepository lichSuXemRepository,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
             Clock clock
     ) {
         this.permissionAndCsrfService = Objects.requireNonNull(permissionAndCsrfService, "permissionAndCsrfService không được null");
         this.lichSuXemRepository = Objects.requireNonNull(lichSuXemRepository, "lichSuXemRepository không được null");
+        this.kiemTraTinPort = Objects.requireNonNull(kiemTraTinPort, "kiemTraTinPort không được null");
         this.clock = Objects.requireNonNull(clock, "clock không được null");
     }
 
     /**
-     * Ghi nhận tương tác của người dùng theo quyền (FR-03, UC-03, Q28).
-     * Nếu là người dùng đã đăng nhập, lưu vào lịch sử tương tác để cập nhật điểm gợi ý nền trong 5 phút.
+     * Ghi nhận lượt xem tin đăng theo Ma trận quyền Sprint 2 (#24, UC-03, AC-03.2, S2-10, TS2-09).
+     * Kiểm lại quyền phiên, vai trò và điều kiện BR-01 dưới khóa trong cùng giao dịch ghi.
      */
-    public boolean ghiNhanTuongTac(String rawSessionCookie, UUID tinId) {
-        Objects.requireNonNull(tinId, "tinId không được null");
-        List<UUID> taiKhoanLienQuanIds = lichSuXemRepository.findChuTinId(tinId)
+    public boolean ghiNhanLuotXem(String rawSessionCookie, UUID listingId) {
+        Objects.requireNonNull(listingId, "listingId không được null");
+        List<UUID> taiKhoanLienQuanIds = lichSuXemRepository.findChuTinId(listingId)
                 .map(List::of)
                 .orElseGet(List::of);
 
@@ -56,11 +63,12 @@ public class TuongTacApplicationService {
                         ThaoTacNghiepVu.GHI_NHAN_LUOT_XEM_TIN,
                         taiKhoanLienQuanIds,
                         () -> null,
-                        tinId,
+                        listingId,
                         null,
                         Map.of(),
                         (principal, lockedAccounts) -> {
-                            LichSuXem lichSu = LichSuXem.taoMoi(principal.getTaiKhoanId(), tinId, clock.instant());
+                            Instant now = clock.instant();
+                            LichSuXem lichSu = LichSuXem.taoMoi(principal.getTaiKhoanId(), listingId, now);
                             if (!lichSuXemRepository.saveIfTinCongKhai(lichSu, lockedAccounts)) {
                                 throw new ListingNotFoundException();
                             }
@@ -74,5 +82,14 @@ public class TuongTacApplicationService {
                 taiKhoanLienQuanIds = List.of(ex.getChuTinId());
             }
         }
+    }
+
+    /**
+     * Ghi nhận tương tác tương thích với DTO GhiNhanTuongTacRequest.
+     */
+    public boolean ghiNhanTuongTac(String rawSessionCookie, GhiNhanTuongTacRequest request) {
+        Objects.requireNonNull(request, "request không được null");
+        Objects.requireNonNull(request.tinId(), "tinId không được null");
+        return ghiNhanLuotXem(rawSessionCookie, request.tinId());
     }
 }

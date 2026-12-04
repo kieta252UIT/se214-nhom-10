@@ -71,5 +71,4 @@ public class GoiYController {
                 .header(HttpHeaders.VARY, HttpHeaders.COOKIE)
                 .body(response);
     }
-
 }

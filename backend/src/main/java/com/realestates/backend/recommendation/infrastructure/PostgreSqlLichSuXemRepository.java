@@ -5,6 +5,7 @@ import com.realestates.backend.auth.domain.TaiKhoan;
 import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
+import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -25,12 +26,16 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
-    private static final RowMapper<LichSuXem> ROW_MAPPER = (rs, rowNum) -> new LichSuXem(
-            (UUID) rs.getObject("id"),
-            (UUID) rs.getObject("tai_khoan_id"),
-            (UUID) rs.getObject("tin_id"),
-            rs.getTimestamp("thoi_diem_xem").toInstant()
-    );
+    private static final RowMapper<LichSuXem> ROW_MAPPER = (rs, rowNum) -> {
+        Date ngayXemSql = rs.getDate("ngay_xem");
+        return new LichSuXem(
+                (UUID) rs.getObject("id"),
+                (UUID) rs.getObject("tai_khoan_id"),
+                (UUID) rs.getObject("tin_id"),
+                rs.getTimestamp("thoi_diem_xem").toInstant(),
+                ngayXemSql != null ? ngayXemSql.toLocalDate() : null
+        );
+    };
 
     @Autowired
     public PostgreSqlLichSuXemRepository(JdbcTemplate jdbcTemplate) {
@@ -42,28 +47,33 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
         if (lichSu == null) {
             return;
         }
+        // TS2-09: Cùng tài khoản xem cùng tin nhiều lần trong 1 ngày theo giờ VN chỉ ghi 1 dòng
         String sql = """
-                INSERT INTO se214.lich_su_xem (id, tai_khoan_id, tin_id, thoi_diem_xem)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO se214.lich_su_xem (id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (tai_khoan_id, tin_id, ngay_xem) DO NOTHING
                 """;
-        jdbcTemplate.update(
+        int insertedRows = jdbcTemplate.update(
                 sql,
                 lichSu.id(),
                 lichSu.taiKhoanId(),
                 lichSu.tinId(),
-                Timestamp.from(lichSu.thoiDiemXem())
+                Timestamp.from(lichSu.thoiDiemXem()),
+                Date.valueOf(lichSu.ngayXem())
         );
-        jdbcTemplate.update(
-                """
-                INSERT INTO se214.goi_y_tai_khoan_can_tinh (tai_khoan_id, phien_ban, cap_nhat_luc)
-                VALUES (?, 1, ?)
-                ON CONFLICT (tai_khoan_id) DO UPDATE
-                SET phien_ban = se214.goi_y_tai_khoan_can_tinh.phien_ban + 1,
-                    cap_nhat_luc = EXCLUDED.cap_nhat_luc
-                """,
-                lichSu.taiKhoanId(),
-                Timestamp.from(lichSu.thoiDiemXem())
-        );
+        if (insertedRows > 0) {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO se214.goi_y_tai_khoan_can_tinh (tai_khoan_id, phien_ban, cap_nhat_luc)
+                    VALUES (?, 1, ?)
+                    ON CONFLICT (tai_khoan_id)
+                    DO UPDATE SET phien_ban = se214.goi_y_tai_khoan_can_tinh.phien_ban + 1,
+                                  cap_nhat_luc = EXCLUDED.cap_nhat_luc
+                    """,
+                    lichSu.taiKhoanId(),
+                    Timestamp.from(lichSu.thoiDiemXem())
+            );
+        }
     }
 
     @Override
@@ -90,7 +100,6 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
             return false;
         }
         UUID chuTinId = chuTinIdOpt.get();
-        // Khóa tài khoản người xem và chủ tin theo thứ tự UUID trước khi khóa tin
         List<UUID> orderedAccountIds = MaTranQuyenSprint2.sapXepThuTuKhoaUuid(
                 List.of(lichSu.taiKhoanId(), chuTinId)
         );
@@ -121,7 +130,6 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
     }
 
     @Override
-    @Transactional
     public boolean saveIfTinCongKhai(LichSuXem lichSu, Map<UUID, TaiKhoan> lockedAccounts) {
         if (lichSu == null || lichSu.tinId() == null) {
             return false;
@@ -164,7 +172,7 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
             return List.of();
         }
         String sql = """
-                SELECT id, tai_khoan_id, tin_id, thoi_diem_xem
+                SELECT id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem
                 FROM se214.lich_su_xem
                 WHERE tai_khoan_id = ?
                 ORDER BY thoi_diem_xem DESC
@@ -189,32 +197,5 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
                 Timestamp.from(tuThoiDiem),
                 Timestamp.from(denThoiDiem)
         );
-    }
-
-    @Override
-    public Map<UUID, Long> findTaiKhoanCanTinhDiem() {
-        String sql = "SELECT tai_khoan_id, phien_ban FROM se214.goi_y_tai_khoan_can_tinh";
-        Map<UUID, Long> result = new java.util.LinkedHashMap<>();
-        jdbcTemplate.query(sql, rs -> {
-            UUID taiKhoanId = rs.getObject("tai_khoan_id", UUID.class);
-            long phienBan = rs.getLong("phien_ban");
-            if (taiKhoanId != null) {
-                result.put(taiKhoanId, phienBan);
-            }
-        });
-        return result;
-    }
-
-    @Override
-    public void xacNhanDaTinhDiem(Map<UUID, Long> daXuLyTheoPhienBan) {
-        if (daXuLyTheoPhienBan == null || daXuLyTheoPhienBan.isEmpty()) {
-            return;
-        }
-        String sql = "DELETE FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id = ? AND phien_ban = ?";
-        for (Map.Entry<UUID, Long> entry : daXuLyTheoPhienBan.entrySet()) {
-            if (entry.getKey() != null && entry.getValue() != null) {
-                jdbcTemplate.update(sql, entry.getKey(), entry.getValue());
-            }
-        }
     }
 }

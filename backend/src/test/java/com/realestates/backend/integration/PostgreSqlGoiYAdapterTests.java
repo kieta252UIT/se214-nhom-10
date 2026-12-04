@@ -30,7 +30,7 @@ class PostgreSqlGoiYAdapterTests {
         Instant now = Instant.parse("2026-11-24T10:00:00Z");
         UUID owner = account("owner");
         UUID reviewer = account("reviewer");
-        String khuVuc = "khu-vuc-test-" + UUID.randomUUID();
+        String khuVuc = "GOIY-TEST-" + UUID.randomUUID();
         UUID expected = null;
         for (int i = 0; i < 201; i++) {
             boolean oldMatching = i == 200;

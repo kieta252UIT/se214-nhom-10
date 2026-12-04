@@ -434,4 +434,12 @@ public class InMemoryTinDangRepository implements TinDangRepository {
                 .filter(Objects::nonNull)
                 .toList();
     }
+
+    public synchronized List<TinLuuTru> docTatCaTin() {
+        return List.copyOf(tinTheoId.values());
+    }
+
+    public synchronized Optional<PhienBanLuuTru> docPhienBan(UUID phienBanId) {
+        return phienBanId == null ? Optional.empty() : Optional.ofNullable(phienBanTheoId.get(phienBanId));
+    }
 }

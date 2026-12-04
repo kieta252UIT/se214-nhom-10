@@ -102,4 +102,16 @@ public class PostgreSqlYeuThichRepository implements YeuThichRepository {
         });
         return new TrangYeuThich(List.copyOf(noiDung), tongSo[0]);
     }
+
+    @Override
+    public List<UUID> docDanhSachTinId(UUID taiKhoanId) {
+        if (taiKhoanId == null) {
+            return List.of();
+        }
+        return jdbc.queryForList(
+                "SELECT tin_id FROM se214.yeu_thich_tin WHERE tai_khoan_id = CAST(:taiKhoanId AS uuid)",
+                new MapSqlParameterSource("taiKhoanId", taiKhoanId.toString()),
+                UUID.class
+        );
+    }
 }

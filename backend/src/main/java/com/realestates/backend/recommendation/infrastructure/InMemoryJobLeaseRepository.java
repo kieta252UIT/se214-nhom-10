@@ -5,8 +5,8 @@ import com.realestates.backend.recommendation.domain.JobLeaseRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
@@ -26,7 +26,6 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     @Override
     public synchronized Optional<String> acquireLeaseToken(String jobName, String instanceId, Duration duration, Instant now) {
         JobLease current = store.get(jobName);
-
         if (current == null || !current.conHieuLuc(now) || current.thuocVe(instanceId)) {
             Instant lastProcessedAt = current != null ? current.lastProcessedAt() : null;
             String token = UUID.randomUUID().toString();
@@ -41,7 +40,6 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
             tokens.put(jobName, token);
             return Optional.of(token);
         }
-
         return Optional.empty();
     }
 
@@ -55,14 +53,13 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     public synchronized boolean updateLastProcessedAt(String jobName, String instanceId, Instant lastProcessedAt) {
         JobLease current = store.get(jobName);
         if (current != null && current.thuocVe(instanceId)) {
-            JobLease updated = new JobLease(
+            store.put(jobName, new JobLease(
                     jobName,
                     instanceId,
                     current.leaseUntil(),
                     current.lastHeartbeat(),
                     lastProcessedAt
-            );
-            store.put(jobName, updated);
+            ));
             return true;
         }
         return false;
@@ -74,14 +71,22 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
         failures.remove(jobName);
         JobLease current = store.get(jobName);
         if (current == null) return false;
-        store.put(jobName, new JobLease(jobName, current.instanceId(), current.leaseUntil(), current.lastHeartbeat(), lastProcessedAt));
+        store.put(jobName, new JobLease(
+                jobName,
+                current.instanceId(),
+                current.leaseUntil(),
+                current.lastHeartbeat(),
+                lastProcessedAt
+        ));
         return true;
     }
 
     @Override
     public synchronized boolean executeWithValidLease(String jobName, String leaseToken, Instant now, Runnable action) {
         JobLease current = store.get(jobName);
-        if (current == null || !leaseToken.equals(tokens.get(jobName)) || !current.conHieuLuc(now)) return false;
+        if (current == null || !leaseToken.equals(tokens.get(jobName)) || !current.conHieuLuc(now)) {
+            return false;
+        }
         action.run();
         return true;
     }
@@ -116,7 +121,6 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     public synchronized boolean releaseLease(String jobName, String instanceId, Instant now) {
         JobLease current = store.get(jobName);
         if (current != null && current.thuocVe(instanceId)) {
-            // Giải phóng lease bằng cách đặt leaseUntil = now, giữ nguyên lastProcessedAt
             store.put(jobName, new JobLease(jobName, instanceId, now, now, current.lastProcessedAt()));
             return true;
         }
@@ -125,19 +129,20 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
 
     @Override
     public synchronized boolean releaseLeaseWithToken(String jobName, String leaseToken, Instant now) {
-        if (!leaseToken.equals(tokens.get(jobName))) return false;
         JobLease current = store.get(jobName);
-        if (current == null) return false;
-        store.put(jobName, new JobLease(jobName, current.instanceId(), now, now, current.lastProcessedAt()));
-        return true;
+        if (current != null && leaseToken.equals(tokens.get(jobName))) {
+            store.put(jobName, new JobLease(jobName, current.instanceId(), now, now, current.lastProcessedAt()));
+            return true;
+        }
+        return false;
     }
 
     @Override
-    public Optional<JobLease> findByName(String jobName) {
+    public synchronized Optional<JobLease> findByName(String jobName) {
         return Optional.ofNullable(store.get(jobName));
     }
 
-    public void clear() {
+    public synchronized void clear() {
         store.clear();
         tokens.clear();
         failures.clear();

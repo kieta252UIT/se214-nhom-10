@@ -32,18 +32,11 @@ public interface LichSuXemRepository {
      */
     List<UUID> findTaiKhoanCoTuongTacTrongKhoang(Instant tuThoiDiem, Instant denThoiDiem);
 
-    /**
-     * Đọc danh sách tài khoản đang cần tính lại điểm gợi ý kèm phiên bản đánh dấu.
-     */
     default Map<UUID, Long> findTaiKhoanCanTinhDiem() {
         return Map.of();
     }
 
-    /**
-     * Xác nhận đã tính điểm thành công cho các tài khoản theo đúng phiên bản đã đọc.
-     */
     default void xacNhanDaTinhDiem(Map<UUID, Long> daXuLyTheoPhienBan) {
-        // Mặc định no-op
     }
 
     final class ChuTinChuaDuocKhoaException extends RuntimeException {

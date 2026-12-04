@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Cấp độ 2: Kiểm thử tích hợp cơ sở dữ liệu (Database Integration Testing) theo IEEE 829 - Mục 7.2.
  * Kiểm tra:
- * - Flyway Migration khởi tạo schema se214 đầy đủ các bảng nghiệp vụ cốt lõi (Sprint 1 + Sprint 2 V2/V3/V4).
+ * - Flyway Migration khởi tạo schema se214 đầy đủ các bảng nghiệp vụ cốt lõi (Sprint 1 + Sprint 2 V3).
  * - Ràng buộc toàn vẹn: CHECK (hạn mức <= 3, BR-09), Unique index, Foreign Key.
  * - Giao dịch ACID và cơ chế Transaction Rollback.
  */
@@ -30,7 +30,7 @@ class PostgresDatabaseIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    @DisplayName("FLYWAY-01: Schema PostgreSQL 17 được khởi tạo đầy đủ các bảng nghiệp vụ cốt lõi (12 bảng Sprint 1 + 3 bảng V2 + 4 bảng V3 + 3 bảng V4 = 22 bảng)")
+    @DisplayName("FLYWAY-01: Schema PostgreSQL 17 được khởi tạo đầy đủ các bảng nghiệp vụ cốt lõi (12 bảng Sprint 1 + 3 bảng Gợi ý V2 + 4 bảng V3 + 3 bảng V4 = 22 bảng)")
     void flywayShouldInitializeCoreTables() {
         List<String> tableNames = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'se214' " +

@@ -10,14 +10,17 @@ import com.realestates.backend.favorite.domain.YeuThichRepository;
 import com.realestates.backend.favorite.domain.YeuThichRepository.TrangYeuThich;
 import com.realestates.backend.listing.application.TinDangService;
 import com.realestates.backend.listing.exception.ListingNotFoundException;
+import com.realestates.backend.recommendation.domain.DiemGoiYRepository;
 import com.realestates.backend.search.application.TimKiemTinService;
 import com.realestates.backend.search.domain.KieuGia;
 import com.realestates.backend.search.dto.TrangTinCongKhai;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -37,13 +40,24 @@ public class YeuThichService {
 
     private final CurrentPermissionAndCsrfService permissionAndCsrfService;
     private final YeuThichRepository yeuThichRepository;
+    private final DiemGoiYRepository diemGoiYRepository;
 
     public YeuThichService(
             CurrentPermissionAndCsrfService permissionAndCsrfService,
             YeuThichRepository yeuThichRepository
     ) {
+        this(permissionAndCsrfService, yeuThichRepository, null);
+    }
+
+    @Autowired
+    public YeuThichService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            YeuThichRepository yeuThichRepository,
+            @Autowired(required = false) DiemGoiYRepository diemGoiYRepository
+    ) {
         this.permissionAndCsrfService = Objects.requireNonNull(permissionAndCsrfService, "permissionAndCsrfService không được null");
         this.yeuThichRepository = Objects.requireNonNull(yeuThichRepository, "yeuThichRepository không được null");
+        this.diemGoiYRepository = diemGoiYRepository;
     }
 
     public void luu(String rawSessionCookie, String listingId) {
@@ -52,8 +66,13 @@ public class YeuThichService {
         if (tinId == null) {
             throw new ListingNotFoundException();
         }
-        boolean daLuu = ghiTrongTransaction(rawSessionCookie, tinId,
-                nguoiDung -> yeuThichRepository.luu(nguoiDung.getTaiKhoanId(), tinId));
+        boolean daLuu = ghiTrongTransaction(rawSessionCookie, tinId, nguoiDung -> {
+            boolean ok = yeuThichRepository.luu(nguoiDung.getTaiKhoanId(), tinId);
+            if (ok && diemGoiYRepository != null) {
+                diemGoiYRepository.danhDauCanTinhLai(nguoiDung.getTaiKhoanId(), Instant.now());
+            }
+            return ok;
+        });
         if (!daLuu) {
             throw new ListingNotFoundException();
         }
@@ -67,6 +86,9 @@ public class YeuThichService {
         }
         ghiTrongTransaction(rawSessionCookie, tinId, nguoiDung -> {
             yeuThichRepository.bo(nguoiDung.getTaiKhoanId(), tinId);
+            if (diemGoiYRepository != null) {
+                diemGoiYRepository.danhDauCanTinhLai(nguoiDung.getTaiKhoanId(), Instant.now());
+            }
             return Boolean.TRUE;
         });
     }

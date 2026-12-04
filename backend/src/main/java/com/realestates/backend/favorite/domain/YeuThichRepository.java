@@ -21,4 +21,8 @@ public interface YeuThichRepository {
 
     /** Chỉ tin còn công khai; luu_luc giảm rồi tin_id tăng; OFFSET/LIMIT. */
     TrangYeuThich docDanhSach(UUID taiKhoanId, long boQua, int gioiHan);
+
+    default List<UUID> docDanhSachTinId(UUID taiKhoanId) {
+        return List.of();
+    }
 }

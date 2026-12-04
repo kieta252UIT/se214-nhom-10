@@ -73,9 +73,9 @@ class InMemoryBr01ViewApiTest {
         );
         InMemoryLichSuXemRepository lichSuXemRepo = new InMemoryLichSuXemRepository(adapter);
         TuongTacApplicationService tuongTacService = new TuongTacApplicationService(
-                permissionService, lichSuXemRepo, fixedClock
+                permissionService, lichSuXemRepo, adapter, fixedClock
         );
-        GhiNhanLuotXemController controller = new GhiNhanLuotXemController(tuongTacService, cookieConfig);
+        LuotXemTinController controller = new LuotXemTinController(tuongTacService, cookieConfig);
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new AuthExceptionHandler(), new ListingExceptionHandler())
                 .build();
