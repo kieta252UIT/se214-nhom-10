@@ -1,11 +1,11 @@
 package com.realestates.backend.recommendation.domain;
 
+import com.realestates.backend.auth.domain.TaiKhoan;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
 
 public interface LichSuXemRepository {
 
@@ -20,15 +20,8 @@ public interface LichSuXemRepository {
         return true;
     }
 
-    default boolean saveIfTinCongKhai(LichSuXem lichSu, Map<UUID, String> lockedAccountStates) {
+    default boolean saveIfTinCongKhai(LichSuXem lichSu, Map<UUID, TaiKhoan> lockedAccounts) {
         return saveIfTinCongKhai(lichSu);
-    }
-
-    default <T> T thucThiTrongGiaoDichKhoaTaiKhoanTheoThuTuUuid(
-            List<UUID> accountIds,
-            Function<Map<UUID, String>, T> action
-    ) {
-        return action.apply(null);
     }
 
     List<LichSuXem> findByTaiKhoanId(UUID taiKhoanId);
@@ -39,11 +32,24 @@ public interface LichSuXemRepository {
      */
     List<UUID> findTaiKhoanCoTuongTacTrongKhoang(Instant tuThoiDiem, Instant denThoiDiem);
 
+    /**
+     * Đọc danh sách tài khoản đang cần tính lại điểm gợi ý kèm phiên bản đánh dấu.
+     */
+    default Map<UUID, Long> findTaiKhoanCanTinhDiem() {
+        return Map.of();
+    }
+
+    /**
+     * Xác nhận đã tính điểm thành công cho các tài khoản theo đúng phiên bản đã đọc.
+     */
+    default void xacNhanDaTinhDiem(Map<UUID, Long> daXuLyTheoPhienBan) {
+        // Mặc định no-op
+    }
+
     final class ChuTinChuaDuocKhoaException extends RuntimeException {
         private final UUID chuTinId;
 
         public ChuTinChuaDuocKhoaException(UUID chuTinId) {
-            super("Chủ tin chưa được khóa trong giao dịch hiện tại");
             this.chuTinId = chuTinId;
         }
 

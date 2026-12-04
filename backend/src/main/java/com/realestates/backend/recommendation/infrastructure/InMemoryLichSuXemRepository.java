@@ -1,12 +1,15 @@
 package com.realestates.backend.recommendation.infrastructure;
 
+import com.realestates.backend.auth.domain.TaiKhoan;
+import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
-import com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort.ThongTinTinGoiY;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -17,43 +20,60 @@ import org.springframework.stereotype.Repository;
 public class InMemoryLichSuXemRepository implements LichSuXemRepository {
 
     private final CopyOnWriteArrayList<LichSuXem> store = new CopyOnWriteArrayList<>();
-    private final InMemoryKiemTraTinChoGoiYAdapter kiemTraTinAdapter;
+    private final ConcurrentHashMap<UUID, Long> taiKhoanCanTinh = new ConcurrentHashMap<>();
+    private final KiemTraTinChoGoiYPort kiemTraTinPort;
 
     public InMemoryLichSuXemRepository() {
-        this.kiemTraTinAdapter = null;
+        this(null);
     }
 
     @Autowired
-    public InMemoryLichSuXemRepository(InMemoryKiemTraTinChoGoiYAdapter kiemTraTinAdapter) {
-        this.kiemTraTinAdapter = kiemTraTinAdapter;
+    public InMemoryLichSuXemRepository(@Autowired(required = false) KiemTraTinChoGoiYPort kiemTraTinPort) {
+        this.kiemTraTinPort = kiemTraTinPort;
     }
 
     @Override
     public void save(LichSuXem lichSu) {
         if (lichSu != null) {
             store.add(lichSu);
+            if (lichSu.taiKhoanId() != null) {
+                taiKhoanCanTinh.merge(lichSu.taiKhoanId(), 1L, Long::sum);
+            }
         }
     }
 
     @Override
     public Optional<UUID> findChuTinId(UUID tinId) {
-        if (kiemTraTinAdapter == null || tinId == null) {
+        if (tinId == null || !(kiemTraTinPort instanceof InMemoryKiemTraTinChoGoiYAdapter adapter)) {
             return Optional.empty();
         }
-        return kiemTraTinAdapter.findThongTinTin(tinId).map(ThongTinTinGoiY::chuId);
+        return adapter.timChuTinId(tinId);
     }
 
     @Override
     public boolean saveIfTinCongKhai(LichSuXem lichSu) {
-        if (lichSu == null || lichSu.tinId() == null) {
+        return saveIfTinCongKhai(lichSu, null);
+    }
+
+    @Override
+    public boolean saveIfTinCongKhai(LichSuXem lichSu, Map<UUID, TaiKhoan> lockedAccounts) {
+        if (lichSu == null || lichSu.tinId() == null || kiemTraTinPort == null) {
             return false;
         }
-        if (kiemTraTinAdapter != null) {
-            boolean hopLe = kiemTraTinAdapter.findThongTinTin(lichSu.tinId())
-                    .filter(ThongTinTinGoiY::hopLeCongKhaiBR01)
-                    .isPresent();
-            if (!hopLe) {
-                return false;
+        boolean hopLe = kiemTraTinPort instanceof InMemoryKiemTraTinChoGoiYAdapter adapter
+                ? adapter.coTinCongKhaiHopLeBR01(lichSu.tinId())
+                : kiemTraTinPort.layDanhSachTinCongKhaiHopLe(null, lichSu.thoiDiemXem()).stream()
+                        .anyMatch(t -> t.tinId().equals(lichSu.tinId()) && t.hopLeCongKhaiBR01());
+        if (!hopLe) {
+            return false;
+        }
+        if (lockedAccounts != null) {
+            Optional<UUID> chuTinOpt = findChuTinId(lichSu.tinId());
+            if (chuTinOpt.isPresent()) {
+                TaiKhoan chuTin = lockedAccounts.get(chuTinOpt.get());
+                if (chuTin != null && chuTin.getTrangThai() != TrangThaiTaiKhoan.HOAT_DONG) {
+                    return false;
+                }
             }
         }
         save(lichSu);
@@ -82,7 +102,25 @@ public class InMemoryLichSuXemRepository implements LichSuXemRepository {
                 .toList();
     }
 
+    @Override
+    public Map<UUID, Long> findTaiKhoanCanTinhDiem() {
+        return Map.copyOf(taiKhoanCanTinh);
+    }
+
+    @Override
+    public void xacNhanDaTinhDiem(Map<UUID, Long> daXuLyTheoPhienBan) {
+        if (daXuLyTheoPhienBan == null || daXuLyTheoPhienBan.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<UUID, Long> entry : daXuLyTheoPhienBan.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                taiKhoanCanTinh.remove(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
     public void clear() {
         store.clear();
+        taiKhoanCanTinh.clear();
     }
 }

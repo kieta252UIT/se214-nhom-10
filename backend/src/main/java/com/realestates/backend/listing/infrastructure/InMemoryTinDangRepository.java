@@ -166,6 +166,10 @@ public class InMemoryTinDangRepository implements TinDangRepository {
         return Optional.ofNullable(tinTheoId.get(tinId));
     }
 
+    public List<TinLuuTru> layTatCaTin() {
+        return List.copyOf(tinTheoId.values());
+    }
+
     public Optional<PhienBanLuuTru> timPhienBanTheoId(UUID phienBanId) {
         return Optional.ofNullable(phienBanTheoId.get(phienBanId));
     }

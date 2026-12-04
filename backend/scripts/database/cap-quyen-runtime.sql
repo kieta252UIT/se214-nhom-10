@@ -73,6 +73,7 @@ TO se214_runtime;
 -- Module goi y va job lease (Task S2-04, S2-10 / Task 5)
 GRANT SELECT, INSERT, UPDATE, DELETE ON se214.diem_goi_y TO se214_runtime;
 GRANT SELECT, INSERT ON se214.lich_su_xem TO se214_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON se214.goi_y_tai_khoan_can_tinh TO se214_runtime;
 GRANT SELECT, INSERT, UPDATE ON se214.job_lease TO se214_runtime;
 
 -- Giu quyen cac bang Sprint 2 khac neu schema da co (vi du sau khi merge cac nhanh Sprint 2).

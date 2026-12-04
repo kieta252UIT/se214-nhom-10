@@ -99,11 +99,12 @@ class JobTinhDiemGoiYNenServiceTest {
                 ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
         ));
 
+        // User 2 có tương tác cũ cách đây 10 phút (ngoài cửa sổ 5 phút, không nằm trong hàng đợi chờ tính)
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), user2Id, tinId, now.minus(10, ChronoUnit.MINUTES)));
+        lichSuXemRepository.xacNhanDaTinhDiem(lichSuXemRepository.findTaiKhoanCanTinhDiem());
+
         // User 1 có tương tác xem tin cách đây 2 phút (nằm trong cửa sổ 5 phút)
         lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), user1Id, tinId, now.minus(2, ChronoUnit.MINUTES)));
-
-        // User 2 có tương tác cách đây 10 phút (ngoài cửa sổ 5 phút)
-        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), user2Id, tinId, now.minus(10, ChronoUnit.MINUTES)));
 
         // Chạy job với cửa sổ 5 phút
         var ketQua = jobService.chayJobTinhDiemNen(Duration.ofMinutes(5));
@@ -235,5 +236,37 @@ class JobTinhDiemGoiYNenServiceTest {
         Optional<Instant> checkpointLuot2 = leaseRepository.findLastProcessedAt(JobTinhDiemGoiYNenService.TEN_JOB);
         assertTrue(checkpointLuot2.isPresent());
         assertEquals(nowLuot2, checkpointLuot2.get());
+    }
+
+    @Test
+    @DisplayName("Review Point 1: Lượt đầu chưa có checkpoint vẫn tính tài khoản đang chờ có lượt xem quá 5 phút")
+    void testLuotDauVanTinhTaiKhoanChoTrongHangDoiCoTuongTacQua8Phut() {
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, fixedClock, "worker-node-1"
+        );
+        UUID user8PhutId = UUID.randomUUID();
+        UUID user1PhutId = UUID.randomUUID();
+        UUID tinId = UUID.randomUUID();
+
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinId, UUID.randomUUID(), "Căn hộ trung tâm", "Mô tả", "ban", "can_ho",
+                new BigDecimal("3500000000"), "vnd_tong", new BigDecimal("3500000000"),
+                BigDecimal.ZERO, new BigDecimal("65"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+
+        // Hai tài khoản đều nằm trong hàng đợi cần tính, nhưng user8PhutId xem cách đây 8 phút (> cửa sổ 5 phút)
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), user8PhutId, tinId, now.minus(8, ChronoUnit.MINUTES)));
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), user1PhutId, tinId, now.minus(1, ChronoUnit.MINUTES)));
+
+        var ketQua = jobService.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertTrue(ketQua.thanhCong());
+        assertEquals(2, ketQua.soUserDaTinh());
+        assertFalse(diemGoiYRepository.findByTaiKhoanId(user8PhutId).isEmpty(),
+                "Tài khoản đang chờ có lượt xem 8 phút trước vẫn phải được tính điểm ở lượt đầu");
+        assertFalse(diemGoiYRepository.findByTaiKhoanId(user1PhutId).isEmpty());
+        assertTrue(lichSuXemRepository.findTaiKhoanCanTinhDiem().isEmpty(),
+                "Cả hai tài khoản đã tính điểm thành công đều được xác nhận khỏi hàng đợi");
     }
 }

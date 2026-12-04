@@ -1,15 +1,22 @@
 package com.realestates.backend.recommendation.infrastructure;
 
+import com.realestates.backend.auth.domain.TaiKhoanRepository;
+import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
+import com.realestates.backend.listing.domain.NoiDungTinDauVao;
+import com.realestates.backend.listing.infrastructure.InMemoryTinDangRepository;
 import com.realestates.backend.recommendation.domain.TieuChiGoiY;
 import com.realestates.backend.recommendation.domain.ViTriToaDo;
-import jakarta.annotation.PostConstruct;
+import com.realestates.backend.wallet.domain.GoiDayTinRepository;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -17,107 +24,24 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "in-memory", matchIfMissing = true)
 public class InMemoryKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort {
 
+    private final InMemoryTinDangRepository tinDangRepository;
+    private final TaiKhoanRepository taiKhoanRepository;
+    private final GoiDayTinRepository goiDayTinRepository;
     private final CopyOnWriteArrayList<ThongTinTinGoiY> danhSachTin = new CopyOnWriteArrayList<>();
 
-    @PostConstruct
-    public void khoiTaoDuLieuMau() {
-        if (!danhSachTin.isEmpty()) {
-            return;
-        }
+    public InMemoryKiemTraTinChoGoiYAdapter() {
+        this(null, null, null);
+    }
 
-        Instant now = Instant.now();
-
-        // 1. Căn hộ Quận 1 (gần trung tâm)
-        danhSachTin.add(new ThongTinTinGoiY(
-                UUID.fromString("11111111-1111-4111-8111-111111111111"),
-                UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
-                "Nhà phố Bến Nghé Quận 1 - Mặt tiền sang trọng",
-                "Nhà phố vị trí đắc địa ngay trung tâm Bến Nghé Quận 1",
-                "ban",
-                "nha_pho",
-                new BigDecimal("12000000000"),
-                "vnd_tong",
-                new BigDecimal("12000000000"),
-                new BigDecimal("120000000"),
-                new BigDecimal("100"),
-                "Nguyễn Du, Bến Nghé, Quận 1",
-                "Quan 1",
-                new ViTriToaDo(new BigDecimal("10.7769"), new BigDecimal("106.7009")),
-                now.minus(1, ChronoUnit.DAYS),
-                null,
-                "da_duyet",
-                "hoat_dong",
-                false
-        ));
-
-        // 2. Căn hộ Bình Thạnh (cách Quận 1 ~3km)
-        danhSachTin.add(new ThongTinTinGoiY(
-                UUID.fromString("22222222-2222-4222-8222-222222222222"),
-                UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
-                "Căn hộ cao cấp Saigon Pearl view sông Sài Gòn",
-                "Căn hộ 2 phòng ngủ nội thất cao cấp đầy đủ tiện ích",
-                "ban",
-                "can_ho",
-                new BigDecimal("4500000000"),
-                "vnd_tong",
-                new BigDecimal("4500000000"),
-                new BigDecimal("60000000"),
-                new BigDecimal("75"),
-                "Nguyễn Hữu Cảnh, Phường 22, Bình Thạnh",
-                "Binh Thanh",
-                new ViTriToaDo(new BigDecimal("10.7915"), new BigDecimal("106.7176")),
-                now.minus(2, ChronoUnit.DAYS),
-                null,
-                "da_duyet",
-                "hoat_dong",
-                false
-        ));
-
-        // 3. Đất nền Cần Giờ (xa trung tâm ~40km)
-        danhSachTin.add(new ThongTinTinGoiY(
-                UUID.fromString("33333333-3333-4333-8333-333333333333"),
-                UUID.fromString("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
-                "Đất nền ven biển Cần Giờ tiềm năng sinh lời cao",
-                "Đất sổ đỏ chính chủ gần phà Bình Khánh",
-                "ban",
-                "dat_nen",
-                new BigDecimal("1800000000"),
-                "vnd_tong",
-                new BigDecimal("1800000000"),
-                new BigDecimal("12000000"),
-                new BigDecimal("150"),
-                "Rừng Sác, Cần Giờ",
-                "Can Gio",
-                new ViTriToaDo(new BigDecimal("10.4100"), new BigDecimal("106.9100")),
-                now.minus(3, ChronoUnit.DAYS),
-                null,
-                "da_duyet",
-                "hoat_dong",
-                false
-        ));
-
-        // 4. Biệt thự Thảo Điền VIP (Có gói đẩy tin tài trợ - BR-06)
-        danhSachTin.add(new ThongTinTinGoiY(
-                UUID.fromString("44444444-4444-4444-8444-444444444444"),
-                UUID.fromString("dddddddd-dddd-4ddd-8ddd-dddddddddddd"),
-                "VIP - Biệt thự Thảo Điền hồ bơi sân vườn cao cấp",
-                "Biệt thự phong cách Châu Âu đẳng cấp thượng lưu",
-                "ban",
-                "biet_thu",
-                new BigDecimal("35000000000"),
-                "vnd_tong",
-                new BigDecimal("35000000000"),
-                new BigDecimal("100000000"),
-                new BigDecimal("350"),
-                "Nguyễn Văn Hưởng, Thảo Điền, TP. Thủ Đức",
-                "Thu Duc",
-                new ViTriToaDo(new BigDecimal("10.8050"), new BigDecimal("106.7350")),
-                now,
-                null,
-                "da_duyet",
-                "hoat_dong",
-                true // coGoiTaiTroHieuLuc = true
-        ));
+    @Autowired
+    public InMemoryKiemTraTinChoGoiYAdapter(
+            @Autowired(required = false) InMemoryTinDangRepository tinDangRepository,
+            @Autowired(required = false) TaiKhoanRepository taiKhoanRepository,
+            @Autowired(required = false) GoiDayTinRepository goiDayTinRepository
+    ) {
+        this.tinDangRepository = tinDangRepository;
+        this.taiKhoanRepository = taiKhoanRepository;
+        this.goiDayTinRepository = goiDayTinRepository;
     }
 
     public void mockThemTin(ThongTinTinGoiY tin) {
@@ -131,18 +55,48 @@ public class InMemoryKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort {
         danhSachTin.clear();
     }
 
-    public Optional<ThongTinTinGoiY> findThongTinTin(UUID tinId) {
+    public Optional<UUID> timChuTinId(UUID tinId) {
         if (tinId == null) {
             return Optional.empty();
         }
+        if (tinDangRepository != null) {
+            Optional<InMemoryTinDangRepository.TinLuuTru> tinOpt = tinDangRepository.timTinTheoId(tinId);
+            if (tinOpt.isPresent()) {
+                return Optional.ofNullable(tinOpt.get().chuId());
+            }
+        }
         return danhSachTin.stream()
-                .filter(tin -> tinId.equals(tin.tinId()))
+                .filter(t -> t.tinId().equals(tinId))
+                .map(ThongTinTinGoiY::chuId)
                 .findFirst();
+    }
+
+    public boolean coTinCongKhaiHopLeBR01(UUID tinId) {
+        if (tinId == null) {
+            return false;
+        }
+        if (tinDangRepository != null) {
+            Optional<InMemoryTinDangRepository.TinLuuTru> tinOpt = tinDangRepository.timTinTheoId(tinId);
+            if (tinOpt.isPresent()) {
+                InMemoryTinDangRepository.TinLuuTru tin = tinOpt.get();
+                if (!"da_duyet".equals(tin.trangThai())) {
+                    return false;
+                }
+                if (taiKhoanRepository != null) {
+                    return taiKhoanRepository.findById(tin.chuId())
+                            .map(tk -> tk.getTrangThai() == TrangThaiTaiKhoan.HOAT_DONG)
+                            .orElse(false);
+                }
+                return true;
+            }
+        }
+        return danhSachTin.stream()
+                .anyMatch(t -> t.tinId().equals(tinId) && t.hopLeCongKhaiBR01());
     }
 
     @Override
     public List<ThongTinTinGoiY> layDanhSachTinCongKhaiHopLe(TieuChiGoiY tieuChi, Instant now) {
-        return danhSachTin.stream()
+        return layNguonTinHienTai(now).stream()
                 .filter(ThongTinTinGoiY::hopLeCongKhaiBR01)
                 .filter(t -> thoaManTieuChi(t, tieuChi))
                 .sorted((t1, t2) -> t2.ngayDang().compareTo(t1.ngayDang()))
@@ -152,11 +106,81 @@ public class InMemoryKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort {
 
     @Override
     public List<ThongTinTinGoiY> layDanhSachTinTaiTroHopLe(TieuChiGoiY tieuChi, Instant now) {
-        return danhSachTin.stream()
+        return layNguonTinHienTai(now).stream()
                 .filter(ThongTinTinGoiY::hopLeCongKhaiBR01)
                 .filter(ThongTinTinGoiY::coGoiTaiTroHieuLuc)
                 .filter(t -> thoaManTieuChi(t, tieuChi))
                 .toList();
+    }
+
+    private List<ThongTinTinGoiY> layNguonTinHienTai(Instant now) {
+        Map<UUID, ThongTinTinGoiY> ketQua = new LinkedHashMap<>();
+        if (tinDangRepository != null) {
+            for (InMemoryTinDangRepository.TinLuuTru tin : tinDangRepository.layTatCaTin()) {
+                UUID phienBanId = tin.phienBanDaDuyetId() != null ? tin.phienBanDaDuyetId() : tin.phienBanHienTaiId();
+                Optional<InMemoryTinDangRepository.PhienBanLuuTru> phienBanOpt = phienBanId != null
+                        ? tinDangRepository.timPhienBanTheoId(phienBanId)
+                        : Optional.empty();
+                if (phienBanOpt.isEmpty()) {
+                    continue;
+                }
+                NoiDungTinDauVao nd = phienBanOpt.get().noiDung();
+                String trangThaiChu = "hoat_dong";
+                if (taiKhoanRepository != null) {
+                    trangThaiChu = taiKhoanRepository.findById(tin.chuId())
+                            .map(tk -> tk.getTrangThai().getGiaTri())
+                            .orElse("bi_khoa");
+                }
+                boolean coGoiTaiTro = false;
+                if (goiDayTinRepository != null) {
+                    Instant thoiDiem = now != null ? now : Instant.now();
+                    coGoiTaiTro = goiDayTinRepository.findGoiChuaKetThuc(tin.id())
+                            .filter(g -> g.laDangHieuLuc(thoiDiem))
+                            .isPresent();
+                }
+                BigDecimal giaChuan = nd.giaGoc() != null ? nd.giaGoc() : BigDecimal.ZERO;
+                BigDecimal giaTheoM2 = (nd.dienTichM2() != null && nd.dienTichM2().compareTo(BigDecimal.ZERO) > 0)
+                        ? giaChuan.divide(nd.dienTichM2(), 2, RoundingMode.HALF_UP)
+                        : BigDecimal.ZERO;
+                ViTriToaDo viTri = parseViTri(nd.viDo(), nd.kinhDo());
+                ketQua.put(tin.id(), new ThongTinTinGoiY(
+                        tin.id(),
+                        tin.chuId(),
+                        nd.tieuDe(),
+                        nd.moTa(),
+                        nd.loaiGiaoDich() != null ? nd.loaiGiaoDich().getGiaTri() : null,
+                        nd.loaiBds() != null ? nd.loaiBds().getGiaTri() : null,
+                        nd.giaGoc(),
+                        nd.donViGia() != null ? nd.donViGia().getGiaTri() : null,
+                        giaChuan,
+                        giaTheoM2,
+                        nd.dienTichM2(),
+                        nd.diaChi(),
+                        nd.khuVuc(),
+                        viTri,
+                        tin.ngayDang() != null ? tin.ngayDang() : phienBanOpt.get().taoLuc(),
+                        null,
+                        tin.trangThai(),
+                        trangThaiChu,
+                        coGoiTaiTro
+                ));
+            }
+        }
+        for (ThongTinTinGoiY tinMock : danhSachTin) {
+            ketQua.putIfAbsent(tinMock.tinId(), tinMock);
+        }
+        return List.copyOf(ketQua.values());
+    }
+
+    private static ViTriToaDo parseViTri(String viDo, String kinhDo) {
+        if (viDo == null || viDo.isBlank() || kinhDo == null || kinhDo.isBlank()) {
+            return null;
+        }
+        try {
+            return new ViTriToaDo(new BigDecimal(viDo.trim()), new BigDecimal(kinhDo.trim()));
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private boolean thoaManTieuChi(ThongTinTinGoiY tin, TieuChiGoiY tieuChi) {

@@ -156,7 +156,27 @@ public class GoiYApplicationService {
 
         // Nếu là người dùng có danh tính: kiểm tra điểm nền
         if (taiKhoanId != null) {
-            Map<UUID, BigDecimal> mapDiemNen = taiDiemNenNeuHopLe(taiKhoanId, now);
+            Map<UUID, BigDecimal> mapDiemNenTam;
+            try {
+                if (jobLeaseRepository != null) {
+                    String jobName = JobTinhDiemGoiYNenService.TEN_JOB;
+                    Optional<Instant> checkpoint = jobLeaseRepository.findLastProcessedAt(jobName);
+                    Optional<Instant> failure = jobLeaseRepository.findLastFailedAt(jobName);
+                    boolean staleCheckpoint = checkpoint.filter(value -> !value.isBefore(now.minus(java.time.Duration.ofMinutes(10))))
+                            .isEmpty();
+                    boolean jobFailedAfterLastSuccess = failure.isPresent()
+                            && (checkpoint.isEmpty() || failure.get().isAfter(checkpoint.get()));
+                    if (staleCheckpoint || jobFailedAfterLastSuccess) {
+                        return xepHangTuNhienGanTruoc(danhSachTin, toaDoApDung, now, limit);
+                    }
+                }
+                mapDiemNenTam = diemGoiYRepository.findByTaiKhoanId(taiKhoanId).stream()
+                        .filter(d -> d.phienBanCongThuc() >= DiemGoiY.PHIEN_BAN_CONG_THUC_HIEN_TAI)
+                        .collect(Collectors.toMap(DiemGoiY::tinId, DiemGoiY::diem, (d1, d2) -> d1));
+            } catch (RuntimeException khoDiemTamLoi) {
+                mapDiemNenTam = Map.of();
+            }
+            Map<UUID, BigDecimal> mapDiemNen = mapDiemNenTam;
 
             if (!mapDiemNen.isEmpty()) {
                 // Có điểm nền: xếp hạng theo điểm nền giảm dần, khóa phụ là khoảng cách và độ mới
@@ -185,28 +205,6 @@ public class GoiYApplicationService {
 
         // Fallback: Khách hoặc Người mới chưa có điểm nền -> "Gần trước, mới sau"
         return xepHangTuNhienGanTruoc(danhSachTin, toaDoApDung, now, limit);
-    }
-
-    private Map<UUID, BigDecimal> taiDiemNenNeuHopLe(UUID taiKhoanId, Instant now) {
-        try {
-            if (jobLeaseRepository != null) {
-                String jobName = JobTinhDiemGoiYNenService.TEN_JOB;
-                Optional<Instant> checkpoint = jobLeaseRepository.findLastProcessedAt(jobName);
-                Optional<Instant> failure = jobLeaseRepository.findLastFailedAt(jobName);
-                boolean staleCheckpoint = checkpoint
-                        .filter(value -> !value.isBefore(now.minus(java.time.Duration.ofMinutes(10))))
-                        .isEmpty();
-                boolean jobFailedAfterLastSuccess = failure.isPresent()
-                        && (checkpoint.isEmpty() || failure.get().isAfter(checkpoint.get()));
-                if (staleCheckpoint || jobFailedAfterLastSuccess) {
-                    return Map.of();
-                }
-            }
-            return diemGoiYRepository.findByTaiKhoanId(taiKhoanId).stream()
-                    .collect(Collectors.toMap(DiemGoiY::tinId, DiemGoiY::diem, (d1, d2) -> d1));
-        } catch (RuntimeException khoDiemTamLoi) {
-            return Map.of();
-        }
     }
 
     private List<TinGoiYItemDto> xepHangTuNhienGanTruoc(List<ThongTinTinGoiY> danhSachTin,

@@ -12,10 +12,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -127,7 +130,12 @@ public class JobTinhDiemGoiYNenService {
                 tuThoiDiem = mocQuetHienTai.minus(cuaSoCapNhatTuongTac != null ? cuaSoCapNhatTuongTac : Duration.ofMinutes(5));
             }
 
-            List<UUID> danhSachUserId = lichSuXemRepository.findTaiKhoanCoTuongTacTrongKhoang(tuThoiDiem, mocQuetHienTai);
+            Map<UUID, Long> taiKhoanCanTinh = lichSuXemRepository.findTaiKhoanCanTinhDiem();
+            Set<UUID> tapUserId = new LinkedHashSet<>(taiKhoanCanTinh.keySet());
+            if (mocXuLyCuOpt.isEmpty() || taiKhoanCanTinh.isEmpty()) {
+                tapUserId.addAll(lichSuXemRepository.findTaiKhoanCoTuongTacTrongKhoang(tuThoiDiem, mocQuetHienTai));
+            }
+            List<UUID> danhSachUserId = List.copyOf(tapUserId);
 
             if (danhSachUserId.isEmpty()) {
                 boolean checkpointed = jobLeaseRepository.executeWithValidLease(TEN_JOB, activeToken, clock.instant(),
@@ -165,13 +173,24 @@ public class JobTinhDiemGoiYNenService {
                 tatCaDiemMoi.addAll(danhSachDiemMoi);
             }
 
-            // Khóa dòng lease, xác thực fencing token, ghi điểm và checkpoint trong cùng giao dịch.
+            Map<UUID, Long> taiKhoanDaTinh = new LinkedHashMap<>();
+            for (UUID userId : danhSachUserId) {
+                Long version = taiKhoanCanTinh.get(userId);
+                if (version != null) {
+                    taiKhoanDaTinh.put(userId, version);
+                }
+            }
+
+            // Khóa dòng lease, xác thực fencing token, ghi điểm, xác nhận đã xử lý và checkpoint trong cùng giao dịch.
             boolean ghiThanhCong = jobLeaseRepository.executeWithValidLease(
                     TEN_JOB,
                     activeToken,
                     clock.instant(),
                     () -> {
                         diemGoiYRepository.saveAll(tatCaDiemMoi);
+                        if (!taiKhoanDaTinh.isEmpty()) {
+                            lichSuXemRepository.xacNhanDaTinhDiem(taiKhoanDaTinh);
+                        }
                         if (!jobLeaseRepository.updateLastProcessedAtWithToken(TEN_JOB, activeToken, mocQuetHienTai)) {
                             throw new IllegalStateException("Không thể cập nhật checkpoint với lease token hiện tại");
                         }

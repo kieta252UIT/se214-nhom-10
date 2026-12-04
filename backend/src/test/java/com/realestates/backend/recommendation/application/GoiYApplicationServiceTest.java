@@ -423,4 +423,40 @@ class GoiYApplicationServiceTest {
         assertEquals(1, res.tongSoTuNhien(), "Phải tìm thấy đúng 1 tin cũ thỏa khoảng giá");
         assertEquals(tinCuDungGiaId, res.goiYTuNhien().getFirst().tinId());
     }
+
+    @Test
+    @DisplayName("Review Point 2: Điểm công thức cũ (phienBanCongThuc=1) phải dùng fallback gần trước mới sau cho đến khi được tính lại")
+    void testDiemCongThucCuDungFallbackGanTruocMoiSauChoDenKhiDuocTinhLai() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+
+        UUID near = UUID.randomUUID();
+        UUID far = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(near, UUID.randomUUID(), "Tin gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now.minus(2, ChronoUnit.DAYS), null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(far, UUID.randomUUID(), "Tin xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Can Gio", new ViTriToaDo(new BigDecimal("10.40"), new BigDecimal("106.90")),
+                now.minus(1, ChronoUnit.HOURS), null, "da_duyet", "hoat_dong", false));
+
+        // Lưu điểm công thức cũ (phienBanCongThuc = 1): tin xa có điểm nền cao hơn tin gần
+        diemGoiYRepository.save(new DiemGoiY(userId, near, new BigDecimal("20.0000"), now.minusSeconds(60), 1));
+        diemGoiYRepository.save(new DiemGoiY(userId, far, new BigDecimal("95.0000"), now.minusSeconds(60), 1));
+
+        GoiYResponse khiChuaTinhLai = goiYApplicationService.layGoiY(
+                "valid-cookie", new GoiYQueryRequest(null, null, null, null, null, null, null, 10));
+        // Phải dùng fallback gần trước, mới sau (near trước far)
+        assertEquals(List.of(near, far),
+                khiChuaTinhLai.goiYTuNhien().stream().map(TinGoiYItemDto::tinId).toList());
+
+        // Sau khi job tính lại theo công thức mới (phienBanCongThuc = 2), API dùng điểm nền mới
+        diemGoiYRepository.save(new DiemGoiY(userId, near, new BigDecimal("20.0000"), now, 2));
+        diemGoiYRepository.save(new DiemGoiY(userId, far, new BigDecimal("95.0000"), now, 2));
+
+        GoiYResponse sauKhiTinhLai = goiYApplicationService.layGoiY(
+                "valid-cookie", new GoiYQueryRequest(null, null, null, null, null, null, null, 10));
+        assertEquals(far, sauKhiTinhLai.goiYTuNhien().getFirst().tinId());
+    }
 }

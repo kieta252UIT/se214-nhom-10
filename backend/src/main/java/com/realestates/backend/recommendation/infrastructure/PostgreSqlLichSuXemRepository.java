@@ -1,32 +1,29 @@
 package com.realestates.backend.recommendation.infrastructure;
 
+import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
+import com.realestates.backend.auth.domain.TaiKhoan;
+import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
 public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
 
     private final JdbcTemplate jdbcTemplate;
-    private final PlatformTransactionManager transactionManager;
 
     private static final RowMapper<LichSuXem> ROW_MAPPER = (rs, rowNum) -> new LichSuXem(
             (UUID) rs.getObject("id"),
@@ -35,17 +32,9 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
             rs.getTimestamp("thoi_diem_xem").toInstant()
     );
 
-    public PostgreSqlLichSuXemRepository(JdbcTemplate jdbcTemplate) {
-        this(jdbcTemplate, null);
-    }
-
     @Autowired
-    public PostgreSqlLichSuXemRepository(
-            JdbcTemplate jdbcTemplate,
-            @Autowired(required = false) PlatformTransactionManager transactionManager
-    ) {
+    public PostgreSqlLichSuXemRepository(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate không được null");
-        this.transactionManager = transactionManager;
     }
 
     @Override
@@ -64,6 +53,17 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
                 lichSu.tinId(),
                 Timestamp.from(lichSu.thoiDiemXem())
         );
+        jdbcTemplate.update(
+                """
+                INSERT INTO se214.goi_y_tai_khoan_can_tinh (tai_khoan_id, phien_ban, cap_nhat_luc)
+                VALUES (?, 1, ?)
+                ON CONFLICT (tai_khoan_id) DO UPDATE
+                SET phien_ban = se214.goi_y_tai_khoan_can_tinh.phien_ban + 1,
+                    cap_nhat_luc = EXCLUDED.cap_nhat_luc
+                """,
+                lichSu.taiKhoanId(),
+                Timestamp.from(lichSu.thoiDiemXem())
+        );
     }
 
     @Override
@@ -80,44 +80,6 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
     }
 
     @Override
-    public <T> T thucThiTrongGiaoDichKhoaTaiKhoanTheoThuTuUuid(
-            List<UUID> accountIds,
-            Function<Map<UUID, String>, T> action
-    ) {
-        if (transactionManager == null) {
-            return action.apply(null);
-        }
-        TransactionTemplate template = new TransactionTemplate(transactionManager);
-        return template.execute(status -> {
-            Map<UUID, String> lockedStates = lockAccountsInUuidOrder(accountIds);
-            return action.apply(lockedStates);
-        });
-    }
-
-    private Map<UUID, String> lockAccountsInUuidOrder(List<UUID> accountIds) {
-        Map<UUID, String> lockedStates = new HashMap<>();
-        if (accountIds == null || accountIds.isEmpty()) {
-            return lockedStates;
-        }
-        List<UUID> ordered = accountIds.stream()
-                .filter(Objects::nonNull)
-                .distinct()
-                .sorted(Comparator.comparing(UUID::toString))
-                .toList();
-        for (UUID accountId : ordered) {
-            List<String> states = jdbcTemplate.query(
-                    "SELECT trang_thai FROM se214.tai_khoan WHERE id = ? FOR UPDATE",
-                    (rs, rowNum) -> rs.getString(1),
-                    accountId
-            );
-            if (!states.isEmpty()) {
-                lockedStates.put(accountId, states.getFirst());
-            }
-        }
-        return lockedStates;
-    }
-
-    @Override
     @Transactional
     public boolean saveIfTinCongKhai(LichSuXem lichSu) {
         if (lichSu == null || lichSu.tinId() == null) {
@@ -129,8 +91,21 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
         }
         UUID chuTinId = chuTinIdOpt.get();
         // Khóa tài khoản người xem và chủ tin theo thứ tự UUID trước khi khóa tin
-        Map<UUID, String> lockedStates = lockAccountsInUuidOrder(List.of(lichSu.taiKhoanId(), chuTinId));
-        if (!"hoat_dong".equals(lockedStates.get(chuTinId))) {
+        List<UUID> orderedAccountIds = MaTranQuyenSprint2.sapXepThuTuKhoaUuid(
+                List.of(lichSu.taiKhoanId(), chuTinId)
+        );
+        String chuTrangThai = null;
+        for (UUID accountId : orderedAccountIds) {
+            List<String> states = jdbcTemplate.query(
+                    "SELECT trang_thai FROM se214.tai_khoan WHERE id = ? FOR UPDATE",
+                    (rs, rowNum) -> rs.getString(1),
+                    accountId
+            );
+            if (accountId.equals(chuTinId) && !states.isEmpty()) {
+                chuTrangThai = states.getFirst();
+            }
+        }
+        if (!"hoat_dong".equals(chuTrangThai)) {
             return false;
         }
         List<UUID> tinHopLe = jdbcTemplate.query("""
@@ -147,11 +122,11 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
 
     @Override
     @Transactional
-    public boolean saveIfTinCongKhai(LichSuXem lichSu, Map<UUID, String> lockedAccountStates) {
+    public boolean saveIfTinCongKhai(LichSuXem lichSu, Map<UUID, TaiKhoan> lockedAccounts) {
         if (lichSu == null || lichSu.tinId() == null) {
             return false;
         }
-        if (lockedAccountStates == null) {
+        if (lockedAccounts == null) {
             return saveIfTinCongKhai(lichSu);
         }
         List<TinTrangThai> rows = jdbcTemplate.query("""
@@ -170,11 +145,11 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
         if (!"da_duyet".equals(tin.trangThai())) {
             return false;
         }
-        String chuTrangThai = lockedAccountStates.get(tin.chuId());
-        if (chuTrangThai == null) {
+        TaiKhoan chuTin = lockedAccounts.get(tin.chuId());
+        if (chuTin == null) {
             throw new ChuTinChuaDuocKhoaException(tin.chuId());
         }
-        if (!"hoat_dong".equals(chuTrangThai)) {
+        if (chuTin.getTrangThai() != TrangThaiTaiKhoan.HOAT_DONG) {
             return false;
         }
         save(lichSu);
@@ -214,5 +189,32 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
                 Timestamp.from(tuThoiDiem),
                 Timestamp.from(denThoiDiem)
         );
+    }
+
+    @Override
+    public Map<UUID, Long> findTaiKhoanCanTinhDiem() {
+        String sql = "SELECT tai_khoan_id, phien_ban FROM se214.goi_y_tai_khoan_can_tinh";
+        Map<UUID, Long> result = new java.util.LinkedHashMap<>();
+        jdbcTemplate.query(sql, rs -> {
+            UUID taiKhoanId = rs.getObject("tai_khoan_id", UUID.class);
+            long phienBan = rs.getLong("phien_ban");
+            if (taiKhoanId != null) {
+                result.put(taiKhoanId, phienBan);
+            }
+        });
+        return result;
+    }
+
+    @Override
+    public void xacNhanDaTinhDiem(Map<UUID, Long> daXuLyTheoPhienBan) {
+        if (daXuLyTheoPhienBan == null || daXuLyTheoPhienBan.isEmpty()) {
+            return;
+        }
+        String sql = "DELETE FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id = ? AND phien_ban = ?";
+        for (Map.Entry<UUID, Long> entry : daXuLyTheoPhienBan.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                jdbcTemplate.update(sql, entry.getKey(), entry.getValue());
+            }
+        }
     }
 }

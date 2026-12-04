@@ -107,10 +107,9 @@ class PostgreSqlJobLeaseFencingTests {
             if (failure.get() != null) throw new AssertionError("Fencing test failed", failure.get());
             assertThat(pidA.get()).isNotNull();
             assertThat(pidB.get()).isNotNull().isNotEqualTo(pidA.get());
-            assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinId))
-                    .isPresent()
-                    .get()
-                    .satisfies(d -> assertThat(d.diem()).isEqualByComparingTo("88.5000"));
+            var savedScore = diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinId).orElseThrow();
+            assertThat(savedScore.diem()).isEqualByComparingTo("88.5000");
+            assertThat(savedScore.capNhatLuc()).isEqualTo(takeover);
             assertThat(leaseRepository.findLastProcessedAt(job)).contains(takeover);
         } finally {
             cleanup(job, userId, tinId);
@@ -118,19 +117,17 @@ class PostgreSqlJobLeaseFencingTests {
     }
 
     @Test
-    void failureAfterSaveAllRollsBackBothScoreAndCheckpoint() {
+    void exceptionAfterSaveAllRollsBackBothScoresAndCheckpoint() {
         String job = "test-rollback-" + UUID.randomUUID();
         UUID userId = insertAccount("rollback-user");
         UUID tinId = insertListing(userId);
         Instant t0 = Instant.parse("2026-11-24T10:00:00Z");
-        Instant t1 = t0.plus(Duration.ofMinutes(2));
+        Instant t1 = t0.plus(Duration.ofMinutes(1));
+        String token = leaseRepository.acquireLeaseToken(job, "worker-rollback", Duration.ofMinutes(2), t0).orElseThrow();
+        assertThat(leaseRepository.updateLastProcessedAtWithToken(job, token, t0)).isTrue();
 
         try {
-            String token = leaseRepository.acquireLeaseToken(job, "worker-r", Duration.ofMinutes(2), t0).orElseThrow();
-            assertThat(leaseRepository.executeWithValidLease(job, token, t0,
-                    () -> assertThat(leaseRepository.updateLastProcessedAtWithToken(job, token, t0)).isTrue())).isTrue();
-
-            assertThatThrownBy(() -> leaseRepository.executeWithValidLease(job, token, t0.plusSeconds(30), () -> {
+            assertThatThrownBy(() -> leaseRepository.executeWithValidLease(job, token, t1, () -> {
                 diemGoiYRepository.saveAll(List.of(new DiemGoiY(userId, tinId, new BigDecimal("91.2500"), t1)));
                 assertThat(leaseRepository.updateLastProcessedAtWithToken(job, token, t1)).isTrue();
                 throw new IllegalStateException("simulated failure after saveAll");
@@ -140,6 +137,70 @@ class PostgreSqlJobLeaseFencingTests {
             assertThat(leaseRepository.findLastProcessedAt(job)).contains(t0);
         } finally {
             cleanup(job, userId, tinId);
+        }
+    }
+
+    @Test
+    void lateCommittedViewAfterJobAdvancedCheckpointIsStillPickedUp() throws Exception {
+        String jobName = JobTinhDiemGoiYNenService.TEN_JOB;
+        UUID userId = insertAccount("late-commit-user");
+        UUID tinId = insertListing(userId);
+        Instant t1 = Instant.parse("2026-11-24T10:00:00Z");
+        Instant t2 = t1.plusSeconds(60);
+        Instant t3 = t2.plusSeconds(60);
+
+        CountDownLatch viewInserted = new CountDownLatch(1);
+        CountDownLatch jobAdvancedCheckpoint = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Thread viewTxThread = new Thread(() -> {
+            try {
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    lichSuXemRepository.save(LichSuXem.taoMoi(userId, tinId, t1));
+                    viewInserted.countDown();
+                    try {
+                        if (!jobAdvancedCheckpoint.await(10, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Timed out waiting for job checkpoint");
+                        }
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(ex);
+                    }
+                });
+            } catch (Throwable ex) {
+                failure.set(ex);
+                viewInserted.countDown();
+            }
+        });
+
+        try {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
+            viewTxThread.start();
+            assertThat(viewInserted.await(10, TimeUnit.SECONDS)).isTrue();
+
+            JobTinhDiemGoiYNenService jobAtT2 = new JobTinhDiemGoiYNenService(
+                    leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinPort,
+                    new ThuatToanTinhDiemGoiY(), Clock.fixed(t2, ZoneOffset.UTC), "worker-t2");
+            var resT2 = jobAtT2.chayJobTinhDiemNen(Duration.ofMinutes(5));
+            assertThat(resT2.thanhCong()).isTrue();
+            assertThat(resT2.soUserDaTinh()).isZero();
+            assertThat(leaseRepository.findLastProcessedAt(jobName)).contains(t2);
+
+            jobAdvancedCheckpoint.countDown();
+            viewTxThread.join(10000);
+            if (failure.get() != null) {
+                throw new AssertionError("View transaction failed", failure.get());
+            }
+
+            JobTinhDiemGoiYNenService jobAtT3 = new JobTinhDiemGoiYNenService(
+                    leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinPort,
+                    new ThuatToanTinhDiemGoiY(), Clock.fixed(t3, ZoneOffset.UTC), "worker-t3");
+            var resT3 = jobAtT3.chayJobTinhDiemNen(Duration.ofMinutes(5));
+            assertThat(resT3.thanhCong()).isTrue();
+            assertThat(resT3.soUserDaTinh()).isEqualTo(1);
+            assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinId)).isPresent();
+        } finally {
+            cleanup(jobName, userId, tinId);
         }
     }
 
@@ -219,14 +280,8 @@ class PostgreSqlJobLeaseFencingTests {
     }
 
     private void cleanup(String jobName, UUID userId, UUID tinId) {
-        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            jdbc.execute("SET LOCAL session_replication_role = replica");
-            jdbc.update("DELETE FROM se214.lich_su_xem WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
-            jdbc.update("DELETE FROM se214.diem_goi_y WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
-            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
-            jdbc.update("DELETE FROM se214.phien_ban_tin WHERE tin_id = ?", tinId);
-            jdbc.update("DELETE FROM se214.tin_bat_dong_san WHERE id = ?", tinId);
-            jdbc.update("DELETE FROM se214.tai_khoan WHERE id = ?", userId);
-        });
+        jdbc.update("DELETE FROM se214.lich_su_xem WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
+        jdbc.update("DELETE FROM se214.diem_goi_y WHERE tai_khoan_id = ? OR tin_id = ?", userId, tinId);
+        jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
     }
 }

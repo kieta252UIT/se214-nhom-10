@@ -23,7 +23,8 @@ public class PostgreSqlDiemGoiYRepository implements DiemGoiYRepository {
             (UUID) rs.getObject("tai_khoan_id"),
             (UUID) rs.getObject("tin_id"),
             rs.getBigDecimal("diem"),
-            rs.getTimestamp("cap_nhat_luc").toInstant()
+            rs.getTimestamp("cap_nhat_luc").toInstant(),
+            rs.getInt("phien_ban_cong_thuc")
     );
 
     @Autowired
@@ -37,7 +38,7 @@ public class PostgreSqlDiemGoiYRepository implements DiemGoiYRepository {
             return List.of();
         }
         String sql = """
-                SELECT tai_khoan_id, tin_id, diem, cap_nhat_luc
+                SELECT tai_khoan_id, tin_id, diem, cap_nhat_luc, phien_ban_cong_thuc
                 FROM se214.diem_goi_y
                 WHERE tai_khoan_id = ?
                 ORDER BY diem DESC
@@ -51,7 +52,7 @@ public class PostgreSqlDiemGoiYRepository implements DiemGoiYRepository {
             return Optional.empty();
         }
         String sql = """
-                SELECT tai_khoan_id, tin_id, diem, cap_nhat_luc
+                SELECT tai_khoan_id, tin_id, diem, cap_nhat_luc, phien_ban_cong_thuc
                 FROM se214.diem_goi_y
                 WHERE tai_khoan_id = ? AND tin_id = ?
                 """;
@@ -65,17 +66,20 @@ public class PostgreSqlDiemGoiYRepository implements DiemGoiYRepository {
             return;
         }
         String sql = """
-                INSERT INTO se214.diem_goi_y (tai_khoan_id, tin_id, diem, cap_nhat_luc)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO se214.diem_goi_y (tai_khoan_id, tin_id, diem, cap_nhat_luc, phien_ban_cong_thuc)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (tai_khoan_id, tin_id)
-                DO UPDATE SET diem = EXCLUDED.diem, cap_nhat_luc = EXCLUDED.cap_nhat_luc
+                DO UPDATE SET diem = EXCLUDED.diem,
+                              cap_nhat_luc = EXCLUDED.cap_nhat_luc,
+                              phien_ban_cong_thuc = EXCLUDED.phien_ban_cong_thuc
                 """;
         jdbcTemplate.update(
                 sql,
                 diemGoiY.taiKhoanId(),
                 diemGoiY.tinId(),
                 diemGoiY.diem(),
-                Timestamp.from(diemGoiY.capNhatLuc())
+                Timestamp.from(diemGoiY.capNhatLuc()),
+                diemGoiY.phienBanCongThuc()
         );
     }
 
