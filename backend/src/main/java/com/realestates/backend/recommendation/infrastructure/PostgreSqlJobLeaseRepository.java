@@ -8,11 +8,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
@@ -38,30 +40,35 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
 
     @Override
     public boolean acquireOrRenewLease(String jobName, String instanceId, Duration duration, Instant now) {
-        Instant leaseUntil = now.plus(duration);
+        return acquireLeaseToken(jobName, instanceId, duration, now).isPresent();
+    }
 
+    @Override
+    public Optional<String> acquireLeaseToken(String jobName, String instanceId, Duration duration, Instant now) {
+        String token = UUID.randomUUID().toString();
+        Instant leaseUntil = now.plus(duration);
         String sql = """
-                INSERT INTO se214.job_lease (job_name, instance_id, lease_until, last_heartbeat)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO se214.job_lease (job_name, instance_id, lease_token, lease_until, last_heartbeat)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (job_name)
                 DO UPDATE SET instance_id = EXCLUDED.instance_id,
+                              lease_token = EXCLUDED.lease_token,
                               lease_until = EXCLUDED.lease_until,
                               last_heartbeat = EXCLUDED.last_heartbeat
                 WHERE se214.job_lease.lease_until < ?
                    OR se214.job_lease.instance_id = ?
                 """;
-
         int rows = jdbcTemplate.update(
                 sql,
                 jobName,
                 instanceId,
+                token,
                 Timestamp.from(leaseUntil),
                 Timestamp.from(now),
                 Timestamp.from(now),
                 instanceId
         );
-
-        return rows > 0;
+        return rows > 0 ? Optional.of(token) : Optional.empty();
     }
 
     @Override
@@ -78,7 +85,7 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     public boolean updateLastProcessedAt(String jobName, String instanceId, Instant lastProcessedAt) {
         String sql = """
                 UPDATE se214.job_lease
-                SET last_processed_at = ?, last_heartbeat = ?
+                SET last_processed_at = ?, last_heartbeat = ?, last_failed_at = NULL
                 WHERE job_name = ? AND instance_id = ?
                 """;
         int rows = jdbcTemplate.update(
@@ -89,6 +96,29 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
                 instanceId
         );
         return rows > 0;
+    }
+
+    @Override
+    public boolean updateLastProcessedAtWithToken(String jobName, String leaseToken, Instant lastProcessedAt) {
+        int rows = jdbcTemplate.update("""
+                UPDATE se214.job_lease
+                SET last_processed_at = ?, last_heartbeat = ?, last_failed_at = NULL
+                WHERE job_name = ? AND lease_token = ?
+                """, Timestamp.from(lastProcessedAt), Timestamp.from(lastProcessedAt), jobName, leaseToken);
+        return rows > 0;
+    }
+
+    @Override
+    @Transactional
+    public boolean executeWithValidLease(String jobName, String leaseToken, Instant now, Runnable action) {
+        List<String> tokens = jdbcTemplate.query("""
+                SELECT lease_token FROM se214.job_lease
+                WHERE job_name = ? AND lease_token = ? AND lease_until > ?
+                FOR UPDATE
+                """, (rs, rowNum) -> rs.getString(1), jobName, leaseToken, Timestamp.from(now));
+        if (tokens.isEmpty()) return false;
+        action.run();
+        return true;
     }
 
     @Override
@@ -106,6 +136,34 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     }
 
     @Override
+    public Optional<Instant> findLastFailedAt(String jobName) {
+        return jdbcTemplate.query("SELECT last_failed_at FROM se214.job_lease WHERE job_name = ?",
+                (rs, rowNum) -> rs.getTimestamp(1), jobName).stream()
+                .filter(Objects::nonNull)
+                .map(Timestamp::toInstant)
+                .findFirst();
+    }
+
+    @Override
+    public boolean recordFailure(String jobName, String leaseToken, Instant failedAt) {
+        return jdbcTemplate.update("""
+                UPDATE se214.job_lease SET last_failed_at = ?
+                WHERE job_name = ? AND lease_token = ?
+                """, Timestamp.from(failedAt), jobName, leaseToken) == 1;
+    }
+
+    @Override
+    public boolean recordAcquireFailure(String jobName, String instanceId, Instant failedAt) {
+        Timestamp ts = Timestamp.from(failedAt);
+        return jdbcTemplate.update("""
+                INSERT INTO se214.job_lease (job_name, instance_id, lease_token, lease_until, last_heartbeat, last_failed_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (job_name)
+                DO UPDATE SET last_failed_at = EXCLUDED.last_failed_at
+                """, jobName, instanceId, UUID.randomUUID().toString(), ts, ts, ts) > 0;
+    }
+
+    @Override
     public boolean releaseLease(String jobName, String instanceId, Instant now) {
         String sql = """
                 UPDATE se214.job_lease
@@ -114,6 +172,14 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
                 """;
         int rows = jdbcTemplate.update(sql, Timestamp.from(now), jobName, instanceId);
         return rows > 0;
+    }
+
+    @Override
+    public boolean releaseLeaseWithToken(String jobName, String leaseToken, Instant now) {
+        return jdbcTemplate.update("""
+                UPDATE se214.job_lease SET lease_until = ?
+                WHERE job_name = ? AND lease_token = ?
+                """, Timestamp.from(now), jobName, leaseToken) > 0;
     }
 
     @Override

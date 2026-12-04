@@ -7,9 +7,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Thuật toán tính điểm gợi ý bất động sản đa yếu tố (Multi-criteria Scoring Algorithm):
@@ -28,18 +30,42 @@ public class ThuatToanTinhDiemGoiY {
             ThongTinTinGoiY tin,
             ViTriToaDo toaDoNguoiDung,
             List<LichSuXem> lichSuTuongTac,
-            Map<java.util.UUID, ThongTinTinGoiY> mapTatCaTin,
+            Map<UUID, ThongTinTinGoiY> mapTatCaTin,
             Instant now
     ) {
-        BigDecimal diemSoThich = tinhDiemSoThichLichSu(tin, lichSuTuongTac, mapTatCaTin);
-        BigDecimal diemDoMoi = tinhDiemDoMoi(tin.ngayDang(), now);
-        BigDecimal diemKhoangCach = tinhDiemKhoangCach(tin.toaDo(), toaDoNguoiDung);
+        return tinhDiemNenLichSu(tin, lichSuTuongTac, List.of(), mapTatCaTin, now)
+                .multiply(new BigDecimal("0.70"))
+                .add(tinhDiemViTri(tin.toaDo(), toaDoNguoiDung).multiply(TRONG_SO_KHOANG_CACH))
+                .setScale(4, RoundingMode.HALF_UP);
+    }
 
-        BigDecimal diemTongHop = diemSoThich.multiply(TRONG_SO_SO_THICH)
-                .add(diemDoMoi.multiply(TRONG_SO_DO_MOI))
-                .add(diemKhoangCach.multiply(TRONG_SO_KHOANG_CACH));
+    /** Điểm lịch sử/độ mới độc lập GPS, được lưu làm điểm nền. */
+    public BigDecimal tinhDiemNenLichSu(
+            ThongTinTinGoiY tin,
+            List<LichSuXem> lichSuTuongTac,
+            Map<UUID, ThongTinTinGoiY> mapTatCaTin,
+            Instant now
+    ) {
+        return tinhDiemNenLichSu(tin, lichSuTuongTac, List.of(), mapTatCaTin, now);
+    }
 
-        return diemTongHop.setScale(4, RoundingMode.HALF_UP);
+    /** Điểm lịch sử/độ mới độc lập GPS, kết hợp cả lượt xem và danh sách tin yêu thích hiện hành. */
+    public BigDecimal tinhDiemNenLichSu(
+            ThongTinTinGoiY tin,
+            List<LichSuXem> lichSuTuongTac,
+            List<UUID> tinYeuThichIds,
+            Map<UUID, ThongTinTinGoiY> mapTatCaTin,
+            Instant now
+    ) {
+        BigDecimal preference = tinhDiemSoThichLichSu(tin, lichSuTuongTac, tinYeuThichIds, mapTatCaTin);
+        BigDecimal recency = tinhDiemDoMoi(tin.ngayDang(), now);
+        return preference.multiply(TRONG_SO_SO_THICH)
+                .add(recency.multiply(TRONG_SO_DO_MOI))
+                .divide(new BigDecimal("0.70"), 4, RoundingMode.HALF_UP);
+    }
+
+    public BigDecimal tinhDiemViTri(ViTriToaDo toaDoTin, ViTriToaDo toaDoNguoiDung) {
+        return tinhDiemKhoangCach(toaDoTin, toaDoNguoiDung).setScale(4, RoundingMode.HALF_UP);
     }
 
     /**
@@ -66,32 +92,42 @@ public class ThuatToanTinhDiemGoiY {
     private BigDecimal tinhDiemSoThichLichSu(
             ThongTinTinGoiY tin,
             List<LichSuXem> lichSuTuongTac,
-            Map<java.util.UUID, ThongTinTinGoiY> mapTatCaTin
+            List<UUID> tinYeuThichIds,
+            Map<UUID, ThongTinTinGoiY> mapTatCaTin
     ) {
-        if (lichSuTuongTac == null || lichSuTuongTac.isEmpty() || mapTatCaTin == null) {
-            return new BigDecimal("50.00"); // Điểm trung tính khi chưa có đủ dữ liệu
+        if (mapTatCaTin == null) {
+            return new BigDecimal("50.00");
         }
 
-        List<ThongTinTinGoiY> cacTinDaXem = lichSuTuongTac.stream()
-                .map(ls -> mapTatCaTin.get(ls.tinId()))
-                .filter(java.util.Objects::nonNull)
-                .toList();
+        List<ThongTinTinGoiY> cacTinTuongTac = new ArrayList<>();
+        if (lichSuTuongTac != null) {
+            lichSuTuongTac.stream()
+                    .map(ls -> mapTatCaTin.get(ls.tinId()))
+                    .filter(Objects::nonNull)
+                    .forEach(cacTinTuongTac::add);
+        }
+        if (tinYeuThichIds != null) {
+            tinYeuThichIds.stream()
+                    .map(mapTatCaTin::get)
+                    .filter(Objects::nonNull)
+                    .forEach(cacTinTuongTac::add);
+        }
 
-        if (cacTinDaXem.isEmpty()) {
+        if (cacTinTuongTac.isEmpty()) {
             return new BigDecimal("50.00");
         }
 
         // Tỷ lệ trùng loại BĐS
-        long soTinTrungLoai = cacTinDaXem.stream()
+        long soTinTrungLoai = cacTinTuongTac.stream()
                 .filter(t -> t.loaiBds() != null && t.loaiBds().equalsIgnoreCase(tin.loaiBds()))
                 .count();
-        double tiLeTrungLoai = (double) soTinTrungLoai / cacTinDaXem.size();
+        double tiLeTrungLoai = (double) soTinTrungLoai / cacTinTuongTac.size();
 
         // Tỷ lệ trùng khu vực
-        long soTinTrungKhuVuc = cacTinDaXem.stream()
+        long soTinTrungKhuVuc = cacTinTuongTac.stream()
                 .filter(t -> t.khuVuc() != null && t.khuVuc().equalsIgnoreCase(tin.khuVuc()))
                 .count();
-        double tiLeTrungKhuVuc = (double) soTinTrungKhuVuc / cacTinDaXem.size();
+        double tiLeTrungKhuVuc = (double) soTinTrungKhuVuc / cacTinTuongTac.size();
 
         // Điểm sở thích = 60% loại BĐS + 40% khu vực (quy về thang 100)
         double score = (tiLeTrungLoai * 60.0) + (tiLeTrungKhuVuc * 40.0);

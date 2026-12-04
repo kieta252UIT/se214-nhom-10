@@ -7,6 +7,7 @@ import com.realestates.backend.auth.dto.FieldErrorItem;
 import com.realestates.backend.auth.dto.GuiEmailKetQua;
 import com.realestates.backend.auth.exception.AuthValidationException;
 import com.realestates.backend.auth.exception.EmailAlreadyExistsException;
+import com.realestates.backend.wallet.domain.ViDienTuRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -16,7 +17,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Dịch vụ ứng dụng xử lý nghiệp vụ đăng ký tài khoản công khai (UC-25 / FR-15 / AC-15.1).
@@ -74,13 +78,27 @@ public class AuthRegistrationService {
 
     private final TaiKhoanRepository taiKhoanRepository;
     private final SupabaseAuthPort supabaseAuthPort;
+    private final ViDienTuRepository viDienTuRepository;
+    private final PlatformTransactionManager transactionManager;
 
     public AuthRegistrationService(
             TaiKhoanRepository taiKhoanRepository,
             SupabaseAuthPort supabaseAuthPort
     ) {
+        this(taiKhoanRepository, supabaseAuthPort, null, null);
+    }
+
+    @Autowired
+    public AuthRegistrationService(
+            TaiKhoanRepository taiKhoanRepository,
+            SupabaseAuthPort supabaseAuthPort,
+            @Autowired(required = false) ViDienTuRepository viDienTuRepository,
+            @Autowired(required = false) PlatformTransactionManager transactionManager
+    ) {
         this.taiKhoanRepository = taiKhoanRepository;
         this.supabaseAuthPort = supabaseAuthPort;
+        this.viDienTuRepository = viDienTuRepository;
+        this.transactionManager = transactionManager;
     }
 
     /**
@@ -231,7 +249,19 @@ public class AuthRegistrationService {
         }
 
         try {
-            taiKhoanRepository.save(taiKhoanMoi);
+            if (transactionManager != null) {
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    taiKhoanRepository.save(taiKhoanMoi);
+                    if (viDienTuRepository != null) {
+                        viDienTuRepository.createIfAbsent(taiKhoanMoi.getId());
+                    }
+                });
+            } else {
+                taiKhoanRepository.save(taiKhoanMoi);
+                if (viDienTuRepository != null) {
+                    viDienTuRepository.createIfAbsent(taiKhoanMoi.getId());
+                }
+            }
         } catch (RuntimeException ex) {
             supabaseAuthPort.deleteUserOnCompensation(registeredUser.supabaseAuthUserId());
             throw ex;

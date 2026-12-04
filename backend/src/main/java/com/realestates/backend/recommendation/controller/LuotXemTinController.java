@@ -2,6 +2,7 @@ package com.realestates.backend.recommendation.controller;
 
 import com.realestates.backend.auth.controller.AuthCsrfAndMeController;
 import com.realestates.backend.config.AuthSessionCookieConfig;
+import com.realestates.backend.listing.exception.ListingNotFoundException;
 import com.realestates.backend.recommendation.application.TuongTacApplicationService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
@@ -17,12 +18,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Controller ghi nhận lượt xem tin đăng theo chuẩn ma trận phân quyền Sprint 2 (#24)
- * và yêu cầu nghiệp vụ UC-03 / AC-03.2 / TS2-09:
- * POST /api/listings/{listingId}/views
+ * Controller ghi nhận lượt xem tin đăng theo Ma trận quyền #24 (UC-03, AC-03.2, S2-10).
+ * Endpoint chuẩn: POST /api/listings/{listingId}/views
  */
 @RestController
-@RequestMapping("/api/listings")
+@RequestMapping("/api/listings/{listingId}/views")
 public class LuotXemTinController {
 
     private final TuongTacApplicationService tuongTacApplicationService;
@@ -37,23 +37,31 @@ public class LuotXemTinController {
         this.authSessionCookieConfig = Objects.requireNonNull(authSessionCookieConfig, "authSessionCookieConfig không được null");
     }
 
-    @PostMapping("/{listingId}/views")
+    @PostMapping
     public ResponseEntity<Map<String, Object>> ghiNhanLuotXem(
             HttpServletRequest httpRequest,
-            @PathVariable UUID listingId
+            @PathVariable("listingId") String listingId
     ) {
+        UUID tinId;
+        try {
+            tinId = UUID.fromString(listingId);
+        } catch (IllegalArgumentException ex) {
+            throw new ListingNotFoundException();
+        }
+
         String sessionCookie = AuthCsrfAndMeController.docGiaTriCookie(
                 httpRequest,
                 authSessionCookieConfig.getSessionCookieName()
         );
 
-        boolean daGhiNhan = tuongTacApplicationService.ghiNhanTuongTac(sessionCookie, listingId);
+        tuongTacApplicationService.ghiNhanLuotXem(sessionCookie, tinId);
+
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.VARY, HttpHeaders.COOKIE)
                 .body(Map.of(
-                        "thanhCong", daGhiNhan,
-                        "thongDiep", daGhiNhan ? "Đã ghi nhận tương tác" : "Khách hoặc vai trò không ghi nhận lịch sử"
+                        "thanhCong", true,
+                        "thongDiep", "Đã ghi nhận lượt xem"
                 ));
     }
 }

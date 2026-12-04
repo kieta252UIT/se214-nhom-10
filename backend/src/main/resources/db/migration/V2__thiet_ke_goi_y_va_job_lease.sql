@@ -19,14 +19,12 @@ CREATE TABLE IF NOT EXISTS se214.diem_goi_y (
 CREATE INDEX IF NOT EXISTS ix_diem_goi_y_diem 
     ON se214.diem_goi_y(tai_khoan_id, diem DESC);
 
--- 2. BẢNG LỊCH SỬ TƯƠNG TÁC XEM TIN (TS2-09: Chống ghi nhận trùng trong cùng ngày theo giờ Việt Nam)
+-- 2. BẢNG LỊCH SỬ TƯƠNG TÁC XEM TIN
 CREATE TABLE IF NOT EXISTS se214.lich_su_xem (
     id uuid PRIMARY KEY,
     tai_khoan_id uuid NOT NULL REFERENCES se214.tai_khoan(id) ON DELETE CASCADE,
     tin_id uuid NOT NULL REFERENCES se214.tin_bat_dong_san(id) ON DELETE CASCADE,
-    thoi_diem_xem timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    ngay_xem date NOT NULL DEFAULT ((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date),
-    CONSTRAINT uq_lich_su_xem_ngay UNIQUE (tai_khoan_id, tin_id, ngay_xem)
+    thoi_diem_xem timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS ix_lich_su_xem_tai_khoan 
@@ -40,6 +38,5 @@ CREATE TABLE IF NOT EXISTS se214.job_lease (
     job_name text PRIMARY KEY,
     instance_id text NOT NULL,
     lease_until timestamptz NOT NULL,
-    last_heartbeat timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    last_processed_at timestamptz
+    last_heartbeat timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

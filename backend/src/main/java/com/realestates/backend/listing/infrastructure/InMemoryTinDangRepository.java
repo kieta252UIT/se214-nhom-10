@@ -13,6 +13,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
@@ -60,9 +62,15 @@ public class InMemoryTinDangRepository implements TinDangRepository {
     private final ConcurrentMap<String, KetQuaYeuCauGhi> yeuCauGhiTheoKhoa = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Integer> hanMucTheoThang = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, AuditLuuTru> auditTheoId = new ConcurrentHashMap<>();
+    private final List<BiConsumer<UUID, Instant>> xuLyKhiXoaTin = new CopyOnWriteArrayList<>();
 
     public InMemoryTinDangRepository(InMemoryAnhTinRepository anhTinRepository) {
         this.anhTinRepository = Objects.requireNonNull(anhTinRepository, "anhTinRepository không được null");
+    }
+
+    public void dangKyXuLyKhiXoaTin(BiConsumer<UUID, Instant> listener) {
+        Objects.requireNonNull(listener, "listener không được null");
+        xuLyKhiXoaTin.add(listener);
     }
 
     @Override
@@ -156,6 +164,10 @@ public class InMemoryTinDangRepository implements TinDangRepository {
 
     public Optional<TinLuuTru> timTinTheoId(UUID tinId) {
         return Optional.ofNullable(tinTheoId.get(tinId));
+    }
+
+    public List<TinLuuTru> layTatCaTin() {
+        return List.copyOf(tinTheoId.values());
     }
 
     public Optional<PhienBanLuuTru> timPhienBanTheoId(UUID phienBanId) {
@@ -282,6 +294,9 @@ public class InMemoryTinDangRepository implements TinDangRepository {
                 tin.phienBanDaDuyetId(),
                 phienBanCapNhatMoi
         ));
+        for (BiConsumer<UUID, Instant> listener : xuLyKhiXoaTin) {
+            listener.accept(duLieu.tinId(), duLieu.thoiDiem());
+        }
 
         TinGhiKetQua ketQua = new TinGhiKetQua(
                 duLieu.tinId(),
@@ -418,5 +433,13 @@ public class InMemoryTinDangRepository implements TinDangRepository {
                 })
                 .filter(Objects::nonNull)
                 .toList();
+    }
+
+    public synchronized List<TinLuuTru> docTatCaTin() {
+        return List.copyOf(tinTheoId.values());
+    }
+
+    public synchronized Optional<PhienBanLuuTru> docPhienBan(UUID phienBanId) {
+        return phienBanId == null ? Optional.empty() : Optional.ofNullable(phienBanTheoId.get(phienBanId));
     }
 }

@@ -122,9 +122,20 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
         List<Object> params = new ArrayList<>();
         params.add(Timestamp.from(now));
 
+        if (tieuChi != null) {
+            sql.append("""
+                     AND NOT EXISTS (
+                         SELECT 1 FROM se214.goi_day_tin g
+                         WHERE g.tin_id = t.id
+                           AND g.trang_thai = 'dang_hoat_dong'
+                           AND g.het_han_luc > ?
+                     )""");
+            params.add(Timestamp.from(now));
+        }
+
         buildFilterSql(sql, params, tieuChi);
 
-        sql.append(" ORDER BY t.ngay_dang DESC LIMIT 200");
+        sql.append(" ORDER BY t.ngay_dang DESC");
         List<ThongTinTinGoiY> danhSach = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
         return locTheoGiaNeuCo(danhSach, tieuChi);
     }
@@ -163,7 +174,6 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
         buildFilterSql(sql, params, tieuChi);
 
-        sql.append(" LIMIT 50");
         List<ThongTinTinGoiY> danhSach = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
         return locTheoGiaNeuCo(danhSach, tieuChi);
     }
@@ -204,37 +214,21 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
             params.add(tieuChi.khuVuc());
         }
 
-        // Lọc giá trực tiếp trên SQL trước khi giới hạn ORDER BY ... LIMIT 200
-        // để tránh trường hợp 200 tin mới ngoài khoảng giá đẩy mất tin cũ đúng giá.
-        if (tieuChi.giaMinVnd() != null && tieuChi.giaMinVnd().compareTo(BigDecimal.ZERO) > 0) {
-            sql.append("""
-                     AND (CASE pb.don_vi_gia
-                            WHEN 'vnd_tong' THEN pb.gia_goc
-                            WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
-                            WHEN 'vnd_thang' THEN pb.gia_goc
-                            WHEN 'vnd_ngay' THEN pb.gia_goc * 30
-                            WHEN 'vnd_nam' THEN pb.gia_goc / 12.0
-                            WHEN 'vnd_m2_ngay' THEN (pb.gia_goc * 30) * pb.dien_tich_m2
-                            WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
-                            ELSE pb.gia_goc
-                         END) >= ?
-            """);
+        String giaTongSql = """
+                ROUND(CASE pb.don_vi_gia
+                    WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
+                    WHEN 'vnd_ngay' THEN pb.gia_goc * 30
+                    WHEN 'vnd_nam' THEN pb.gia_goc / 12
+                    WHEN 'vnd_m2_ngay' THEN pb.gia_goc * pb.dien_tich_m2 * 30
+                    WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
+                    ELSE pb.gia_goc
+                END, 2)""";
+        if (tieuChi.giaMinVnd() != null) {
+            sql.append(" AND ").append(giaTongSql).append(" >= ?");
             params.add(tieuChi.giaMinVnd());
         }
-
-        if (tieuChi.giaMaxVnd() != null && tieuChi.giaMaxVnd().compareTo(BigDecimal.ZERO) > 0) {
-            sql.append("""
-                     AND (CASE pb.don_vi_gia
-                            WHEN 'vnd_tong' THEN pb.gia_goc
-                            WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
-                            WHEN 'vnd_thang' THEN pb.gia_goc
-                            WHEN 'vnd_ngay' THEN pb.gia_goc * 30
-                            WHEN 'vnd_nam' THEN pb.gia_goc / 12.0
-                            WHEN 'vnd_m2_ngay' THEN (pb.gia_goc * 30) * pb.dien_tich_m2
-                            WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
-                            ELSE pb.gia_goc
-                         END) <= ?
-            """);
+        if (tieuChi.giaMaxVnd() != null) {
+            sql.append(" AND ").append(giaTongSql).append(" <= ?");
             params.add(tieuChi.giaMaxVnd());
         }
     }

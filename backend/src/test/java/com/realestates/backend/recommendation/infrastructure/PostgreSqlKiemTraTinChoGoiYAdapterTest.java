@@ -27,7 +27,7 @@ class PostgreSqlKiemTraTinChoGoiYAdapterTest {
     }
 
     @Test
-    @DisplayName("Review Point 3: Truy vấn lọc giá trực tiếp trong SQL trước mệnh đề LIMIT 200")
+    @DisplayName("Lọc giá và loại tài trợ trong SQL trước khi xếp hạng toàn bộ tập đủ điều kiện")
     void testLocGiaTruocKhiLimit200TrongSql() {
         ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Object[]> paramsCaptor = ArgumentCaptor.forClass(Object[].class);
@@ -56,8 +56,10 @@ class PostgreSqlKiemTraTinChoGoiYAdapterTest {
 
         // 2. Lọc giá phải nằm TRƯỚC ORDER BY và LIMIT 200
         int idxCaseGia = generatedSql.indexOf("CASE pb.don_vi_gia");
-        int idxOrderBy = generatedSql.indexOf("ORDER BY t.ngay_dang DESC LIMIT 200");
-        assertTrue(idxCaseGia < idxOrderBy, "Mệnh đề lọc giá phải nằm trước ORDER BY ... LIMIT 200");
+        int idxOrderBy = generatedSql.indexOf("ORDER BY t.ngay_dang DESC");
+        assertTrue(idxCaseGia < idxOrderBy, "Mệnh đề lọc giá phải nằm trước sắp xếp");
+        assertTrue(generatedSql.contains("AND NOT EXISTS"), "Tin tài trợ cần bị loại trước xếp hạng tự nhiên");
+        assertFalse(generatedSql.contains("LIMIT 200"), "Không cắt danh sách trước khi xếp hạng");
 
         // 3. Tham số giá phải được truyền vào params
         boolean coGiaMin = false;
