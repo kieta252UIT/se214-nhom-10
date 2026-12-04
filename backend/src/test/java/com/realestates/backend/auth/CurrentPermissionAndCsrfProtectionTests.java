@@ -628,6 +628,10 @@ class CurrentPermissionAndCsrfProtectionTests {
         assertThat(MaTranQuyenSprint1.duocPhepTheoVaiTro(VaiTroTaiKhoan.KIEM_DUYET_VIEN, ThaoTacNghiepVu.KICH_HOAT_GOI_DAY_TIN)).isFalse();
         assertThat(MaTranQuyenSprint1.duocPhepTheoVaiTro(VaiTroTaiKhoan.KIEM_DUYET_VIEN, ThaoTacNghiepVu.XEM_VA_XU_LY_BAO_CAO_VI_PHAM)).isTrue();
         assertThat(MaTranQuyenSprint1.duocPhepTheoVaiTro(VaiTroTaiKhoan.QUAN_TRI_VIEN, ThaoTacNghiepVu.XEM_VA_XU_LY_BAO_CAO_VI_PHAM)).isFalse();
+        assertThat(MaTranQuyenSprint1.duocPhepTheoVaiTro(null, ThaoTacNghiepVu.GHI_NHAN_LUOT_XEM_TIN)).isFalse();
+        assertThat(MaTranQuyenSprint1.duocPhepTheoVaiTro(VaiTroTaiKhoan.NGUOI_DUNG, ThaoTacNghiepVu.GHI_NHAN_LUOT_XEM_TIN)).isTrue();
+        assertThat(MaTranQuyenSprint1.duocPhepTheoVaiTro(VaiTroTaiKhoan.KIEM_DUYET_VIEN, ThaoTacNghiepVu.GHI_NHAN_LUOT_XEM_TIN)).isFalse();
+        assertThat(MaTranQuyenSprint1.duocPhepTheoVaiTro(VaiTroTaiKhoan.QUAN_TRI_VIEN, ThaoTacNghiepVu.GHI_NHAN_LUOT_XEM_TIN)).isFalse();
     }
 
     // =========================================================================

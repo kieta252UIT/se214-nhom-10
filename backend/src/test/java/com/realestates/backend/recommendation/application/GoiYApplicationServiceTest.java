@@ -18,6 +18,8 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
@@ -331,5 +333,358 @@ class GoiYApplicationServiceTest {
         assertEquals(GoiYApplicationService.NGU_CANH_C3_NGUOI_DUNG_KHONG_GPS, res.nguCanh());
         assertTrue(res.dungViTriMacDinh());
         assertEquals(1, res.tongSoTuNhien());
+    }
+
+    @Test
+    @DisplayName("Review 4: Khi job lỗi dùng chung dù kho điểm vẫn đọc được -> fallback gần trước mới sau và giữ BR-01/BR-06")
+    void testJobLoiDungChungDuKhoDiemDocDuoc_DungFallbackVaGiuBR01BR06() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie")).thenReturn(Optional.of(principal));
+
+        UUID tinGan = UUID.randomUUID();
+        UUID tinXa = UUID.randomUUID();
+        UUID tinViPham = UUID.randomUUID();
+        UUID tinTaiTro = UUID.randomUUID();
+
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinGan, UUID.randomUUID(), "Tin gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minus(2, ChronoUnit.DAYS), null, "da_duyet", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinXa, UUID.randomUUID(), "Tin xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Can Gio",
+                new ViTriToaDo(new BigDecimal("10.4000"), new BigDecimal("106.9000")),
+                now.minus(1, ChronoUnit.HOURS), null, "da_duyet", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinViPham, UUID.randomUUID(), "Tin vi phạm", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "bi_go_vi_pham", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinTaiTro, UUID.randomUUID(), "Tin tài trợ", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", true
+        ));
+
+        // Kho điểm vẫn đọc được bình thường (tinXa có điểm nền cao hơn tinGan)
+        diemGoiYRepository.save(new DiemGoiY(userId, tinGan, new BigDecimal("10"), now.minusSeconds(120)));
+        diemGoiYRepository.save(new DiemGoiY(userId, tinXa, new BigDecimal("99"), now.minusSeconds(120)));
+
+        var leaseRepo = new com.realestates.backend.recommendation.infrastructure.InMemoryJobLeaseRepository();
+        String tok = leaseRepo.acquireLeaseToken(JobTinhDiemGoiYNenService.TEN_JOB, "w1",
+                java.time.Duration.ofMinutes(2), now.minusSeconds(60)).orElseThrow();
+        leaseRepo.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, tok, now.minusSeconds(60));
+        leaseRepo.recordFailure(JobTinhDiemGoiYNenService.TEN_JOB, tok, now.minusSeconds(10));
+
+        GoiYApplicationService service = new GoiYApplicationService(
+                permissionService, kiemTraTinAdapter, diemGoiYRepository, leaseRepo, thuatToanTinhDiem, fixedClock, random
+        );
+        GoiYResponse res = service.layGoiY("valid-cookie", null);
+
+        assertEquals(List.of(tinGan, tinXa), res.goiYTuNhien().stream().map(t -> t.tinId()).toList());
+        assertTrue(res.goiYTuNhien().stream().noneMatch(t -> t.tinId().equals(tinViPham)));
+        assertEquals(List.of(tinTaiTro), res.duocTaiTro().stream().map(t -> t.tinId()).toList());
+    }
+
+    @Test
+    @DisplayName("Review 6: Adapter in-memory đọc trạng thái tin, chủ tin và gói thật ngay sau khi thay đổi")
+    void testInMemoryAdapterDocTrangThaiThat_NgaySauKhiDuyetKhoaHoacHetHanGoi() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie")).thenReturn(Optional.of(principal));
+
+        var taiKhoanRepo = new com.realestates.backend.auth.infrastructure.InMemoryTaiKhoanRepository();
+        var anhRepo = new com.realestates.backend.listing.infrastructure.InMemoryAnhTinRepository();
+        var tinRepo = new com.realestates.backend.listing.infrastructure.InMemoryTinDangRepository(anhRepo);
+        var goiRepo = new com.realestates.backend.wallet.infrastructure.InMemoryGoiDayTinRepository();
+        var realAdapter = new InMemoryKiemTraTinChoGoiYAdapter(tinRepo, taiKhoanRepo, goiRepo);
+
+        UUID ownerId = UUID.randomUUID();
+        taiKhoanRepo.save(com.realestates.backend.auth.domain.TaiKhoan.taoNguoiDungDaXacMinh(
+                ownerId, UUID.randomUUID(), "owner@example.test", "Chủ tin", "0901234567", now));
+        UUID anhId = UUID.randomUUID();
+        anhRepo.luuAnhTam(anhId, ownerId, "tmp/a.jpg", "pub/a.jpg",
+                com.realestates.backend.listing.domain.DinhDangAnh.JPEG, 1024L);
+        var noiDung = new com.realestates.backend.listing.domain.NoiDungTinDauVao(
+                "Tin thật", "Mô tả tin thật",
+                com.realestates.backend.listing.domain.LoaiGiaoDich.BAN,
+                com.realestates.backend.listing.domain.LoaiBds.CAN_HO,
+                new BigDecimal("2000000000"),
+                com.realestates.backend.listing.domain.DonViGiaTin.VND_TONG,
+                new BigDecimal("50"), "123 Lê Lợi", "quan_1", "10.77", "106.70");
+        var taoTin = tinRepo.taoTinMoiTrongTransaction(
+                new com.realestates.backend.listing.domain.TinDangRepository.DuLieuTaoTin(
+                        ownerId, noiDung, List.of(anhId), "dat",
+                        java.time.LocalDate.of(2026, 11, 24), now, "INTENT_REC", "hash", "{}"));
+
+        // Lưu sẵn điểm nền cũ cho tin
+        diemGoiYRepository.save(new DiemGoiY(userId, taoTin.tinId(), new BigDecimal("95"), now));
+        GoiYApplicationService service = new GoiYApplicationService(
+                permissionService, realAdapter, diemGoiYRepository, thuatToanTinhDiem, fixedClock, random);
+
+        // 1. Khi tin chưa duyệt (cho_duyet) -> không xuất hiện dù có điểm nền cao
+        assertTrue(service.layGoiY("valid-cookie", null).goiYTuNhien().isEmpty());
+
+        // 2. Sau khi duyệt tin + gán gói đẩy tin còn hạn -> xuất hiện ở khu vực Được tài trợ
+        tinRepo.datTrangThaiTinChoTest(taoTin.tinId(), "da_duyet", taoTin.phienBanHienTaiId());
+        var goiActive = com.realestates.backend.wallet.domain.GoiDayTin.taoMoiDangHoatDong(
+                taoTin.tinId(), java.time.Duration.ofHours(1), now);
+        goiRepo.save(goiActive);
+        assertEquals(1, service.layGoiY("valid-cookie", null).tongSoTaiTro());
+
+        // 3. Khi gói hết hạn -> chuyển về danh sách Tự nhiên
+        goiRepo.save(goiActive.chuyenHetHan());
+        GoiYResponse afterExpire = service.layGoiY("valid-cookie", null);
+        assertEquals(0, afterExpire.tongSoTaiTro());
+        assertEquals(1, afterExpire.tongSoTuNhien());
+
+        // 4. Khi chủ tin bị khóa -> biến mất khỏi gợi ý dù điểm nền cũ vẫn còn
+        taiKhoanRepo.save(taiKhoanRepo.findById(ownerId).orElseThrow()
+                .capNhatTrangThai(com.realestates.backend.auth.domain.TrangThaiTaiKhoan.BI_KHOA, now));
+        assertEquals(0, service.layGoiY("valid-cookie", null).tongSoTuNhien());
+    }
+
+    @Test
+    @DisplayName("Review 2: Chạy job rồi đổi GPS sang Hà Nội -> tin tại Hà Nội đứng đầu nhờ cộng điểm vị trí ở bước đọc")
+    void testChayJobRoiDoiGpsSangHaNoi_DiemNenDocLapViTriCongVoiDiemViTriTaiThoiDiemDoc() {
+        UUID userId = UUID.randomUUID();
+        PrincipalPhienHienTai principal = new PrincipalPhienHienTai(
+                UUID.randomUUID(), userId, "hash", "user@example.com", "User", "0900000000",
+                VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true, 0L
+        );
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+
+        UUID tinTphcm = UUID.randomUUID();
+        UUID tinHaNoi = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinTphcm, UUID.randomUUID(), "Căn hộ TP.HCM", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Quận 1", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinHaNoi, UUID.randomUUID(), "Căn hộ Hà Nội", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Hoàn Kiếm", "Quan 1",
+                new ViTriToaDo(new BigDecimal("21.0285"), new BigDecimal("105.8542")),
+                now.minus(5, ChronoUnit.DAYS), null, "da_duyet", "hoat_dong", false
+        ));
+
+        var leaseRepo = new com.realestates.backend.recommendation.infrastructure.InMemoryJobLeaseRepository();
+        var lichSuRepo = new com.realestates.backend.recommendation.infrastructure.InMemoryLichSuXemRepository();
+        lichSuRepo.save(new com.realestates.backend.recommendation.domain.LichSuXem(
+                UUID.randomUUID(), userId, tinTphcm, now.minusSeconds(10)));
+
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepo, lichSuRepo, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, fixedClock, "worker-gps"
+        );
+        assertTrue(jobService.chayJobTinhDiemNen(java.time.Duration.ofMinutes(5)).thanhCong());
+
+        // Đổi GPS sang Hà Nội -> tin Hà Nội cùng nhóm phải đứng đầu dù tin TP.HCM mới hơn 5 ngày (điểm nền cao hơn nhẹ)
+        GoiYApplicationService service = new GoiYApplicationService(
+                permissionService, kiemTraTinAdapter, diemGoiYRepository,
+                leaseRepo, thuatToanTinhDiem, fixedClock, random
+        );
+        GoiYResponse res = service.layGoiY("valid-cookie",
+                new GoiYQueryRequest(new BigDecimal("21.0285"), new BigDecimal("105.8542"),
+                        null, null, null, null, null, null));
+        assertEquals(2, res.tongSoTuNhien());
+        assertEquals(tinHaNoi, res.goiYTuNhien().getFirst().tinId());
+    }
+
+    @Test
+    @DisplayName("Review 3: Kho điểm có dữ liệu nhưng chưa có checkpoint thành công -> dùng fallback gần trước, mới sau và giữ lọc BR-01/BR-06")
+    void testThieuCheckpoint_DungFallbackGanTruocMoiSauVaGiuBR01BR06() {
+        UUID userId = UUID.randomUUID();
+        PrincipalPhienHienTai principal = new PrincipalPhienHienTai(
+                UUID.randomUUID(), userId, "hash", "user@example.com", "User", "0900000000",
+                VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true, 0L
+        );
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+
+        UUID tinGan = UUID.randomUUID();
+        UUID tinXa = UUID.randomUUID();
+        UUID tinBiGo = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinGan, UUID.randomUUID(), "Tin gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinXa, UUID.randomUUID(), "Tin xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Can Gio",
+                new ViTriToaDo(new BigDecimal("10.4000"), new BigDecimal("106.9000")),
+                now, null, "da_duyet", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinBiGo, UUID.randomUUID(), "Tin bị gỡ", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "bi_go_vi_pham", "hoat_dong", false
+        ));
+        diemGoiYRepository.save(new DiemGoiY(userId, tinXa, new BigDecimal("99"), now));
+        diemGoiYRepository.save(new DiemGoiY(userId, tinGan, new BigDecimal("10"), now));
+        diemGoiYRepository.save(new DiemGoiY(userId, tinBiGo, new BigDecimal("100"), now));
+
+        // Kho lease trống hoàn toàn (chưa có checkpoint thành công)
+        var emptyLeaseRepo = new com.realestates.backend.recommendation.infrastructure.InMemoryJobLeaseRepository();
+        GoiYApplicationService service = new GoiYApplicationService(
+                permissionService, kiemTraTinAdapter, diemGoiYRepository,
+                emptyLeaseRepo, thuatToanTinhDiem, fixedClock, random
+        );
+
+        GoiYResponse res = service.layGoiY("valid-cookie", null);
+        assertEquals(2, res.tongSoTuNhien());
+        assertEquals(tinGan, res.goiYTuNhien().getFirst().tinId());
+        assertFalse(res.goiYTuNhien().stream().anyMatch(item -> item.tinId().equals(tinBiGo)));
+    }
+
+    @Test
+    @DisplayName("Review Điểm 6: Cùng người dùng, điểm nền khác nhau nhưng đổi GPS đủ để đảo thứ tự")
+    void testDiemNenLichSuKetHopGpsMoiDeDoiThuTu() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+        UUID nearA = UUID.randomUUID();
+        UUID nearB = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(nearA, UUID.randomUUID(), "A", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ A", "Quan 1", new ViTriToaDo(new BigDecimal("10.70"), new BigDecimal("106.60")),
+                now, null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(nearB, UUID.randomUUID(), "B", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ B", "Quan 1", new ViTriToaDo(new BigDecimal("10.90"), new BigDecimal("106.80")),
+                now, null, "da_duyet", "hoat_dong", false));
+        diemGoiYRepository.save(new DiemGoiY(userId, nearA, new BigDecimal("70"), now));
+        diemGoiYRepository.save(new DiemGoiY(userId, nearB, new BigDecimal("80"), now));
+
+        var leaseRepo = new com.realestates.backend.recommendation.infrastructure.InMemoryJobLeaseRepository();
+        String token = leaseRepo.acquireLeaseToken(JobTinhDiemGoiYNenService.TEN_JOB, "worker",
+                java.time.Duration.ofMinutes(2), now).orElseThrow();
+        leaseRepo.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, token, now);
+        leaseRepo.releaseLeaseWithToken(JobTinhDiemGoiYNenService.TEN_JOB, token, now);
+
+        GoiYApplicationService service = new GoiYApplicationService(permissionService, kiemTraTinAdapter,
+                diemGoiYRepository, leaseRepo, thuatToanTinhDiem, fixedClock, random);
+        var first = service.layGoiY("valid-cookie", new GoiYQueryRequest(
+                new BigDecimal("10.70"), new BigDecimal("106.60"), null, null, null, null, null, 10));
+        var second = service.layGoiY("valid-cookie", new GoiYQueryRequest(
+                new BigDecimal("10.90"), new BigDecimal("106.80"), null, null, null, null, null, 10));
+
+        assertEquals(nearA, first.goiYTuNhien().getFirst().tinId());
+        assertEquals(nearB, second.goiYTuNhien().getFirst().tinId());
+    }
+
+    @Test
+    @DisplayName("Review Điểm 7: GPS ngoài miền, thiếu 1 trục tọa độ, hoặc khoảng giá âm/đảo cận trả 400 DU_LIEU_KHONG_HOP_LE")
+    void testTieuChiSaiTra400DuLieuKhongHopLe() {
+        var ex1 = assertThrows(com.realestates.backend.auth.exception.AuthValidationException.class,
+                () -> goiYApplicationService.layGoiY(null, new GoiYQueryRequest(
+                        new BigDecimal("1e1000"), new BigDecimal("106.7"), null, null, null, null, null, 10)));
+        assertEquals("DU_LIEU_KHONG_HOP_LE", ex1.getMaLoi());
+
+        var ex2 = assertThrows(com.realestates.backend.auth.exception.AuthValidationException.class,
+                () -> goiYApplicationService.layGoiY(null, new GoiYQueryRequest(
+                        new BigDecimal("10.7"), null, null, null, null, null, null, 10)));
+        assertEquals("DU_LIEU_KHONG_HOP_LE", ex2.getMaLoi());
+
+        var ex3 = assertThrows(com.realestates.backend.auth.exception.AuthValidationException.class,
+                () -> goiYApplicationService.layGoiY(null, new GoiYQueryRequest(
+                        null, null, null, null, new BigDecimal("5000000000"), new BigDecimal("1000000000"), null, 10)));
+        assertEquals("DU_LIEU_KHONG_HOP_LE", ex3.getMaLoi());
+    }
+
+    @Test
+    @DisplayName("Review Điểm 8: Có sẵn điểm nền, job lỗi vẫn kích hoạt fallback gần trước, mới sau")
+    void testJobLoiVanDungFallbackDuCoDiemCu() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+        UUID near = UUID.randomUUID();
+        UUID far = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(near, UUID.randomUUID(), "Gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(far, UUID.randomUUID(), "Xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Can Gio", new ViTriToaDo(new BigDecimal("10.40"), new BigDecimal("106.90")),
+                now, null, "da_duyet", "hoat_dong", false));
+
+        // Kho điểm vẫn đọc được và tin xa có điểm cũ cao hơn
+        diemGoiYRepository.save(new DiemGoiY(userId, near, new BigDecimal("20"), now.minusSeconds(120)));
+        diemGoiYRepository.save(new DiemGoiY(userId, far, new BigDecimal("95"), now.minusSeconds(120)));
+
+        var leaseRepo = new com.realestates.backend.recommendation.infrastructure.InMemoryJobLeaseRepository();
+        String t1 = leaseRepo.acquireLeaseToken(JobTinhDiemGoiYNenService.TEN_JOB, "w1",
+                java.time.Duration.ofMinutes(2), now.minusSeconds(120)).orElseThrow();
+        leaseRepo.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, t1, now.minusSeconds(120));
+        leaseRepo.recordFailure(JobTinhDiemGoiYNenService.TEN_JOB, t1, now.minusSeconds(30));
+
+        GoiYApplicationService service = new GoiYApplicationService(permissionService, kiemTraTinAdapter,
+                diemGoiYRepository, leaseRepo, thuatToanTinhDiem, fixedClock, random);
+        GoiYResponse res = service.layGoiY("valid-cookie", new GoiYQueryRequest(null, null, null, null, null, null, null, 10));
+
+        assertEquals(near, res.goiYTuNhien().getFirst().tinId());
+    }
+
+    @Test
+    @DisplayName("Review Điểm 4: Điểm công thức cũ (phienBanCongThuc=1) dùng fallback tự nhiên, không cộng GPS thêm lần nữa")
+    void testDiemCongThucCuDungFallbackVaKhongCongGpsLanHai() {
+        UUID near = UUID.randomUUID();
+        UUID far = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(near, UUID.randomUUID(), "Gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", new ViTriToaDo(new BigDecimal("10.77"), new BigDecimal("106.70")),
+                now, null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(far, UUID.randomUUID(), "Xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Can Gio", new ViTriToaDo(new BigDecimal("10.40"), new BigDecimal("106.90")),
+                now, null, "da_duyet", "hoat_dong", false));
+
+        // Điểm cũ (phienBanCongThuc=1) cho tin xa cao hơn tin gần
+        diemGoiYRepository.save(new DiemGoiY(userId, near, new BigDecimal("20"), now, DiemGoiY.PHIEN_BAN_CONG_THUC_CU));
+        diemGoiYRepository.save(new DiemGoiY(userId, far, new BigDecimal("95"), now, DiemGoiY.PHIEN_BAN_CONG_THUC_CU));
+
+        GoiYResponse res = goiYApplicationService.layGoiY("valid-cookie", new GoiYQueryRequest(null, null, null, null, null, null, null, 10));
+
+        assertEquals(near, res.goiYTuNhien().getFirst().tinId());
+    }
+
+    @Test
+    @DisplayName("Review 4: Một điểm công thức cũ của tin đã ẩn không kéo cả tài khoản về fallback")
+    void testDiemCuCuaTinDaAnKhongKeoCaTaiKhoanVeFallback() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+        UUID hidden = UUID.randomUUID();
+        UUID near = UUID.randomUUID();
+        UUID far = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(hidden, UUID.randomUUID(), "Tin đã ẩn", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_an", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(near, UUID.randomUUID(), "Gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", new ViTriToaDo(new BigDecimal("10.77"), new BigDecimal("106.70")),
+                now, null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(far, UUID.randomUUID(), "Xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Can Gio", new ViTriToaDo(new BigDecimal("10.40"), new BigDecimal("106.90")),
+                now, null, "da_duyet", "hoat_dong", false));
+
+        // Tin đã ẩn vẫn còn điểm v1 cũ, nhưng các tin công khai đã có điểm v2 mới (far > near)
+        diemGoiYRepository.save(new DiemGoiY(userId, hidden, new BigDecimal("88"), now.minusSeconds(300), DiemGoiY.PHIEN_BAN_CONG_THUC_CU));
+        diemGoiYRepository.save(new DiemGoiY(userId, near, new BigDecimal("20"), now, DiemGoiY.PHIEN_BAN_CONG_THUC_DOC_LAP_GPS));
+        diemGoiYRepository.save(new DiemGoiY(userId, far, new BigDecimal("95"), now, DiemGoiY.PHIEN_BAN_CONG_THUC_DOC_LAP_GPS));
+
+        GoiYResponse res = goiYApplicationService.layGoiY("valid-cookie", new GoiYQueryRequest(null, null, null, null, null, null, null, 10));
+
+        assertEquals(far, res.goiYTuNhien().getFirst().tinId());
     }
 }
