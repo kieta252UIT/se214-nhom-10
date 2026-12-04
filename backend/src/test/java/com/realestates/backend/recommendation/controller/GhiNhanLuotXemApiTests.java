@@ -90,7 +90,7 @@ class GhiNhanLuotXemApiTests {
                 new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
                 NOW, null, "da_duyet", "bi_khoa", false));
 
-        lichSuXemRepository = new InMemoryLichSuXemRepository(kiemTraTinAdapter);
+        lichSuXemRepository = new InMemoryLichSuXemRepository();
         TuongTacApplicationService service = new TuongTacApplicationService(
                 permissionAndCsrfService, lichSuXemRepository, kiemTraTinAdapter, Clock.fixed(NOW, ZoneOffset.UTC));
 

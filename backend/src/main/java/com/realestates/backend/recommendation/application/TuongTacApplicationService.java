@@ -64,10 +64,13 @@ public class TuongTacApplicationService {
                         taiKhoanLienQuanIds,
                         () -> null,
                         listingId,
-                        null,
+                        ignored -> {},
                         Map.of(),
                         (principal, lockedAccounts) -> {
                             Instant now = clock.instant();
+                            if (!kiemTraTinPort.kiemTraTinHopLeCongKhai(listingId, now)) {
+                                throw new ListingNotFoundException();
+                            }
                             LichSuXem lichSu = LichSuXem.taoMoi(principal.getTaiKhoanId(), listingId, now);
                             if (!lichSuXemRepository.saveIfTinCongKhai(lichSu, lockedAccounts)) {
                                 throw new ListingNotFoundException();
@@ -77,7 +80,7 @@ public class TuongTacApplicationService {
                 );
             } catch (ChuTinChuaDuocKhoaException ex) {
                 if (daThuLai) {
-                    throw new ListingNotFoundException();
+                    throw ex;
                 }
                 taiKhoanLienQuanIds = List.of(ex.getChuTinId());
             }

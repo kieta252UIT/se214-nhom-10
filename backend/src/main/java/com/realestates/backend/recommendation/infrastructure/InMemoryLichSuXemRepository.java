@@ -5,6 +5,8 @@ import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -100,6 +102,18 @@ public class InMemoryLichSuXemRepository implements LichSuXemRepository {
     }
 
     @Override
+    public List<LichSuXem> findByTaiKhoanIdTrongKhoang(UUID taiKhoanId, Instant tuThoiDiem, Instant denThoiDiem) {
+        if (taiKhoanId == null || tuThoiDiem == null || denThoiDiem == null) {
+            return List.of();
+        }
+        return store.stream()
+                .filter(ls -> ls.taiKhoanId().equals(taiKhoanId))
+                .filter(ls -> !ls.thoiDiemXem().isBefore(tuThoiDiem) && !ls.thoiDiemXem().isAfter(denThoiDiem))
+                .sorted(java.util.Comparator.comparing(LichSuXem::thoiDiemXem).reversed())
+                .toList();
+    }
+
+    @Override
     public List<UUID> findTaiKhoanCoTuongTacTrongKhoang(Instant tuThoiDiem, Instant denThoiDiem) {
         if (tuThoiDiem == null || denThoiDiem == null) {
             return List.of();
@@ -112,8 +126,34 @@ public class InMemoryLichSuXemRepository implements LichSuXemRepository {
     }
 
     @Override
+    public List<UUID> findTaiKhoanCoTuongTacHetHan30Ngay(Instant tuThoiDiemHetHan, Instant denThoiDiemHetHan) {
+        if (tuThoiDiemHetHan == null || denThoiDiemHetHan == null) {
+            return List.of();
+        }
+        return store.stream()
+                .filter(ls -> !ls.thoiDiemXem().isBefore(tuThoiDiemHetHan) && ls.thoiDiemXem().isBefore(denThoiDiemHetHan))
+                .map(LichSuXem::taiKhoanId)
+                .distinct()
+                .toList();
+    }
+
+    @Override
+    public Map<UUID, Instant> findMaxThoiDiemXemTruoc(Instant mocHetHan) {
+        if (mocHetHan == null) {
+            return Map.of();
+        }
+        Map<UUID, Instant> result = new LinkedHashMap<>();
+        for (LichSuXem ls : store) {
+            if (ls.taiKhoanId() != null && ls.thoiDiemXem() != null && ls.thoiDiemXem().isBefore(mocHetHan)) {
+                result.merge(ls.taiKhoanId(), ls.thoiDiemXem(), (a, b) -> a.isAfter(b) ? a : b);
+            }
+        }
+        return result;
+    }
+
+    @Override
     public Map<UUID, Long> findTaiKhoanCanTinhDiem() {
-        return Map.copyOf(taiKhoanCanTinh);
+        return new LinkedHashMap<>(taiKhoanCanTinh);
     }
 
     @Override

@@ -183,6 +183,17 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     }
 
     @Override
+    public boolean renewLeaseWithToken(String jobName, String leaseToken, Duration duration, Instant now) {
+        Instant leaseUntil = now.plus(duration);
+        int rows = jdbcTemplate.update("""
+                UPDATE se214.job_lease
+                SET lease_until = ?, last_heartbeat = ?
+                WHERE job_name = ? AND lease_token = ? AND lease_until > ?
+                """, Timestamp.from(leaseUntil), Timestamp.from(now), jobName, leaseToken, Timestamp.from(now));
+        return rows > 0;
+    }
+
+    @Override
     public Optional<JobLease> findByName(String jobName) {
         String sql = "SELECT job_name, instance_id, lease_until, last_heartbeat, last_processed_at FROM se214.job_lease WHERE job_name = ?";
         List<JobLease> list = jdbcTemplate.query(sql, ROW_MAPPER, jobName);

@@ -9,6 +9,7 @@ import com.realestates.backend.recommendation.infrastructure.InMemoryDiemGoiYRep
 import com.realestates.backend.recommendation.infrastructure.InMemoryJobLeaseRepository;
 import com.realestates.backend.recommendation.infrastructure.InMemoryKiemTraTinChoGoiYAdapter;
 import com.realestates.backend.recommendation.infrastructure.InMemoryLichSuXemRepository;
+import com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort;
 import com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort.ThongTinTinGoiY;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -125,6 +126,296 @@ class JobTinhDiemGoiYNenServiceTest {
     }
 
     @Test
+    @DisplayName("Duy trì cập nhật 5 phút kết hợp cửa sổ 30 ngày: Chỉ user có tương tác trong 5 phút được tính, và chỉ tương tác trong 30 ngày được xét")
+    void testDuyTriCapNhat5Phut_VaTinhDiemTrongCuaSo30Ngay() {
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, fixedClock, "worker-node-2"
+        );
+
+        UUID userA = UUID.randomUUID();
+        UUID userB = UUID.randomUUID();
+
+        UUID tinCanHoQ1 = UUID.randomUUID();
+        UUID tinBietThuCuChi = UUID.randomUUID();
+
+        // Tin 1: Căn hộ Quận 1 (hợp lệ công khai)
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinCanHoQ1, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+
+        // Tin 2: Biệt thự Củ Chi (hợp lệ công khai)
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinBietThuCuChi, UUID.randomUUID(), "Biệt thự Củ Chi", "Mô tả", "ban", "biet_thu",
+                new BigDecimal("5000000000"), "vnd_tong", new BigDecimal("5000000000"),
+                BigDecimal.ZERO, new BigDecimal("200"), "Địa chỉ", "Cu Chi",
+                new ViTriToaDo(new BigDecimal("11.0000"), new BigDecimal("106.5000")), now, null, "da_duyet", "hoat_dong", false
+        ));
+
+        // User B:
+        // Chỉ có tương tác cách đây 20 phút (ngoài cửa sổ 5 phút, không nằm trong hàng đợi chờ tính)
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userB, tinCanHoQ1, now.minus(20, ChronoUnit.MINUTES)));
+        lichSuXemRepository.xacNhanDaTinhDiem(lichSuXemRepository.findTaiKhoanCanTinhDiem());
+
+        // User A:
+        // 1. Tương tác mới: Xem Căn hộ Q1 cách đây 3 phút (trong cửa sổ 5 phút)
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userA, tinCanHoQ1, now.minus(3, ChronoUnit.MINUTES)));
+        // 2. Tương tác cũ: Xem Biệt thự Củ Chi cách đây 45 ngày (quá hạn cửa sổ 30 ngày)
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userA, tinBietThuCuChi, now.minus(45, ChronoUnit.DAYS)));
+
+        // Kích hoạt chu kỳ chạy job không tham số (mặc định 5 phút & 30 ngày)
+        var ketQua = jobService.chayJobTinhDiemNen();
+
+        assertTrue(ketQua.thanhCong());
+        assertEquals(1, ketQua.soUserDaTinh(), "Chỉ có userA được tính vì có tương tác mới trong 5 phút");
+        assertEquals(2, ketQua.soDiemDaLuu(), "Đã lưu 2 điểm gợi ý nền cho 2 tin của userA");
+
+        // Lấy điểm nền của userA
+        var diemTinCanHoQ1 = diemGoiYRepository.findByTaiKhoanIdAndTinId(userA, tinCanHoQ1);
+        var diemTinBietThuCuChi = diemGoiYRepository.findByTaiKhoanIdAndTinId(userA, tinBietThuCuChi);
+
+        assertTrue(diemTinCanHoQ1.isPresent());
+        assertTrue(diemTinBietThuCuChi.isPresent());
+
+        // Do tương tác 45 ngày trước của Biệt thự Củ Chi bị loại khỏi cửa sổ 30 ngày,
+        // hồ sơ sở thích của userA là 100% can_ho tại Quan 1 -> Tin Căn hộ Q1 phải có điểm cao hơn nhiều
+        assertTrue(diemTinCanHoQ1.get().diem().compareTo(diemTinBietThuCuChi.get().diem()) > 0);
+
+        // User B không có tương tác mới trong 5 phút nên không phát sinh điểm nền mới
+        List<DiemGoiY> diemUserB = diemGoiYRepository.findByTaiKhoanId(userB);
+        assertTrue(diemUserB.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Review 1: Tính điểm nhóm từ đủ > 100 lượt xem trong 30 ngày kể cả khi tin đã xem nằm ngoài tập ứng viên")
+    void testTinhDiemNhomTuDu101LuotXemVaTinNgoaiTapUngVien() {
+        UUID userId = UUID.randomUUID();
+        UUID tinUngVienCanHo = UUID.randomUUID();
+        UUID tinUngVienDatNen = UUID.randomUUID();
+        UUID tinCuNgoaiTap = UUID.randomUUID();
+
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinUngVienCanHo, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinUngVienDatNen, UUID.randomUUID(), "Đất nền Thủ Đức", "Mô tả", "ban", "dat_nen",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Thu Duc",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+
+        ThongTinTinGoiY tinNgoaiTap = new ThongTinTinGoiY(
+                tinCuNgoaiTap, UUID.randomUUID(), "Căn hộ cũ ngoài tập 200", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minus(60, ChronoUnit.DAYS), null, "da_duyet", "hoat_dong", false
+        );
+
+        java.util.Map<UUID, ThongTinTinGoiY> tinNgoaiTapMap = new java.util.LinkedHashMap<>();
+        java.util.List<UUID> datNenIds = new java.util.ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            UUID id = UUID.randomUUID();
+            datNenIds.add(id);
+            tinNgoaiTapMap.put(id, new ThongTinTinGoiY(
+                    id, UUID.randomUUID(), "Đất nền ngoài tập " + i, "Mô tả", "ban", "dat_nen",
+                    new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"),
+                    BigDecimal.ZERO, new BigDecimal("100"), "Địa chỉ", "Thu Duc",
+                    ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minus(60, ChronoUnit.DAYS), null, "da_duyet", "hoat_dong", false
+            ));
+        }
+        java.util.List<UUID> canHoNgoaiTapIds = new java.util.ArrayList<>();
+        for (int i = 0; i < 105; i++) {
+            UUID id = i == 0 ? tinCuNgoaiTap : UUID.randomUUID();
+            canHoNgoaiTapIds.add(id);
+            tinNgoaiTapMap.put(id, new ThongTinTinGoiY(
+                    id, UUID.randomUUID(), "Căn hộ ngoài tập " + i, "Mô tả", "ban", "can_ho",
+                    new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                    BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                    ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minus(60, ChronoUnit.DAYS), null, "da_duyet", "hoat_dong", false
+            ));
+        }
+
+        var portCoTinNgoaiTap = new KiemTraTinChoGoiYPort() {
+            @Override
+            public List<ThongTinTinGoiY> layDanhSachTinCongKhaiHopLe(com.realestates.backend.recommendation.domain.TieuChiGoiY tc, Instant n) {
+                return kiemTraTinAdapter.layDanhSachTinCongKhaiHopLe(tc, n);
+            }
+            @Override
+            public List<ThongTinTinGoiY> layDanhSachTinTaiTroHopLe(com.realestates.backend.recommendation.domain.TieuChiGoiY tc, Instant n) {
+                return kiemTraTinAdapter.layDanhSachTinTaiTroHopLe(tc, n);
+            }
+            @Override
+            public boolean kiemTraTinHopLeCongKhai(UUID tinId, Instant n) {
+                return kiemTraTinAdapter.kiemTraTinHopLeCongKhai(tinId, n);
+            }
+            @Override
+            public java.util.Map<UUID, ThongTinTinGoiY> layThongTinTinTheoIds(java.util.Collection<UUID> tinIds) {
+                var map = new java.util.LinkedHashMap<UUID, ThongTinTinGoiY>();
+                for (UUID id : tinIds) {
+                    ThongTinTinGoiY info = tinNgoaiTapMap.get(id);
+                    if (info != null) {
+                        map.put(id, info);
+                    }
+                }
+                return map;
+            }
+        };
+
+        // 100 lượt xem mới hơn ở dat_nen/Thu Duc và 105 lượt xem cách đây 29 ngày ở can_ho/Quan 1 (ngoài tập ứng viên)
+        for (int i = 0; i < 100; i++) {
+            lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, datNenIds.get(i), now.minusSeconds(120 + i)));
+        }
+        for (int i = 0; i < 105; i++) {
+            lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, canHoNgoaiTapIds.get(i), now.minus(29, ChronoUnit.DAYS).minusSeconds(i)));
+        }
+
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, portCoTinNgoaiTap,
+                thuatToanTinhDiem, fixedClock, "worker-full-history"
+        );
+        var res = jobService.chayJobTinhDiemNen();
+        assertTrue(res.thanhCong());
+
+        // 105 lượt xem can_ho/Quan 1 > 100 lượt xem dat_nen/Thu Duc -> điểm can_ho phải cao hơn dat_nen
+        BigDecimal diemCanHo = diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinUngVienCanHo).orElseThrow().diem();
+        BigDecimal diemDatNen = diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinUngVienDatNen).orElseThrow().diem();
+        assertTrue(diemCanHo.compareTo(diemDatNen) > 0,
+                "Phải tính đủ > 100 lượt xem trong 30 ngày kể cả tin nằm ngoài tập ứng viên");
+    }
+
+    @Test
+    @DisplayName("Review 2: Tương tác vừa rời khỏi cửa sổ 30 ngày tự kích hoạt tính lại dù không có lượt xem mới")
+    void testTuongTacRoiCuaSo30Ngay_TuTinhLaiDuKhongCoLuotXemMoi() {
+        UUID userId = UUID.randomUUID();
+        UUID tinCanHo = UUID.randomUUID();
+        UUID tinDatNen = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinCanHo, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinDatNen, UUID.randomUUID(), "Đất nền Thủ Đức", "Mô tả", "ban", "dat_nen",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Thu Duc",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+
+        // Lượt xem lúc now - 30 ngày + 30 giây (còn hiệu lực tại now)
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, tinCanHo,
+                now.minus(30, ChronoUnit.DAYS).plusSeconds(30)));
+        JobTinhDiemGoiYNenService jobAtNow = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, fixedClock, "worker-1"
+        );
+        assertTrue(jobAtNow.chayJobTinhDiemNen().thanhCong());
+        BigDecimal diemKhiConHieuLuc = diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinCanHo).orElseThrow().diem();
+
+        // Tiến đồng hồ thêm 2 phút -> lượt xem rơi khỏi cửa sổ 30 ngày, không có lượt xem mới
+        Instant sauKhiHetHan = now.plus(2, ChronoUnit.MINUTES);
+        JobTinhDiemGoiYNenService jobSauHetHan = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, Clock.fixed(sauKhiHetHan, ZoneOffset.UTC), "worker-2"
+        );
+        var res2 = jobSauHetHan.chayJobTinhDiemNen();
+        assertTrue(res2.thanhCong());
+        assertEquals(1, res2.soUserDaTinh(), "Phải tính lại khi tương tác vừa rời khỏi cửa sổ 30 ngày");
+        BigDecimal diemSauHetHan = diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinCanHo).orElseThrow().diem();
+        assertTrue(diemSauHetHan.compareTo(diemKhiConHieuLuc) < 0,
+                "Điểm sở thích phải giảm về mức trung tính khi tín hiệu 30 ngày hết hạn");
+    }
+
+    @Test
+    @DisplayName("Review 3: scheduledRun() khi lượt trước mất thời gian vẫn không bỏ sót tương tác giữa hai nhịp")
+    void testScheduledRunKhongBoSotTuongTacKhiLuotTruocTre() {
+        UUID userId = UUID.randomUUID();
+        UUID tinId = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinId, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
+        ));
+
+        var mutableNow = new java.util.concurrent.atomic.AtomicReference<>(now);
+        Clock movingClock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return mutableNow.get(); }
+        };
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, movingClock, "worker-sched"
+        );
+
+        // Nhịp 1 chạy lúc T0
+        jobService.scheduledRun();
+        // Tương tác xảy ra ở giây thứ 10 sau khi lượt đầu bắt đầu
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, tinId, now.plusSeconds(10)));
+        // Nhịp 2 chạy trễ sau 5 phút 20 giây
+        mutableNow.set(now.plusSeconds(320));
+        jobService.scheduledRun();
+
+        assertFalse(diemGoiYRepository.findByTaiKhoanId(userId).isEmpty(),
+                "Tương tác ở giây thứ 10 không được bị bỏ sót dù nhịp 2 chạy sau 5 phút 20 giây");
+    }
+
+    @Test
+    @DisplayName("Review 1: Có checkpoint sẵn và tương tác đã hết hạn 31 ngày trước khi nâng cấp vẫn phải tính lại điểm cũ 99")
+    void testNangCapCoCheckpointSanVaTuongTacHetHanTruocCheckpoint_VanTinhLaiDiem() {
+        UUID userId = UUID.randomUUID();
+        UUID tinCanHo = UUID.randomUUID();
+        UUID tinDatNen = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinCanHo, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minus(40, ChronoUnit.DAYS), null, "da_duyet", "hoat_dong", false
+        ));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinDatNen, UUID.randomUUID(), "Đất nền Q9", "Mô tả", "ban", "dat_nen",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Thu Duc",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minus(40, ChronoUnit.DAYS), null, "da_duyet", "hoat_dong", false
+        ));
+
+        // Lượt xem cách đây 31 ngày, điểm cũ 99 lưu từ 2 ngày trước, V11 đưa vào hàng đợi và có checkpoint từ 1 phút trước
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, tinCanHo, now.minus(31, ChronoUnit.DAYS)));
+        lichSuXemRepository.xacNhanDaTinhDiem(java.util.Map.of(userId, 1L));
+        diemGoiYRepository.save(new DiemGoiY(userId, tinCanHo, new BigDecimal("99.00"), now.minus(2, ChronoUnit.DAYS)));
+        diemGoiYRepository.danhDauCanTinhLai(userId, now.minusSeconds(60));
+        String token = leaseRepository.acquireLeaseToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, "old-worker", Duration.ofMinutes(2), now.minusSeconds(120)).orElseThrow();
+        leaseRepository.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, token, now.minusSeconds(60));
+        leaseRepository.releaseLeaseWithToken(JobTinhDiemGoiYNenService.TEN_JOB, token, now.minusSeconds(60));
+
+        var spyLichSu = org.mockito.Mockito.spy(lichSuXemRepository);
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepository, spyLichSu, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, fixedClock, "worker-upgrade"
+        );
+        var res = jobService.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertTrue(res.thanhCong());
+        assertEquals(1, res.soUserDaTinh());
+        BigDecimal diemMoi = diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinCanHo).orElseThrow().diem();
+        assertTrue(diemMoi.compareTo(new BigDecimal("99.00")) < 0,
+                "Điểm cũ 99 phải được tính lại khi nâng cấp V11 đưa tài khoản vào hàng đợi");
+        org.mockito.Mockito.verify(spyLichSu, org.mockito.Mockito.never()).findMaxThoiDiemXemTruoc(org.mockito.Mockito.any());
+
+        // Lượt chạy sau với hàng đợi trống không quét lại toàn bộ lịch sử > 30 ngày
+        var res2 = jobService.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertTrue(res2.thanhCong());
+        assertEquals(0, res2.soUserDaTinh());
+    }
+
+    @Test
     @DisplayName("Review Điểm 2: Người dùng chỉ có yêu thích (chưa có lượt xem) vẫn được đánh dấu tính lại và tính điểm theo sở thích")
     void testNguoiDungChiCoYeuThichChuaCoLuotXemVanDuocTinhDiem() {
         var yeuThichRepo = new com.realestates.backend.favorite.infrastructure.InMemoryYeuThichRepository();
@@ -134,7 +425,6 @@ class JobTinhDiemGoiYNenServiceTest {
         UUID tinCanHoQ1 = UUID.randomUUID();
         UUID tinCanHoQ1Khac = UUID.randomUUID();
         UUID tinDatNenCanGio = UUID.randomUUID();
-
         kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
                 tinCanHoQ1, UUID.randomUUID(), "Căn hộ Q1 A", "Mô tả", "ban", "can_ho",
                 new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
@@ -222,6 +512,55 @@ class JobTinhDiemGoiYNenServiceTest {
         assertEquals(2, ketQua.soUserDaTinh());
         assertFalse(diemGoiYRepository.findByTaiKhoanId(userA).isEmpty());
         assertFalse(diemGoiYRepository.findByTaiKhoanId(userB).isEmpty());
+        assertTrue(lichSuXemRepository.findTaiKhoanCanTinhDiem().isEmpty());
+    }
+
+    @Test
+    @DisplayName("PR28 P1: Lượt xem sau mốc now không bị xóa dấu chờ ở nhịp 1 và được tính ở nhịp 2 cùng user B")
+    void testNhipSauKhongMatDauChoKhiLuotXemPhatSinhSauMocNow() {
+        Instant moc1000 = Instant.parse("2026-11-24T10:00:00Z");
+        Instant moc1001 = Instant.parse("2026-11-24T10:00:01Z");
+        Instant moc1005 = Instant.parse("2026-11-24T10:05:00Z");
+
+        UUID userA = UUID.randomUUID();
+        UUID userB = UUID.randomUUID();
+        UUID tinCanHo = UUID.randomUUID();
+        UUID tinNhaPho = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinCanHo, UUID.randomUUID(), "Căn hộ A", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2500000000"), "vnd_tong", new BigDecimal("2500000000"),
+                BigDecimal.ZERO, new BigDecimal("60"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, moc1000.minusSeconds(3600), null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinNhaPho, UUID.randomUUID(), "Nhà phố B", "Mô tả", "ban", "nha_rieng",
+                new BigDecimal("4500000000"), "vnd_tong", new BigDecimal("4500000000"),
+                BigDecimal.ZERO, new BigDecimal("80"), "Địa chỉ", "Quan 7",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, moc1000.minusSeconds(3600), null, "da_duyet", "hoat_dong", false));
+
+        // User A có lượt xem lúc 10:00:01 trong khi nhịp 1 chạy tại mốc 10:00:00
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userA, tinCanHo, moc1001));
+
+        JobTinhDiemGoiYNenService jobNhip1 = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, Clock.fixed(moc1000, ZoneOffset.UTC), "worker-1");
+        var res1 = jobNhip1.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertTrue(res1.thanhCong());
+        // Dấu chờ của A chưa được xóa vì lượt xem 10:00:01 > mốc 10:00:00
+        assertTrue(lichSuXemRepository.findTaiKhoanCanTinhDiem().containsKey(userA));
+        BigDecimal diemTruocCuaA = diemGoiYRepository.findByTaiKhoanIdAndTinId(userA, tinCanHo)
+                .map(DiemGoiY::diem).orElse(BigDecimal.ZERO);
+
+        // Nhịp 2 tại 10:05:00 có thêm B trong hàng đợi: cả A và B đều được tính đủ và xóa dấu chờ
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userB, tinNhaPho, moc1005.minusSeconds(60)));
+        JobTinhDiemGoiYNenService jobNhip2 = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, Clock.fixed(moc1005, ZoneOffset.UTC), "worker-2");
+        var res2 = jobNhip2.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertTrue(res2.thanhCong());
+        assertEquals(2, res2.soUserDaTinh());
+        BigDecimal diemSauCuaA = diemGoiYRepository.findByTaiKhoanIdAndTinId(userA, tinCanHo)
+                .map(DiemGoiY::diem).orElseThrow();
+        assertTrue(diemSauCuaA.compareTo(diemTruocCuaA) > 0, "Điểm của A phải phản ánh lượt xem 10:00:01 ở nhịp 2");
         assertTrue(lichSuXemRepository.findTaiKhoanCanTinhDiem().isEmpty());
     }
 }

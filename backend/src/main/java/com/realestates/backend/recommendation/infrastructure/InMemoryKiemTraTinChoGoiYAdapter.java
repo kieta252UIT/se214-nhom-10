@@ -11,6 +11,7 @@ import com.realestates.backend.recommendation.domain.ViTriToaDo;
 import com.realestates.backend.wallet.domain.GoiDayTinRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,6 +103,21 @@ public class InMemoryKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort {
         }
         return tatCaTin(now).stream()
                 .anyMatch(t -> t.tinId().equals(tinId) && t.hopLeCongKhaiBR01());
+    }
+
+    @Override
+    public Map<UUID, ThongTinTinGoiY> layThongTinTinTheoIds(Collection<UUID> tinIds) {
+        if (tinIds == null || tinIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, ThongTinTinGoiY> result = new LinkedHashMap<>();
+        Instant now = Instant.now();
+        for (ThongTinTinGoiY item : tatCaTin(now)) {
+            if (tinIds.contains(item.tinId())) {
+                result.put(item.tinId(), item);
+            }
+        }
+        return result;
     }
 
     private List<ThongTinTinGoiY> tatCaTin(Instant now) {

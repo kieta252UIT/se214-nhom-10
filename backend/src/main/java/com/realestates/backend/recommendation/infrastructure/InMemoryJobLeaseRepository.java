@@ -138,6 +138,16 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     }
 
     @Override
+    public synchronized boolean renewLeaseWithToken(String jobName, String leaseToken, Duration duration, Instant now) {
+        JobLease current = store.get(jobName);
+        if (current != null && current.conHieuLuc(now) && leaseToken != null && leaseToken.equals(tokens.get(jobName))) {
+            store.put(jobName, new JobLease(jobName, current.instanceId(), now.plus(duration), now, current.lastProcessedAt()));
+            return true;
+        }
+        return false;
+    }
+
+    @Override
     public synchronized Optional<JobLease> findByName(String jobName) {
         return Optional.ofNullable(store.get(jobName));
     }

@@ -27,10 +27,29 @@ public interface LichSuXemRepository {
     List<LichSuXem> findByTaiKhoanId(UUID taiKhoanId);
 
     /**
+     * Lấy lịch sử tương tác của người dùng trong khoảng thời gian xác định (cửa sổ trượt 30 ngày).
+     */
+    List<LichSuXem> findByTaiKhoanIdTrongKhoang(UUID taiKhoanId, Instant tuThoiDiem, Instant denThoiDiem);
+
+    /**
      * Tìm danh sách các tài khoản có phát sinh tương tác trong khoảng thời gian xác định
-     * (phục vụ quét cửa sổ 5 phút của job nền theo AC-03.2 & Q28).
+     * (phục vụ quét cửa sổ cập nhật của job nền theo AC-03.2 & Q28).
      */
     List<UUID> findTaiKhoanCoTuongTacTrongKhoang(Instant tuThoiDiem, Instant denThoiDiem);
+
+    /**
+     * Tìm các tài khoản có tương tác vừa hết hạn khỏi cửa sổ 30 ngày trong khoảng [tuThoiDiemHetHan, denThoiDiemHetHan).
+     */
+    default List<UUID> findTaiKhoanCoTuongTacHetHan30Ngay(Instant tuThoiDiemHetHan, Instant denThoiDiemHetHan) {
+        return List.of();
+    }
+
+    /**
+     * Tìm thời điểm tương tác muộn nhất trước mốc hết hạn 30 ngày cho các tài khoản có lịch sử cũ.
+     */
+    default Map<UUID, Instant> findMaxThoiDiemXemTruoc(Instant mocHetHan) {
+        return Map.of();
+    }
 
     default Map<UUID, Long> findTaiKhoanCanTinhDiem() {
         return Map.of();
@@ -43,6 +62,7 @@ public interface LichSuXemRepository {
         private final UUID chuTinId;
 
         public ChuTinChuaDuocKhoaException(UUID chuTinId) {
+            super("Chủ tin chưa được khóa trước khi kiểm tra BR-01");
             this.chuTinId = chuTinId;
         }
 

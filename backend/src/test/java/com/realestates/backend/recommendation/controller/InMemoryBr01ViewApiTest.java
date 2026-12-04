@@ -71,7 +71,7 @@ class InMemoryBr01ViewApiTest {
         InMemoryKiemTraTinChoGoiYAdapter adapter = new InMemoryKiemTraTinChoGoiYAdapter(
                 tinDangRepo, taiKhoanRepo, goiDayTinRepo
         );
-        InMemoryLichSuXemRepository lichSuXemRepo = new InMemoryLichSuXemRepository(adapter);
+        InMemoryLichSuXemRepository lichSuXemRepo = new InMemoryLichSuXemRepository();
         TuongTacApplicationService tuongTacService = new TuongTacApplicationService(
                 permissionService, lichSuXemRepo, adapter, fixedClock
         );
