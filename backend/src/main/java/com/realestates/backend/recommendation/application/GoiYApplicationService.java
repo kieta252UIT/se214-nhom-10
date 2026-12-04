@@ -127,13 +127,31 @@ public class GoiYApplicationService {
                 ? new TieuChiGoiY(null, null, null, null, null)
                 : new TieuChiGoiY(query.loaiBds(), query.loaiGiaoDich(), query.giaMin(), query.giaMax(), query.khuVuc());
 
-        // 5. Truy vấn danh sách tin công khai hợp lệ (BR-01)
+        // 5. Đọc dữ liệu và gom thành một ảnh chụp nhất quán theo tinId trước khi phân loại (BR-01 & BR-06)
         List<ThongTinTinGoiY> danhSachTinCongKhai = kiemTraTinPort.layDanhSachTinCongKhaiHopLe(tieuChi, now);
+        List<ThongTinTinGoiY> danhSachTinTaiTro = kiemTraTinPort.layDanhSachTinTaiTroHopLe(tieuChi, now);
+        Map<UUID, ThongTinTinGoiY> anhChupTin = new java.util.LinkedHashMap<>();
+        if (danhSachTinCongKhai != null) {
+            for (ThongTinTinGoiY tin : danhSachTinCongKhai) {
+                if (tin != null && tin.tinId() != null && tin.hopLeCongKhaiBR01()) {
+                    anhChupTin.put(tin.tinId(), tin);
+                }
+            }
+        }
+        if (danhSachTinTaiTro != null) {
+            for (ThongTinTinGoiY tin : danhSachTinTaiTro) {
+                if (tin != null && tin.tinId() != null && tin.hopLeCongKhaiBR01()) {
+                    anhChupTin.put(tin.tinId(), tin);
+                }
+            }
+        }
 
-        // BR-06: Loại bỏ các tin có gói tài trợ đang hiệu lực khỏi danh sách gợi ý tự nhiên
-        List<ThongTinTinGoiY> danhSachTuNhienHopLe = danhSachTinCongKhai.stream()
+        // BR-06: Phân loại tách biệt hai tập không giao nhau từ cùng ảnh chụp trước khi xếp hạng và lấy mẫu
+        List<ThongTinTinGoiY> danhSachTuNhienHopLe = anhChupTin.values().stream()
                 .filter(t -> !t.coGoiTaiTroHieuLuc())
-                .filter(ThongTinTinGoiY::hopLeCongKhaiBR01)
+                .toList();
+        List<ThongTinTinGoiY> danhSachTaiTroHopLe = anhChupTin.values().stream()
+                .filter(ThongTinTinGoiY::coGoiTaiTroHieuLuc)
                 .toList();
 
         // 6. Xếp hạng danh sách gợi ý tự nhiên
@@ -146,8 +164,8 @@ public class GoiYApplicationService {
                 limit
         );
 
-        // 7. Truy vấn khu vực Được tài trợ riêng biệt (BR-06: Ngẫu nhiên tối đa 5 tin)
-        List<TinGoiYItemDto> danhSachTaiTro = layKhuVucDuocTaiTro(tieuChi, toaDoApDung, now);
+        // 7. Lấy mẫu khu vực Được tài trợ từ cùng ảnh chụp (BR-06: Ngẫu nhiên tối đa 5 tin)
+        List<TinGoiYItemDto> danhSachTaiTro = chonNgauNhienKhuVucDuocTaiTro(danhSachTaiTroHopLe, toaDoApDung);
 
         return new GoiYResponse(
                 danhSachTuNhien,
@@ -300,18 +318,7 @@ public class GoiYApplicationService {
                 .toList();
     }
 
-    private List<TinGoiYItemDto> layKhuVucDuocTaiTro(TieuChiGoiY tieuChi, ViTriToaDo toaDoApDung, Instant now) {
-        List<ThongTinTinGoiY> danhSachTaiTro = kiemTraTinPort.layDanhSachTinTaiTroHopLe(tieuChi, now);
-        if (danhSachTaiTro.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        // BR-01: Lọc tại thời điểm đọc chỉ giữ tin thỏa BR-01 và có gói đang hoạt động
-        List<ThongTinTinGoiY> danhSachHopLe = danhSachTaiTro.stream()
-                .filter(ThongTinTinGoiY::hopLeCongKhaiBR01)
-                .filter(ThongTinTinGoiY::coGoiTaiTroHieuLuc)
-                .toList();
-
+    private List<TinGoiYItemDto> chonNgauNhienKhuVucDuocTaiTro(List<ThongTinTinGoiY> danhSachHopLe, ViTriToaDo toaDoApDung) {
         if (danhSachHopLe.isEmpty()) {
             return Collections.emptyList();
         }

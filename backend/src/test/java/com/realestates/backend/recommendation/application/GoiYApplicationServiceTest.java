@@ -687,4 +687,47 @@ class GoiYApplicationServiceTest {
 
         assertEquals(far, res.goiYTuNhien().getFirst().tinId());
     }
+
+    @Test
+    @DisplayName("PR28 P2: Hai danh sách tự nhiên và tài trợ không giao nhau khi trạng thái gói thay đổi giữa lúc đọc")
+    void testKhongGiaoNhauKhiTrangThaiGoiThayDoiGiuaHaiLanDoc() {
+        UUID tinX = UUID.randomUUID();
+        UUID ownerX = UUID.randomUUID();
+        UUID tinThuong = UUID.randomUUID();
+        ThongTinTinGoiY tinXThuong = new ThongTinTinGoiY(
+                tinX, ownerX, "Tin X", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", false);
+        ThongTinTinGoiY tinXTaiTro = new ThongTinTinGoiY(
+                tinX, ownerX, "Tin X", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", true);
+        ThongTinTinGoiY tinKhac = new ThongTinTinGoiY(
+                tinThuong, UUID.randomUUID(), "Tin thường", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1200000000"), "vnd_tong", new BigDecimal("1200000000"), BigDecimal.ZERO,
+                new BigDecimal("60"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now.minusSeconds(60), null, "da_duyet", "hoat_dong", false);
+
+        var port = mock(com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort.class);
+        when(port.layDanhSachTinCongKhaiHopLe(any(), any())).thenReturn(List.of(tinXThuong, tinKhac));
+        when(port.layDanhSachTinTaiTroHopLe(any(), any())).thenReturn(List.of(tinXTaiTro));
+
+        GoiYApplicationService service = new GoiYApplicationService(
+                permissionService, port, diemGoiYRepository,
+                thuatToanTinhDiem, fixedClock, new Random(1));
+
+        GoiYResponse res = service.layGoiY(null, new GoiYQueryRequest(null, null, null, null, null, null, null, 20));
+        List<UUID> tuNhienIds = res.goiYTuNhien().stream()
+                .map(com.realestates.backend.recommendation.dto.TinGoiYItemDto::tinId)
+                .toList();
+        List<UUID> taiTroIds = res.duocTaiTro().stream()
+                .map(com.realestates.backend.recommendation.dto.TinGoiYItemDto::tinId)
+                .toList();
+
+        assertTrue(taiTroIds.contains(tinX));
+        assertFalse(tuNhienIds.contains(tinX), "Tin đã kích hoạt gói không được xuất hiện ở cả hai khu vực");
+        assertTrue(tuNhienIds.contains(tinThuong));
+    }
 }

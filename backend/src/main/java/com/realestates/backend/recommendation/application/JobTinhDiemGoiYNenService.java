@@ -39,6 +39,7 @@ public class JobTinhDiemGoiYNenService {
     public static final String TEN_JOB = "JOB_TINH_DIEM_GOI_Y";
     public static final Duration CUA_SO_CAP_NHAT_MAC_DINH_5_PHUT = Duration.ofMinutes(5);
     public static final Duration CUA_SO_LICH_SU_MAC_DINH_30_NGAY = Duration.ofDays(30);
+    private static final Instant MOC_SAU_CUNG = Instant.parse("9999-12-31T23:59:59Z");
     private static final Logger log = LoggerFactory.getLogger(JobTinhDiemGoiYNenService.class);
 
     private final JobLeaseRepository jobLeaseRepository;
@@ -101,7 +102,7 @@ public class JobTinhDiemGoiYNenService {
      * Thực hiện một chu kỳ chạy tính điểm nền (được gọi từ Spring @Scheduled mỗi phút hoặc gọi thủ công / test).
      */
     public KetQuaChayJob chayJobTinhDiemNen(Duration cuaSoCapNhatTuongTac) {
-        Instant now = clock.instant();
+        Instant thoiDiemBatDau = clock.instant();
         String leaseToken = null;
 
         try {
@@ -110,7 +111,7 @@ public class JobTinhDiemGoiYNenService {
                     TEN_JOB,
                     instanceId,
                     Duration.ofMinutes(2),
-                    now
+                    thoiDiemBatDau
             );
 
             if (leaseTokenOpt.isEmpty()) {
@@ -120,7 +121,11 @@ public class JobTinhDiemGoiYNenService {
             final String activeToken = leaseTokenOpt.get();
             leaseToken = activeToken;
 
-            // 2. Xác định mốc quét từ checkpoint bền vững và hàng đợi goi_y_tai_khoan_can_tinh
+            // 2. Đọc phiên bản hàng đợi trước khi chốt mốc trên (now) để mọi dấu đã đọc đều nằm trong phạm vi tính
+            Map<UUID, Long> taiKhoanCanTinhTuDiem = diemGoiYRepository.findTaiKhoanCanTinhLai();
+            Map<UUID, Long> taiKhoanCanTinhTuXem = lichSuXemRepository.findTaiKhoanCanTinhDiem();
+            Instant now = clock.instant();
+
             Optional<Instant> mocXuLyCuOpt = jobLeaseRepository.findLastProcessedAt(TEN_JOB);
             Instant tuThoiDiemQuet;
             if (mocXuLyCuOpt.isPresent() && mocXuLyCuOpt.get() != null) {
@@ -130,8 +135,6 @@ public class JobTinhDiemGoiYNenService {
                 tuThoiDiemQuet = now.minus(cuaSoQuet);
             }
 
-            Map<UUID, Long> taiKhoanCanTinhTuDiem = diemGoiYRepository.findTaiKhoanCanTinhLai();
-            Map<UUID, Long> taiKhoanCanTinhTuXem = lichSuXemRepository.findTaiKhoanCanTinhDiem();
             Set<UUID> tapUserCanTinh = new LinkedHashSet<>();
             tapUserCanTinh.addAll(taiKhoanCanTinhTuDiem.keySet());
             tapUserCanTinh.addAll(taiKhoanCanTinhTuXem.keySet());
@@ -212,9 +215,18 @@ public class JobTinhDiemGoiYNenService {
                 }
             }
 
+            // Chỉ xác nhận những dấu chờ đã được tính đầy đủ đến mốc now (không xóa dấu của dữ liệu phát sinh sau now)
+            Set<UUID> taiKhoanCoDauSauMoc = new HashSet<>(
+                    diemGoiYRepository.findTaiKhoanCanTinhLaiTrongKhoang(now.plusNanos(1), MOC_SAU_CUNG)
+            );
             Map<UUID, Long> daTinhTuDiem = new LinkedHashMap<>();
             Map<UUID, Long> daTinhTuXem = new LinkedHashMap<>();
             for (UUID userId : danhSachUserId) {
+                boolean coDuLieuChuaTinhSauMoc = taiKhoanCoDauSauMoc.contains(userId)
+                        || !lichSuXemRepository.findByTaiKhoanIdTrongKhoang(userId, now.plusNanos(1), MOC_SAU_CUNG).isEmpty();
+                if (coDuLieuChuaTinhSauMoc) {
+                    continue;
+                }
                 Long verDiem = taiKhoanCanTinhTuDiem.get(userId);
                 if (verDiem != null) {
                     daTinhTuDiem.put(userId, verDiem);

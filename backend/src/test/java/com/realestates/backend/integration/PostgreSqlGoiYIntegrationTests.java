@@ -450,6 +450,68 @@ class PostgreSqlGoiYIntegrationTests {
         assertThat(diemFavTin.get().diem()).isGreaterThan(diemOtherTin.get().diem());
     }
 
+    @Test
+    @DisplayName("PR28 P1: Test PostgreSQL 2 nhịp với A (xem lúc 10:00:01 khi job chốt 10:00:00) và B ở nhịp kế tiếp")
+    void twoBeatsKeepQueueMarkerForViewAfterCheckpointAndRecomputeWithNextUser() {
+        UUID owner = account("p1-owner");
+        UUID reviewer = account("p1-rev");
+        UUID userA = account("p1-user-a");
+        UUID userB = account("p1-user-b");
+        UUID tinCanHo = UUID.randomUUID();
+        UUID tinNhaPho = UUID.randomUUID();
+        Instant t1000 = Instant.parse("2026-11-24T10:00:00Z");
+        Instant t1001 = Instant.parse("2026-11-24T10:00:01Z");
+        Instant t1005 = Instant.parse("2026-11-24T10:05:00Z");
+
+        insertListing(tinCanHo, UUID.randomUUID(), owner, reviewer, "GOIY-P1-A-" + UUID.randomUUID(),
+                new BigDecimal("1500000000"), t1000.minusSeconds(3600));
+        jdbc.update("""
+                INSERT INTO se214.tin_bat_dong_san
+                    (id, chu_id, trang_thai, ngay_dang, phien_ban_hien_tai_id, phien_ban_da_duyet_id)
+                VALUES (?, ?, 'da_duyet', ?, ?, ?)
+                """, tinNhaPho, owner, Timestamp.from(t1000.minusSeconds(3600)), tinNhaPho, tinNhaPho);
+        jdbc.update("""
+                INSERT INTO se214.phien_ban_tin
+                    (id,tin_id,so_phien_ban,tieu_de,mo_ta,loai_giao_dich,loai_bds,gia_goc,don_vi_gia,
+                     dien_tich_m2,dia_chi,khu_vuc,vi_do,kinh_do,ket_qua_so_bo,ket_qua_kiem_duyet,
+                     nguoi_duyet_id,thoi_diem_quyet_dinh)
+                VALUES (?, ?, 1, 'Nhà phố B', 'Mô tả test', 'ban', 'nha_rieng', ?, 'vnd_tong',
+                        80, 'Địa chỉ', ?, 10.7, 106.7, 'hop_le', 'da_duyet', ?, ?)
+                """, tinNhaPho, tinNhaPho, new BigDecimal("3500000000"), "GOIY-P1-B-" + UUID.randomUUID(),
+                reviewer, Timestamp.from(t1000.minusSeconds(3600)));
+
+        String jobName = com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService.TEN_JOB;
+        jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
+        jdbc.update("DELETE FROM se214.goi_y_tai_khoan_can_tinh");
+        jdbc.update("DELETE FROM se214.diem_goi_y WHERE tai_khoan_id IN (?, ?)", userA, userB);
+
+        // Lượt xem của A ghi lúc 10:00:01 trước khi nhịp 1 (mốc 10:00:00) đọc hàng đợi
+        lichSuXemRepository.save(LichSuXem.taoMoi(userA, tinCanHo, t1001));
+
+        var jobBeat1 = new com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService(
+                jobLeaseRepository, lichSuXemRepository, diemGoiYRepository, adapter,
+                new ThuatToanTinhDiemGoiY(), Clock.fixed(t1000, ZoneOffset.UTC), "worker-beat-1");
+        var res1 = jobBeat1.chayJobTinhDiemNen(java.time.Duration.ofMinutes(5));
+        assertThat(res1.thanhCong()).isTrue();
+        assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).containsKey(userA);
+        BigDecimal scoreABefore = diemGoiYRepository.findByTaiKhoanIdAndTinId(userA, tinCanHo)
+                .map(d -> d.diem()).orElse(BigDecimal.ZERO);
+
+        // Nhịp 2 tại 10:05:00 có B trong hàng đợi -> tính cả A (với lượt xem 10:00:01) và B, rồi xóa dấu cả hai
+        lichSuXemRepository.save(LichSuXem.taoMoi(userB, tinNhaPho, t1005.minusSeconds(60)));
+        var jobBeat2 = new com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService(
+                jobLeaseRepository, lichSuXemRepository, diemGoiYRepository, adapter,
+                new ThuatToanTinhDiemGoiY(), Clock.fixed(t1005, ZoneOffset.UTC), "worker-beat-2");
+        var res2 = jobBeat2.chayJobTinhDiemNen(java.time.Duration.ofMinutes(5));
+        assertThat(res2.thanhCong()).isTrue();
+        assertThat(res2.soUserDaTinh()).isEqualTo(2);
+        BigDecimal scoreAAfter = diemGoiYRepository.findByTaiKhoanIdAndTinId(userA, tinCanHo)
+                .orElseThrow().diem();
+        assertThat(scoreAAfter).isGreaterThan(scoreABefore);
+        assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(userB, tinNhaPho)).isPresent();
+        assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).isEmpty();
+    }
+
     private UUID account(String prefix) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
