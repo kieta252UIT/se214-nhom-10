@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { AuthState, UserProfile, UserRole } from "@/types/auth";
-import api from "@/services/api";
+import api, { setCsrfToken } from "@/services/api";
+import { withAuthCookieLock } from "@/services/authCookieLock";
 
 export interface AuthNotice {
   text: string;
@@ -42,6 +43,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
       role: "KHACH",
       isAuthenticated: false,
       isLoading: false,
+      authNotice: null,
     });
   },
 
@@ -71,44 +73,57 @@ export const useAuthStore = create<AuthStore>((set) => ({
   },
 
   checkSession: async () => {
-    try {
-      set({ isLoading: true });
-      // Thử lấy thông tin người dùng từ cookie phiên hiện tại (GET /api/me theo openapi-sprint-1.yaml)
-      const response = await api.get<UserProfile>("/me");
-      if (response.data) {
-        if (response.data.trangThai === "bi_khoa") {
+    await withAuthCookieLock(async () => {
+      try {
+        set({ isLoading: true });
+        // GET /api/me giữ cùng khóa với các thao tác có thể thay cookie phiên.
+        const response = await api.get<UserProfile>("/me");
+        if (response.data) {
+          if (response.data.trangThai === "bi_khoa") {
+            set({
+              user: null,
+              role: "KHACH",
+              isAuthenticated: false,
+              isLoading: false,
+              authNotice: {
+                text: "Tài khoản của bạn đã bị khóa bởi Quản trị viên.",
+              },
+            });
+            return;
+          }
           set({
-            user: null,
-            role: "KHACH",
-            isAuthenticated: false,
+            user: response.data,
+            role: response.data.vaiTro || "NGUOI_DUNG",
+            isAuthenticated: true,
             isLoading: false,
-            authNotice: {
-              text: "Tài khoản của bạn đã bị khóa bởi Quản trị viên.",
-            },
           });
+        }
+      } catch (error: unknown) {
+        if ((error as { status?: number })?.status === 503) {
+          // Lỗi gián đoạn khi kiểm tra phiên không chứng minh cookie đã mất hiệu lực.
+          set({ isLoading: false });
           return;
         }
+        // Khi chưa đăng nhập, phiên hết hạn/thu hồi hoặc tài khoản bị khóa.
         set({
-          user: response.data,
-          role: response.data.vaiTro || "NGUOI_DUNG",
-          isAuthenticated: true,
+          user: null,
+          role: "KHACH" as UserRole,
+          isAuthenticated: false,
           isLoading: false,
         });
       }
-    } catch {
-      // Khi chưa đăng nhập hoặc phiên hết hạn/bị thu hồi/bị khóa
-      set({
-        user: null,
-        role: "KHACH" as UserRole,
-        isAuthenticated: false,
-        isLoading: false,
-      });
-    }
+    });
   },
 
   logout: async () => {
     try {
-      await api.post("/auth/logout");
+      await withAuthCookieLock(async () => {
+        const { data: csrf } = await api.get<{ csrfToken: string }>("/csrf");
+        setCsrfToken(csrf.csrfToken);
+        await api.post("/auth/logout", undefined, {
+          headers: { "X-CSRF-Token": csrf.csrfToken },
+        });
+      });
     } catch {
       // Bỏ qua lỗi mạng khi logout để luôn xóa trạng thái ở client
     } finally {
@@ -117,6 +132,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
         role: "KHACH",
         isAuthenticated: false,
         isLoading: false,
+        authNotice: null,
       });
     }
   },

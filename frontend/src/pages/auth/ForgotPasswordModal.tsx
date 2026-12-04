@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { authService } from "@/services/authService";
-import { setCsrfToken } from "@/services/api";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { toast } from "@/stores/useToastStore";
 import { LockIcon, EyeIcon, EyeOffIcon } from "@/components/auth/AuthIcons";
@@ -104,24 +103,24 @@ export default function ForgotPasswordModal({ onClose, onSwitchToRegister }: For
     try {
       setLoading(true);
       setMessage(null);
-      const result = await authService.resetPassword({
+      const { result, logoutCompleted } = await authService.resetPasswordAndLogout({
         email: email.trim().toLowerCase(),
         otp: trimmedOtp,
         matKhauMoi: newPassword,
       });
-      // Khi đặt lại mật khẩu thành công, toàn bộ phiên cũ trên DB đã bị thu hồi (moc_thu_hoi + 1)
-      useAuthStore.getState().clearAuth();
-      setCsrfToken(null);
+      if (logoutCompleted) {
+        useAuthStore.getState().clearAuth();
+      }
       setStep("done");
       toast.success(
-        result.thongDiep || "Mật khẩu đã được đặt lại thành công! Bạn có thể đăng nhập bằng mật khẩu mới.",
+        result.thongDiep || "Mật khẩu đã được đặt lại thành công! Hãy đăng nhập lại bằng mật khẩu mới.",
         "Đổi mật khẩu thành công"
       );
       setMessage({
         type: "success",
-        text:
-          result.thongDiep ||
-          "Mật khẩu đã được đặt lại thành công và các phiên cũ đã thu hồi! Bạn có thể đăng nhập bằng mật khẩu mới.",
+        text: logoutCompleted
+          ? `${result.thongDiep || "Mật khẩu đã được đặt lại và các phiên cũ đã bị thu hồi."} Phiên ở trình duyệt này cũng đã đăng xuất; hãy đăng nhập lại bằng mật khẩu mới.`
+          : "Mật khẩu đã được đặt lại và các phiên cũ đã bị thu hồi. Chưa hoàn tất đăng xuất ở trình duyệt này; hãy kiểm tra tài khoản hiện tại rồi chủ động đăng xuất nếu cần.",
       });
     } catch (err: unknown) {
       setMessage({
