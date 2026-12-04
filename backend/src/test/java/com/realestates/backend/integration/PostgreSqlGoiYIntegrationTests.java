@@ -269,6 +269,24 @@ class PostgreSqlGoiYIntegrationTests {
             f2.get(10, TimeUnit.SECONDS);
         }
         assertThat(lichSuXemRepository.findByTaiKhoanId(user.taiKhoan().getId())).hasSize(1);
+        Long phienBanHangDoi = jdbc.queryForObject(
+                "SELECT phien_ban FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id = ?",
+                Long.class,
+                user.taiKhoan().getId());
+        assertThat(phienBanHangDoi).isEqualTo(1L);
+
+        // Sau khi job đã xác nhận tính xong lượt đầu, request trùng cùng ngày không tạo lại dấu trong hàng đợi
+        diemGoiYRepository.xacNhanDaTinhLai(java.util.Map.of(user.taiKhoan().getId(), phienBanHangDoi));
+        mockMvc.perform(post("/api/listings/{listingId}/views", listingId)
+                        .header(HttpHeaders.ORIGIN, ORIGIN)
+                        .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, userCsrf)
+                        .cookie(new Cookie(cookieConfig.getSessionCookieName(), user.rawCookie()),
+                                new Cookie(cookieConfig.getCsrfCookieName(), userCsrf)))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id = ?",
+                Integer.class,
+                user.taiKhoan().getId())).isZero();
 
         // 5. Hai lượt qua nửa đêm giờ VN (23:59:59 VN vs 00:00:01 hôm sau VN) qua endpoint với se214_runtime và đồng hồ kiểm soát được -> 2 dòng với 2 ngay_xem khác nhau
         UUID runtimeOwner = account("runtime-owner");

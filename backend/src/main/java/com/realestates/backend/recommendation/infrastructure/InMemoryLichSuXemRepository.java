@@ -45,9 +45,9 @@ public class InMemoryLichSuXemRepository implements LichSuXemRepository {
         );
         if (!daTonTai) {
             store.add(lichSu);
-        }
-        if (lichSu.taiKhoanId() != null) {
-            taiKhoanCanTinh.merge(lichSu.taiKhoanId(), 1L, Long::sum);
+            if (lichSu.taiKhoanId() != null) {
+                taiKhoanCanTinh.merge(lichSu.taiKhoanId(), 1L, Long::sum);
+            }
         }
     }
 

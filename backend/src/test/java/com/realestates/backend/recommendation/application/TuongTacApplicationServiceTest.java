@@ -193,6 +193,15 @@ class TuongTacApplicationServiceTest {
         List<LichSuXem> danhSach = lichSuXemRepository.findByTaiKhoanId(userId);
         assertEquals(1, danhSach.size(), "Cùng tài khoản xem cùng tin nhiều lần trong ngày VN chỉ được ghi 1 dòng");
         assertEquals(LocalDate.of(2026, 11, 24), danhSach.getFirst().ngayXem());
+        assertEquals(1L, lichSuXemRepository.findTaiKhoanCanTinhDiem().get(userId),
+                "Lượt xem trùng cùng ngày không được làm tăng phiên bản hàng đợi");
+
+        lichSuXemRepository.xacNhanDaTinhDiem(java.util.Map.of(userId, 1L));
+        assertTrue(lichSuXemRepository.findTaiKhoanCanTinhDiem().isEmpty());
+
+        createService(toi.plusSeconds(60)).ghiNhanLuotXem("user-cookie", tinId);
+        assertTrue(lichSuXemRepository.findTaiKhoanCanTinhDiem().isEmpty(),
+                "Lượt xem trùng sau khi job đã xử lý không được tạo lại dấu trong hàng đợi");
     }
 
     @Test

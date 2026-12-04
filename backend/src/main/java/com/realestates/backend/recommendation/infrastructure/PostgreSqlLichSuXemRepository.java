@@ -53,7 +53,7 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (tai_khoan_id, tin_id, ngay_xem) DO NOTHING
                 """;
-        jdbcTemplate.update(
+        int insertedRows = jdbcTemplate.update(
                 sql,
                 lichSu.id(),
                 lichSu.taiKhoanId(),
@@ -61,17 +61,19 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
                 Timestamp.from(lichSu.thoiDiemXem()),
                 Date.valueOf(lichSu.ngayXem())
         );
-        jdbcTemplate.update(
-                """
-                INSERT INTO se214.goi_y_tai_khoan_can_tinh (tai_khoan_id, phien_ban, cap_nhat_luc)
-                VALUES (?, 1, ?)
-                ON CONFLICT (tai_khoan_id)
-                DO UPDATE SET phien_ban = se214.goi_y_tai_khoan_can_tinh.phien_ban + 1,
-                              cap_nhat_luc = EXCLUDED.cap_nhat_luc
-                """,
-                lichSu.taiKhoanId(),
-                Timestamp.from(lichSu.thoiDiemXem())
-        );
+        if (insertedRows > 0) {
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO se214.goi_y_tai_khoan_can_tinh (tai_khoan_id, phien_ban, cap_nhat_luc)
+                    VALUES (?, 1, ?)
+                    ON CONFLICT (tai_khoan_id)
+                    DO UPDATE SET phien_ban = se214.goi_y_tai_khoan_can_tinh.phien_ban + 1,
+                                  cap_nhat_luc = EXCLUDED.cap_nhat_luc
+                    """,
+                    lichSu.taiKhoanId(),
+                    Timestamp.from(lichSu.thoiDiemXem())
+            );
+        }
     }
 
     @Override
