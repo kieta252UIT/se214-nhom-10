@@ -476,6 +476,25 @@ class QuanTriApiTests {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    @DisplayName("S2-09: JSON sai cú pháp ở quyết định phiếu và mở khóa -> KDV 403 (kiểm vai trò trước), Admin 400")
+    void jsonHongKiemVaiTroTruoc() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture chu = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        UUID yeuCauId = taoPhieu(kdv, chu);
+        String hong = "{\"quyetDinh\": ";
+        for (String duongDan : List.of("/api/admin/lock-requests/" + yeuCauId + "/decision",
+                "/api/admin/accounts/" + chu.id() + "/unlock")) {
+            mockMvc.perform(ghiTho(post(duongDan), kdv, "j-kdv", hong))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+            mockMvc.perform(ghiTho(post(duongDan), admin, "j-adm", hong))
+                    .andExpect(status().isBadRequest());
+        }
+        assertThat(quanTriRepository.cacHanhDongNhatKy()).containsExactly("tao_yeu_cau_khoa");
+    }
+
     // ================================================================== Tiện ích
 
     private UUID taoPhieu(Fixture kdv, Fixture chu) throws Exception {

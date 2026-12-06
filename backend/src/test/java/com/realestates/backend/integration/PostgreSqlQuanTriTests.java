@@ -368,6 +368,44 @@ class PostgreSqlQuanTriTests {
                 Integer.class, chu.id())).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("S2-09 dưới se214_runtime: chấp thuận khóa + gửi lại -> moc_thu_hoi tăng đúng 1, một audit; mở khóa + gửi lại -> một audit, không 42501")
+    void chapThuanVaMoKhoaDuoiRoleRuntime() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien kdv = taoTaiKhoanVaPhien(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        Phien nguoiGui = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        taoBaTinViPham(chu, kdv, nguoiGui);
+        KhoRuntime rt = khoRuntime();
+        YeuCauKhoaService yeuCau = rt.yeuCauKhoaService();
+        QuanTriTaiKhoanService taiKhoan = rt.taiKhoanService();
+        YeuCauKhoaTaiKhoan phieu = yeuCau.taoYeuCauKhoa(
+                kdv.cookie(), "rt-phieu-" + chu.id(), Map.of("taiKhoanBiDeXuatId", chu.id().toString(), "lyDo", "Đủ ba tin")
+        );
+        Map<String, Object> quyetDinh = Map.of("quyetDinh", "chap_thuan", "lyDo", "Vi phạm lặp lại");
+
+        KetQuaQuyetDinhYeuCauKhoa lanDau = yeuCau.quyetDinhYeuCauKhoa(admin.cookie(), phieu.id(), "rt-qd-" + phieu.id(), quyetDinh);
+        KetQuaQuyetDinhYeuCauKhoa guiLai = yeuCau.quyetDinhYeuCauKhoa(admin.cookie(), phieu.id(), "rt-qd-" + phieu.id(), quyetDinh);
+
+        assertThat(lanDau.taiKhoan().trangThai()).isEqualTo("bi_khoa");
+        assertThat(guiLai.yeuCau().trangThai()).isEqualTo("da_duyet");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT moc_thu_hoi FROM se214.tai_khoan WHERE id = ?", Long.class, chu.id())).isEqualTo(1L);
+
+        Map<String, Object> moKhoa = Map.of("lyDo", "Chấp thuận kháng cáo", "canCuEmail", "Email kháng cáo #RT");
+        TaiKhoanQuanTri mo1 = taiKhoan.moKhoaTaiKhoan(admin.cookie(), chu.id(), "rt-mo-" + chu.id(), moKhoa);
+        TaiKhoanQuanTri mo2 = taiKhoan.moKhoaTaiKhoan(admin.cookie(), chu.id(), "rt-mo-" + chu.id(), moKhoa);
+
+        assertThat(mo1.trangThai()).isEqualTo("hoat_dong");
+        assertThat(mo2).isEqualTo(mo1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT moc_thu_hoi FROM se214.tai_khoan WHERE id = ?", Long.class, chu.id())).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT hanh_dong FROM se214.nhat_ky_kiem_toan WHERE tai_khoan_muc_tieu_id = ? AND tin_id IS NULL",
+                String.class, chu.id()))
+                .containsExactlyInAnyOrder("tao_yeu_cau_khoa", "khoa_tai_khoan", "mo_khoa_tai_khoan");
+    }
+
     // ================================================================== Fixture
 
     /** Toàn bộ kho Quản trị + phiên chạy qua kết nối SET ROLE se214_runtime. */

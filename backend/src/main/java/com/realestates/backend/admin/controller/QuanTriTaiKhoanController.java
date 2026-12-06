@@ -87,7 +87,7 @@ public class QuanTriTaiKhoanController {
             @RequestBody(required = false) byte[] rawPayload
     ) {
         TaiKhoanQuanTri ketQua = service.moKhoaTaiKhoan(
-                cookie(request), accountId, idempotencyKey, payloadReader.doc(request, rawPayload)
+                cookie(request), accountId, idempotencyKey, () -> payloadReader.doc(request, rawPayload)
         );
         return ok(ketQua);
     }

@@ -243,11 +243,22 @@ public class QuanTriTaiKhoanService {
             String rawIdempotencyKey,
             Map<String, Object> payload
     ) {
+        return moKhoaTaiKhoan(rawSessionCookie, accountId, rawIdempotencyKey, () -> payload);
+    }
+
+    /** Đọc body (docPayload) chỉ sau khi kiểm phiên + vai trò vòng ngoài: sai vai trò nhận 403 kể cả khi JSON hỏng. */
+    public TaiKhoanQuanTri moKhoaTaiKhoan(
+            String rawSessionCookie,
+            UUID accountId,
+            String rawIdempotencyKey,
+            Supplier<Map<String, Object>> docPayload
+    ) {
         Objects.requireNonNull(accountId, "accountId không được null");
 
         permissionAndCsrfService.kiemTraQuyenThaoTac(
                 rawSessionCookie, ThaoTacNghiepVu.MO_KHOA_TAI_KHOAN_CO_CAN_CU, null, null
         );
+        Map<String, Object> payload = docPayload.get();
         CurrentPermissionAndCsrfService.kiemTraKhongCoTruongTuKhaiBiCam(payload);
         QuanTriDauVao.kiemTraChiCoTruong(payload, List.of(TRUONG_LY_DO, TRUONG_CAN_CU_EMAIL));
         String maYDinh = QuanTriDauVao.chuanHoaMaYDinh(rawIdempotencyKey);

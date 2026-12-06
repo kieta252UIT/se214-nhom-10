@@ -305,11 +305,22 @@ public class YeuCauKhoaService {
             String rawIdempotencyKey,
             Map<String, Object> payload
     ) {
+        return quyetDinhYeuCauKhoa(rawSessionCookie, requestId, rawIdempotencyKey, () -> payload);
+    }
+
+    /** Đọc body (docPayload) chỉ sau khi kiểm phiên + vai trò vòng ngoài: sai vai trò nhận 403 kể cả khi JSON hỏng. */
+    public KetQuaQuyetDinhYeuCauKhoa quyetDinhYeuCauKhoa(
+            String rawSessionCookie,
+            UUID requestId,
+            String rawIdempotencyKey,
+            Supplier<Map<String, Object>> docPayload
+    ) {
         Objects.requireNonNull(requestId, "requestId không được null");
 
         permissionAndCsrfService.kiemTraQuyenThaoTac(
                 rawSessionCookie, ThaoTacNghiepVu.XEM_VA_QUYET_DINH_YEU_CAU_KHOA, null, null
         );
+        Map<String, Object> payload = docPayload.get();
         CurrentPermissionAndCsrfService.kiemTraKhongCoTruongTuKhaiBiCam(payload);
         QuanTriDauVao.kiemTraChiCoTruong(payload, List.of(TRUONG_QUYET_DINH, TRUONG_LY_DO));
         String maYDinh = QuanTriDauVao.chuanHoaMaYDinh(rawIdempotencyKey);

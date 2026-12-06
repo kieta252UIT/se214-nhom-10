@@ -64,7 +64,7 @@ public class QuanTriYeuCauKhoaController {
             @RequestBody(required = false) byte[] rawPayload
     ) {
         return QuanTriTaiKhoanController.ok(service.quyetDinhYeuCauKhoa(
-                cookie(request), requestId, idempotencyKey, payloadReader.doc(request, rawPayload)
+                cookie(request), requestId, idempotencyKey, () -> payloadReader.doc(request, rawPayload)
         ));
     }
 
