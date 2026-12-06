@@ -200,7 +200,7 @@ public class PostgreSqlQuanTriTaiKhoanRepository implements QuanTriTaiKhoanRepos
 
     @Override
     public Optional<BanGhiReplay> timReplayTrongGiaoDich(UUID taiKhoanId, String loaiThaoTac, String maYDinh) {
-        return docReplay(SQL_TIM_REPLAY + " FOR UPDATE", taiKhoanId, loaiThaoTac, maYDinh);
+        return docReplay(SQL_TIM_REPLAY, taiKhoanId, loaiThaoTac, maYDinh);
     }
 
     @Override

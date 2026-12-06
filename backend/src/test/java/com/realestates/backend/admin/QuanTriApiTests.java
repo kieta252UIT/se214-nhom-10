@@ -215,6 +215,15 @@ class QuanTriApiTests {
 
     // ================================================================== UC-17
 
+    @Test
+    @DisplayName("S2-07 chưa đăng ký route mở khóa: POST /api/admin/accounts/{id}/unlock -> 404 (route thuộc S2-09)")
+    void chuaDangKyRouteMoKhoa() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        mockMvc.perform(ghi(post("/api/admin/accounts/{id}/unlock", UUID.randomUUID()), admin, "mo-x",
+                        Map.of("lyDo", "x", "canCuEmail", "y")))
+                .andExpect(status().isNotFound());
+    }
+
     // ================================================================== Tiện ích
 
     private MockHttpServletRequestBuilder ghi(

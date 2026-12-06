@@ -110,7 +110,11 @@ public interface QuanTriTaiKhoanRepository {
     /** [Bậc 3] Khóa toàn bộ phiếu khóa của một tài khoản theo ORDER BY id ASC FOR UPDATE. */
     List<YeuCauKhoaRow> khoaCacYeuCauKhoaCuaTaiKhoanTrongGiaoDich(UUID taiKhoanId);
 
-    /** Tra Replay dưới khóa (FOR UPDATE) theo khóa duy nhất (tai_khoan_id, loai_thao_tac, ma_y_dinh). */
+    /**
+     * Tra Replay trong giao dịch đã khóa dòng tài khoản người gọi (Bậc 1), theo khóa duy nhất
+     * (tai_khoan_id, loai_thao_tac, ma_y_dinh). Không FOR UPDATE: se214_runtime chỉ có SELECT, INSERT trên
+     * yeu_cau_ghi; khóa tài khoản người gọi đã tuần tự hóa các ý định cùng người gọi.
+     */
     Optional<BanGhiReplay> timReplayTrongGiaoDich(UUID taiKhoanId, String loaiThaoTac, String maYDinh);
 
     /** Đọc các sự kiện vi phạm của chủ tin theo thứ tự thoi_diem tăng dần (kèm báo cáo da_xac_nhan). */
