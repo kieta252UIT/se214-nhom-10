@@ -1,6 +1,7 @@
 package com.realestates.backend.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,6 +15,7 @@ import com.realestates.backend.admin.controller.KdvYeuCauKhoaController;
 import com.realestates.backend.admin.controller.QuanTriPayloadReader;
 import com.realestates.backend.admin.controller.QuanTriTaiKhoanController;
 import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.SuKienViPhamRow;
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.YeuCauKhoaRow;
 import com.realestates.backend.admin.exception.AdminExceptionHandler;
 import com.realestates.backend.admin.infrastructure.InMemoryQuanTriTaiKhoanRepository;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
@@ -23,6 +25,7 @@ import com.realestates.backend.auth.domain.TaiKhoan;
 import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
 import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
 import com.realestates.backend.auth.exception.AuthExceptionHandler;
+import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
 import com.realestates.backend.auth.exception.AuthSessionSecurityExceptionHandler;
 import com.realestates.backend.auth.infrastructure.DefaultAuthBrowserSessionLifecycleAdapter;
 import com.realestates.backend.auth.infrastructure.InMemoryPhienXacThucRepository;
@@ -42,6 +45,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -306,6 +310,25 @@ class QuanTriApiTests {
         mockMvc.perform(ghiTho(patch("/api/admin/accounts/{id}", u1.id()), admin, "pj-adm", hong))
                 .andExpect(status().isBadRequest());
         assertThat(quanTriRepository.cacHanhDongNhatKy()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("UC-14b: lỗi CSDL khác DuplicateKey khi lập phiếu -> AuthProviderUnavailableException (503), không 500")
+    void loiCsdlKhiLapPhieuThanh503() {
+        Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture chu = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        InMemoryQuanTriTaiKhoanRepository hong = new InMemoryQuanTriTaiKhoanRepository(taiKhoanRepository) {
+            @Override
+            public synchronized List<YeuCauKhoaRow> khoaCacYeuCauKhoaCuaTaiKhoanTrongGiaoDich(UUID taiKhoanId) {
+                throw new DataAccessResourceFailureException("mất kết nối");
+            }
+        };
+        YeuCauKhoaService service = new YeuCauKhoaService(permissionAndCsrfService, hong, Clock.fixed(T0, ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> service.taoYeuCauKhoa(kdv.cookie(), "db-1",
+                Map.of("taiKhoanBiDeXuatId", chu.id().toString(), "lyDo", "Thử")))
+                .isInstanceOf(AuthProviderUnavailableException.class)
+                .hasCauseInstanceOf(DataAccessResourceFailureException.class);
     }
 
     // ================================================================== Tiện ích

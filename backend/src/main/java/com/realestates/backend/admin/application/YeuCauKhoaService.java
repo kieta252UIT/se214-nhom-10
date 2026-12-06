@@ -3,10 +3,7 @@ package com.realestates.backend.admin.application;
 import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
 import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.BanGhiReplay;
 import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.SuKienViPhamRow;
-import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.TrangYeuCauKhoa;
 import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.YeuCauKhoaRow;
-import com.realestates.backend.admin.dto.KetQuaQuyetDinhYeuCauKhoa;
-import com.realestates.backend.admin.dto.TaiKhoanQuanTri;
 import com.realestates.backend.admin.dto.YeuCauKhoaTaiKhoan;
 import com.realestates.backend.admin.exception.AdminConflictException;
 import com.realestates.backend.admin.exception.AdminNotFoundException;
@@ -32,20 +29,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Phiếu đề xuất khóa tài khoản:
- * <ul>
- *   <li>UC-14b (KDV) — POST /api/moderation/lock-requests: kiểm ngưỡng 3 tin vi phạm và quy tắc đề xuất lại
- *       sau khi Admin từ chối (AC-08.4, Q03) bằng {@link MaTranQuyenSprint2#duDieuKienDeXuatKhoa}; snapshot căn cứ
- *       do server dựng từ se214.su_kien_vi_pham và báo cáo da_xac_nhan.</li>
- *   <li>UC-17 (Admin) — GET /api/admin/lock-requests và POST /api/admin/lock-requests/{requestId}/decision:
- *       chấp thuận khóa (bi_khoa, moc_thu_hoi + 1, thu hồi mọi phiên, giữ nguyên tin/gói) hoặc từ chối
- *       (lưu quyet_dinh_luc làm mốc xét đề xuất lại).</li>
- * </ul>
+ * Phiếu đề xuất khóa tài khoản — UC-14b (KDV) POST /api/moderation/lock-requests: kiểm ngưỡng 3 tin vi phạm và
+ * quy tắc đề xuất lại sau khi Admin từ chối (AC-08.4, Q03) bằng {@link MaTranQuyenSprint2#duDieuKienDeXuatKhoa};
+ * snapshot căn cứ do server dựng từ se214.su_kien_vi_pham và báo cáo da_xac_nhan.
  */
 @Service
 public class YeuCauKhoaService {
@@ -55,10 +47,6 @@ public class YeuCauKhoaService {
     static final String TRUONG_TAI_KHOAN_BI_DE_XUAT = "taiKhoanBiDeXuatId";
     static final String TRUONG_LY_DO = "lyDo";
     static final String TRUONG_SU_KIEN_VI_PHAM_IDS = "suKienViPhamIds";
-    static final String TRUONG_QUYET_DINH = "quyetDinh";
-
-    public static final String QUYET_DINH_CHAP_THUAN = "chap_thuan";
-    public static final String QUYET_DINH_TU_CHOI = "tu_choi";
 
     private final CurrentPermissionAndCsrfService permissionAndCsrfService;
     private final QuanTriTaiKhoanRepository quanTriRepository;
@@ -234,26 +222,34 @@ public class YeuCauKhoaService {
                     }
             );
         } catch (DuplicateKeyException ex) {
-            // Hai KDV cùng gửi: unique uq_yeu_cau_khoa_cho_admin; cùng ý định: uq_yeu_cau_y_dinh
-            PrincipalPhienHienTai kdv = permissionAndCsrfService.kiemTraQuyenThaoTac(
-                    rawSessionCookie, ThaoTacNghiepVu.TAO_YEU_CAU_KHOA_TAI_KHOAN, null, null
-            );
-            Optional<BanGhiReplay> replay = quanTriRepository.timReplay(
-                    kdv.getTaiKhoanId(), QuanTriTaiKhoanRepository.LOAI_TAO_YEU_CAU_KHOA, maYDinh
-            );
-            if (replay.isPresent()) {
-                return phatLaiYeuCau(replay.get(), duLieuBam);
-            }
-            throw new AdminConflictException(
-                    AdminConflictException.MA_LOI_YEU_CAU_KHOA_DANG_CHO,
-                    "Tài khoản đã có một phiếu đề xuất khóa đang chờ Quản trị viên."
-            );
+            return phatLaiSauTrungKhoa(rawSessionCookie, maYDinh, duLieuBam);
+        } catch (DataAccessException ex) {
+            // Lỗi CSDL khác (mất kết nối, timeout, 42501...) -> 503 thay vì 500; lỗi nghiệp vụ không phải DataAccessException
+            throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
         }
     }
 
-    // =================================================================== UC-17: Admin xem danh sách phiếu
-
-    // =================================================================== UC-17: Admin quyết định phiếu
+    /** Hai KDV cùng gửi: unique uq_yeu_cau_khoa_cho_admin; cùng ý định: uq_yeu_cau_y_dinh. */
+    private YeuCauKhoaTaiKhoan phatLaiSauTrungKhoa(String rawSessionCookie, String maYDinh, String duLieuBam) {
+        PrincipalPhienHienTai kdv = permissionAndCsrfService.kiemTraQuyenThaoTac(
+                rawSessionCookie, ThaoTacNghiepVu.TAO_YEU_CAU_KHOA_TAI_KHOAN, null, null
+        );
+        Optional<BanGhiReplay> replay;
+        try {
+            replay = quanTriRepository.timReplay(
+                    kdv.getTaiKhoanId(), QuanTriTaiKhoanRepository.LOAI_TAO_YEU_CAU_KHOA, maYDinh
+            );
+        } catch (DataAccessException ex) {
+            throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
+        }
+        if (replay.isPresent()) {
+            return phatLaiYeuCau(replay.get(), duLieuBam);
+        }
+        throw new AdminConflictException(
+                AdminConflictException.MA_LOI_YEU_CAU_KHOA_DANG_CHO,
+                "Tài khoản đã có một phiếu đề xuất khóa đang chờ Quản trị viên."
+        );
+    }
 
     // =================================================================== Tiện ích
 
