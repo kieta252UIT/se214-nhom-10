@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/stores/useToastStore";
 import {
   capNhatTaiKhoan,
+  generateIdempotencyKey,
   layDanhSachTaiKhoan,
   layDanhSachYeuCauKhoa,
   moKhoaTaiKhoan,
@@ -77,6 +78,11 @@ export function UserManagementPage() {
   const [decisionError, setDecisionError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  // Key idempotency gắn với mỗi lần mở modal; giữ khi thử lại, đổi khi mở lại.
+  const idemKeyRef = useRef("");
+  const newIdemKey = () => {
+    idemKeyRef.current = generateIdempotencyKey();
+  };
 
   // Debounce tìm kiếm
   useEffect(() => {
@@ -104,6 +110,11 @@ export function UserManagementPage() {
             kichThuoc: PAGE_SIZE,
           });
           if (cancelled) return;
+          const last = Math.max(0, Math.ceil(res.tongSo / PAGE_SIZE) - 1);
+          if (page > last) {
+            setPage(last); // trang hiện tại không còn dữ liệu: lùi về trang cuối hợp lệ rồi tải lại
+            return;
+          }
           setRequests(res.noiDung);
           setRequestsTotal(res.tongSo);
         } else {
@@ -115,6 +126,11 @@ export function UserManagementPage() {
             kichThuoc: PAGE_SIZE,
           });
           if (cancelled) return;
+          const last = Math.max(0, Math.ceil(res.tongSo / PAGE_SIZE) - 1);
+          if (page > last) {
+            setPage(last); // trang hiện tại không còn dữ liệu: lùi về trang cuối hợp lệ rồi tải lại
+            return;
+          }
           setAccounts(res.noiDung);
           setAccountsTotal(res.tongSo);
         }
@@ -140,6 +156,7 @@ export function UserManagementPage() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const openEdit = (acc: TaiKhoanQuanTri) => {
+    newIdemKey();
     setEditingAccount(acc);
     setEditName(acc.hoTen);
     setEditPhone(acc.soDienThoai ?? "");
@@ -164,7 +181,7 @@ export function UserManagementPage() {
     setSubmitting(true);
     setEditError(null);
     try {
-      await capNhatTaiKhoan(editingAccount.id, body);
+      await capNhatTaiKhoan(editingAccount.id, body, idemKeyRef.current);
       toast.success(`Đã cập nhật tài khoản ${editingAccount.email}.`, "Cập nhật tài khoản");
       setEditingAccount(null);
       reload();
@@ -189,7 +206,7 @@ export function UserManagementPage() {
       await moKhoaTaiKhoan(unlockTarget.id, {
         lyDo: unlockReason.trim(),
         canCuEmail: unlockEmailRef.trim(),
-      });
+      }, idemKeyRef.current);
       toast.success(
         `Đã mở khóa tài khoản ${unlockTarget.email}. Người dùng có thể đăng nhập trở lại.`,
         "Đã mở khóa tài khoản"
@@ -219,7 +236,7 @@ export function UserManagementPage() {
       await quyetDinhYeuCauKhoa(decisionTarget.request.id, {
         quyetDinh: decisionTarget.decision,
         lyDo: decisionReason.trim(),
-      });
+      }, idemKeyRef.current);
       if (decisionTarget.decision === "chap_thuan") {
         toast.warning(
           `Đã khóa tài khoản ${decisionTarget.request.taiKhoanBiDeXuat.email} và thu hồi các phiên đăng nhập.`,
@@ -414,6 +431,7 @@ export function UserManagementPage() {
                           className="staff-btn staff-btn-danger staff-btn-sm"
                           disabled={submitting}
                           onClick={() => {
+                            newIdemKey();
                             setDecisionTarget({ request: req, decision: "chap_thuan" });
                             setDecisionReason("");
                             setDecisionError(null);
@@ -426,6 +444,7 @@ export function UserManagementPage() {
                           className="staff-btn staff-btn-outline staff-btn-sm"
                           disabled={submitting}
                           onClick={() => {
+                            newIdemKey();
                             setDecisionTarget({ request: req, decision: "tu_choi" });
                             setDecisionReason("");
                             setDecisionError(null);
@@ -491,6 +510,7 @@ export function UserManagementPage() {
                             className="staff-btn staff-btn-success staff-btn-sm"
                             disabled={submitting}
                             onClick={() => {
+                              newIdemKey();
                               setUnlockTarget(acc);
                               setUnlockReason("");
                               setUnlockEmailRef("");
