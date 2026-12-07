@@ -4,7 +4,9 @@ import com.realestates.backend.recommendation.domain.TieuChiGoiY;
 import com.realestates.backend.recommendation.domain.ViTriToaDo;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface KiemTraTinChoGoiYPort {
@@ -49,8 +51,23 @@ public interface KiemTraTinChoGoiYPort {
     List<ThongTinTinGoiY> layDanhSachTinTaiTroHopLe(TieuChiGoiY tieuChi, Instant now);
 
     /**
+     * Lấy toàn bộ ứng viên thỏa BR-01 và tiêu chí lọc kèm cờ {@code coGoiTaiTroHieuLuc}
+     * trong cùng một truy vấn để tách hai khu vực Tự nhiên và Được tài trợ nhất quán.
+     */
+    default List<ThongTinTinGoiY> layDanhSachUngVienBR01KemCoTaiTro(TieuChiGoiY tieuChi, Instant now) {
+        return layDanhSachTinCongKhaiHopLe(tieuChi, now);
+    }
+
+    /**
      * Kiểm tra một tin bất động sản cụ thể có đang công khai hợp lệ theo quy tắc BR-01 hay không
      * (tin.trang_thai = 'da_duyet' AND chu.trang_thai = 'hoat_dong').
      */
     boolean kiemTraTinHopLeCongKhai(UUID tinId, Instant now);
+    /**
+     * Tra cứu thông tin cơ bản (loaiBds, khuVuc, ...) cho tập tinId trong lịch sử xem,
+     * độc lập với giới hạn tập ứng viên hiển thị.
+     */
+    default Map<UUID, ThongTinTinGoiY> layThongTinTinTheoIds(Collection<UUID> tinIds) {
+        return Map.of();
+    }
 }

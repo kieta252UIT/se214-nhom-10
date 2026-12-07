@@ -25,15 +25,14 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'se214_runtime dang so huu doi tuong trong se214; REVOKE khong loai bo quyen chu so huu.';
     END IF;
-END
+END;
 $verify$;
 
 REVOKE ALL ON SCHEMA se214 FROM PUBLIC;
 REVOKE ALL ON SCHEMA se214 FROM se214_runtime;
 GRANT USAGE ON SCHEMA se214 TO se214_runtime;
 
--- Khoi tao lai quyen cua runtime theo danh sach cho phep; ca bang lich su Flyway
--- va bang moi chua duoc ra soat deu khong tu dong co quyen runtime.
+-- Khoi tao lai quyen runtime theo danh sach cho phep.
 REVOKE ALL ON ALL TABLES IN SCHEMA se214 FROM PUBLIC, se214_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA se214 FROM PUBLIC, se214_runtime;
 
@@ -45,16 +44,67 @@ GRANT SELECT, INSERT, UPDATE ON
     se214.han_muc_thang
 TO se214_runtime;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_tin TO se214_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+    se214.anh_tin,
+    se214.anh_bang_chung
+TO se214_runtime;
+
 GRANT SELECT, INSERT, DELETE ON se214.yeu_thich_tin TO se214_runtime;
 
--- Sprint 1 chi doc/cap nhat goi va bao cao da khoi tao boi fixture/quan tri.
-GRANT SELECT, UPDATE ON se214.goi_day_tin, se214.bao_cao_vi_pham TO se214_runtime;
+-- Bao cao, thong bao, yeu cau khoa, goi day tin va vi.
+GRANT SELECT, INSERT, UPDATE ON
+    se214.bao_cao_vi_pham,
+    se214.thong_bao,
+    se214.yeu_cau_khoa_tai_khoan,
+    se214.goi_day_tin,
+    se214.vi_dien_tu
+TO se214_runtime;
+
+-- Cac bang lich su va nhat ky chi ghi them.
 GRANT SELECT, INSERT ON
     se214.su_kien_goi,
+    se214.su_kien_vi_pham,
+    se214.giao_dich_vi,
+    se214.lan_mua_goi,
     se214.yeu_cau_ghi,
     se214.nhat_ky_kiem_toan
 TO se214_runtime;
+
+-- Module goi y va job lease (Task S2-04, S2-10).
+GRANT SELECT, INSERT, UPDATE, DELETE ON se214.diem_goi_y TO se214_runtime;
+GRANT SELECT, INSERT ON se214.lich_su_xem TO se214_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON se214.goi_y_tai_khoan_can_tinh TO se214_runtime;
+GRANT SELECT, INSERT, UPDATE ON se214.job_lease TO se214_runtime;
+
+-- Giu quyen cac bang Sprint 2 khac neu schema da co (vi du sau khi merge cac nhanh Sprint 2).
+DO $sprint2$
+BEGIN
+    IF to_regclass('se214.anh_bang_chung') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_bang_chung TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.bao_cao_vi_pham') IS NOT NULL AND to_regclass('se214.anh_bang_chung') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON se214.bao_cao_vi_pham, se214.goi_day_tin TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.thong_bao') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON se214.thong_bao TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.yeu_cau_khoa_tai_khoan') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON se214.yeu_cau_khoa_tai_khoan TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.vi_dien_tu') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT, UPDATE ON se214.vi_dien_tu TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.su_kien_vi_pham') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT ON se214.su_kien_vi_pham TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.giao_dich_vi') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT ON se214.giao_dich_vi TO se214_runtime';
+    END IF;
+    IF to_regclass('se214.lan_mua_goi') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT, INSERT ON se214.lan_mua_goi TO se214_runtime';
+    END IF;
+END
+$sprint2$;
 
 -- UUID do backend cap: khong can cap USAGE sequence. Khong cap quyen lich su
 -- Flyway, TRUNCATE, CREATE, DELETE tin/tai khoan, hoac UPDATE/DELETE audit.

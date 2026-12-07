@@ -11,6 +11,11 @@ import java.util.Objects;
  */
 public record ViTriToaDo(BigDecimal viDo, BigDecimal kinhDo) {
 
+    private static final BigDecimal VI_DO_MIN = new BigDecimal("-90");
+    private static final BigDecimal VI_DO_MAX = new BigDecimal("90");
+    private static final BigDecimal KINH_DO_MIN = new BigDecimal("-180");
+    private static final BigDecimal KINH_DO_MAX = new BigDecimal("180");
+
     public static final ViTriToaDo TOA_DO_MAC_DINH_TPHCM = new ViTriToaDo(
             new BigDecimal("10.7769"),
             new BigDecimal("106.7009")
@@ -21,6 +26,12 @@ public record ViTriToaDo(BigDecimal viDo, BigDecimal kinhDo) {
     public ViTriToaDo {
         Objects.requireNonNull(viDo, "viDo không được null");
         Objects.requireNonNull(kinhDo, "kinhDo không được null");
+        if (viDo.compareTo(VI_DO_MIN) < 0 || viDo.compareTo(VI_DO_MAX) > 0) {
+            throw new IllegalArgumentException("viDo phải nằm trong [-90, 90]");
+        }
+        if (kinhDo.compareTo(KINH_DO_MIN) < 0 || kinhDo.compareTo(KINH_DO_MAX) > 0) {
+            throw new IllegalArgumentException("kinhDo phải nằm trong [-180, 180]");
+        }
     }
 
     /**
