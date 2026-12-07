@@ -51,6 +51,14 @@ public interface KiemTraTinChoGoiYPort {
     List<ThongTinTinGoiY> layDanhSachTinTaiTroHopLe(TieuChiGoiY tieuChi, Instant now);
 
     /**
+     * Lấy toàn bộ ứng viên thỏa BR-01 và tiêu chí lọc kèm cờ {@code coGoiTaiTroHieuLuc}
+     * trong cùng một truy vấn để tách hai khu vực Tự nhiên và Được tài trợ nhất quán.
+     */
+    default List<ThongTinTinGoiY> layDanhSachUngVienBR01KemCoTaiTro(TieuChiGoiY tieuChi, Instant now) {
+        return layDanhSachTinCongKhaiHopLe(tieuChi, now);
+    }
+
+    /**
      * Kiểm tra một tin bất động sản cụ thể có đang công khai hợp lệ theo quy tắc BR-01 hay không
      * (tin.trang_thai = 'da_duyet' AND chu.trang_thai = 'hoat_dong').
      */

@@ -76,6 +76,15 @@ public class InMemoryKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort {
                 .toList();
     }
 
+    @Override
+    public List<ThongTinTinGoiY> layDanhSachUngVienBR01KemCoTaiTro(TieuChiGoiY tieuChi, Instant now) {
+        return tatCaTin(now).stream()
+                .filter(ThongTinTinGoiY::hopLeCongKhaiBR01)
+                .filter(t -> thoaManTieuChi(t, tieuChi))
+                .sorted((t1, t2) -> t2.ngayDang().compareTo(t1.ngayDang()))
+                .toList();
+    }
+
     public java.util.Optional<UUID> timChuTinId(UUID tinId) {
         if (tinId == null) {
             return java.util.Optional.empty();

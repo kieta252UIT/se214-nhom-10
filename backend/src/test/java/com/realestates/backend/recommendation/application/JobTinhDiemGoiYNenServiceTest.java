@@ -563,4 +563,72 @@ class JobTinhDiemGoiYNenServiceTest {
         assertTrue(diemSauCuaA.compareTo(diemTruocCuaA) > 0, "Điểm của A phải phản ánh lượt xem 10:00:01 ở nhịp 2");
         assertTrue(lichSuXemRepository.findTaiKhoanCanTinhDiem().isEmpty());
     }
+
+    @Test
+    @DisplayName("PR28 P1: Một lần đọc lịch sử chậm 3 phút (> thời hạn lease 2 phút) vẫn được gia hạn nền và ghi điểm thành công")
+    void testDocLichSuChamVuotThoiHanLeaseVanGiuLeaseVaLuuDiem() {
+        var controllableNow = new java.util.concurrent.atomic.AtomicReference<>(now);
+        Clock controllableClock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return controllableNow.get(); }
+        };
+
+        UUID userId = UUID.randomUUID();
+        UUID tinId = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinId, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minusSeconds(3600), null, "da_duyet", "hoat_dong", false));
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, tinId, now.minus(1, ChronoUnit.MINUTES)));
+
+        com.realestates.backend.recommendation.domain.LichSuXemRepository slowLichSuRepo =
+                new com.realestates.backend.recommendation.domain.LichSuXemRepository() {
+                    @Override public void save(LichSuXem lichSu) { lichSuXemRepository.save(lichSu); }
+                    @Override public List<LichSuXem> findByTaiKhoanId(UUID id) { return lichSuXemRepository.findByTaiKhoanId(id); }
+                    @Override public List<LichSuXem> findByTaiKhoanIdTrongKhoang(UUID id, Instant tu, Instant den) {
+                        // Mô phỏng một lần đọc chậm kéo dài 3 phút (vượt lease 2 phút)
+                        for (int i = 0; i < 3; i++) {
+                            try {
+                                Thread.sleep(40);
+                            } catch (InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                                throw new IllegalStateException(ex);
+                            }
+                            controllableNow.updateAndGet(t -> t.plusSeconds(60));
+                        }
+                        return lichSuXemRepository.findByTaiKhoanIdTrongKhoang(id, tu, den);
+                    }
+                    @Override public List<UUID> findTaiKhoanCoTuongTacTrongKhoang(Instant tu, Instant den) {
+                        return lichSuXemRepository.findTaiKhoanCoTuongTacTrongKhoang(tu, den);
+                    }
+                    @Override public List<UUID> findTaiKhoanCoTuongTacHetHan30Ngay(Instant tu, Instant den) {
+                        return lichSuXemRepository.findTaiKhoanCoTuongTacHetHan30Ngay(tu, den);
+                    }
+                    @Override public java.util.Map<UUID, Long> findTaiKhoanCanTinhDiem() {
+                        return lichSuXemRepository.findTaiKhoanCanTinhDiem();
+                    }
+                    @Override public void xacNhanDaTinhDiem(java.util.Map<UUID, Long> daXuLyTheoPhienBan) {
+                        lichSuXemRepository.xacNhanDaTinhDiem(daXuLyTheoPhienBan);
+                    }
+                };
+
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepository,
+                slowLichSuRepo,
+                diemGoiYRepository,
+                kiemTraTinAdapter,
+                thuatToanTinhDiem,
+                controllableClock,
+                "worker-slow-read",
+                Duration.ofMillis(10)
+        );
+
+        var ketQua = jobService.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertTrue(ketQua.thanhCong(), "Job phải thành công nhờ gia hạn lease nền trong lúc chờ truy vấn chậm");
+        assertEquals(1, ketQua.soUserDaTinh());
+        assertFalse(diemGoiYRepository.findByTaiKhoanId(userId).isEmpty(), "Điểm gợi ý phải được lưu");
+        assertEquals(Optional.of(now), leaseRepository.findLastProcessedAt(JobTinhDiemGoiYNenService.TEN_JOB));
+    }
 }

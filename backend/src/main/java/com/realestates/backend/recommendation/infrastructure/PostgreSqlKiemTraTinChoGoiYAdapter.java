@@ -92,6 +92,19 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
     @Override
     public List<ThongTinTinGoiY> layDanhSachTinCongKhaiHopLe(TieuChiGoiY tieuChi, Instant now) {
+        return truyVanDanhSachTinCongKhai(tieuChi, now, tieuChi != null);
+    }
+
+    @Override
+    public List<ThongTinTinGoiY> layDanhSachUngVienBR01KemCoTaiTro(TieuChiGoiY tieuChi, Instant now) {
+        return truyVanDanhSachTinCongKhai(tieuChi, now, false);
+    }
+
+    private List<ThongTinTinGoiY> truyVanDanhSachTinCongKhai(
+            TieuChiGoiY tieuChi,
+            Instant now,
+            boolean loaiBoTinTaiTro
+    ) {
         StringBuilder sql = new StringBuilder("""
                 SELECT t.id AS tin_id,
                        t.chu_id,
@@ -125,7 +138,7 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
         List<Object> params = new ArrayList<>();
         params.add(Timestamp.from(now));
 
-        if (tieuChi != null) {
+        if (loaiBoTinTaiTro) {
             sql.append("""
                      AND NOT EXISTS (
                          SELECT 1 FROM se214.goi_day_tin g

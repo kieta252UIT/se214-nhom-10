@@ -689,16 +689,11 @@ class GoiYApplicationServiceTest {
     }
 
     @Test
-    @DisplayName("PR28 P2: Hai danh sách tự nhiên và tài trợ không giao nhau khi trạng thái gói thay đổi giữa lúc đọc")
+    @DisplayName("PR28 P2: Một truy vấn BR-01 duy nhất kèm cờ tài trợ - đổi trạng thái sang có gói không trùng và không gọi truy vấn thứ 2")
     void testKhongGiaoNhauKhiTrangThaiGoiThayDoiGiuaHaiLanDoc() {
         UUID tinX = UUID.randomUUID();
         UUID ownerX = UUID.randomUUID();
         UUID tinThuong = UUID.randomUUID();
-        ThongTinTinGoiY tinXThuong = new ThongTinTinGoiY(
-                tinX, ownerX, "Tin X", "Mô tả", "ban", "can_ho",
-                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
-                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
-                now, null, "da_duyet", "hoat_dong", false);
         ThongTinTinGoiY tinXTaiTro = new ThongTinTinGoiY(
                 tinX, ownerX, "Tin X", "Mô tả", "ban", "can_ho",
                 new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
@@ -711,8 +706,10 @@ class GoiYApplicationServiceTest {
                 now.minusSeconds(60), null, "da_duyet", "hoat_dong", false);
 
         var port = mock(com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort.class);
-        when(port.layDanhSachTinCongKhaiHopLe(any(), any())).thenReturn(List.of(tinXThuong, tinKhac));
-        when(port.layDanhSachTinTaiTroHopLe(any(), any())).thenReturn(List.of(tinXTaiTro));
+        when(port.layDanhSachUngVienBR01KemCoTaiTro(any(), any())).thenReturn(List.of(tinXTaiTro, tinKhac));
+        // Giả lập nếu code cũ gọi 2 truy vấn riêng thì kết quả sẽ lệch hoặc rỗng
+        when(port.layDanhSachTinCongKhaiHopLe(any(), any())).thenReturn(List.of());
+        when(port.layDanhSachTinTaiTroHopLe(any(), any())).thenReturn(List.of());
 
         GoiYApplicationService service = new GoiYApplicationService(
                 permissionService, port, diemGoiYRepository,
@@ -727,7 +724,79 @@ class GoiYApplicationServiceTest {
                 .toList();
 
         assertTrue(taiTroIds.contains(tinX));
-        assertFalse(tuNhienIds.contains(tinX), "Tin đã kích hoạt gói không được xuất hiện ở cả hai khu vực");
+        assertFalse(tuNhienIds.contains(tinX), "Tin đang tài trợ không được xuất hiện ở khu vực tự nhiên");
         assertTrue(tuNhienIds.contains(tinThuong));
+        verify(port, times(1)).layDanhSachUngVienBR01KemCoTaiTro(any(), any());
+        verify(port, never()).layDanhSachTinCongKhaiHopLe(any(), any());
+        verify(port, never()).layDanhSachTinTaiTroHopLe(any(), any());
+    }
+
+    @Test
+    @DisplayName("PR28 P2: Chiều ngược lại - tin hết hiệu lực tài trợ vẫn nằm ở gợi ý tự nhiên, không biến mất khỏi cả hai khu vực")
+    void testKhongMatTinKhiGoiTaiTroHetHieuLucTrongCungMotTruyVan() {
+        UUID tinX = UUID.randomUUID();
+        UUID ownerX = UUID.randomUUID();
+        ThongTinTinGoiY tinXHetTaiTro = new ThongTinTinGoiY(
+                tinX, ownerX, "Tin X vừa hết gói", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", false);
+
+        var port = mock(com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort.class);
+        when(port.layDanhSachUngVienBR01KemCoTaiTro(any(), any())).thenReturn(List.of(tinXHetTaiTro));
+        when(port.layDanhSachTinCongKhaiHopLe(any(), any())).thenReturn(List.of());
+        when(port.layDanhSachTinTaiTroHopLe(any(), any())).thenReturn(List.of());
+
+        GoiYApplicationService service = new GoiYApplicationService(
+                permissionService, port, diemGoiYRepository,
+                thuatToanTinhDiem, fixedClock, new Random(1));
+
+        GoiYResponse res = service.layGoiY(null, new GoiYQueryRequest(null, null, null, null, null, null, null, 20));
+        List<UUID> tuNhienIds = res.goiYTuNhien().stream()
+                .map(com.realestates.backend.recommendation.dto.TinGoiYItemDto::tinId)
+                .toList();
+        List<UUID> taiTroIds = res.duocTaiTro().stream()
+                .map(com.realestates.backend.recommendation.dto.TinGoiYItemDto::tinId)
+                .toList();
+
+        assertTrue(tuNhienIds.contains(tinX), "Tin công khai hết tài trợ phải nằm trong gợi ý tự nhiên");
+        assertFalse(taiTroIds.contains(tinX), "Tin hết tài trợ không được nằm trong khu vực tài trợ");
+        verify(port, times(1)).layDanhSachUngVienBR01KemCoTaiTro(any(), any());
+        verify(port, never()).layDanhSachTinCongKhaiHopLe(any(), any());
+        verify(port, never()).layDanhSachTinTaiTroHopLe(any(), any());
+    }
+
+    @Test
+    @DisplayName("PR28 P2: InMemoryAdapter trả cùng một kết quả nhất quán cho cả hai chiều đổi trạng thái gói")
+    void testChuyenDoiTrangThaiTaiTroHaiChieuTrenInMemoryAdapter() {
+        UUID tinX = UUID.randomUUID();
+        UUID ownerX = UUID.randomUUID();
+        ThongTinTinGoiY tinXThuong = new ThongTinTinGoiY(
+                tinX, ownerX, "Tin X", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", false);
+        ThongTinTinGoiY tinXTaiTro = new ThongTinTinGoiY(
+                tinX, ownerX, "Tin X", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", true);
+
+        kiemTraTinAdapter.mockThemTin(tinXThuong);
+        GoiYResponse lucThuong = goiYApplicationService.layGoiY(null, new GoiYQueryRequest(null, null, null, null, null, null, null, 20));
+        assertEquals(1, lucThuong.goiYTuNhien().size());
+        assertTrue(lucThuong.duocTaiTro().isEmpty());
+
+        // Chiều 1: thường -> tài trợ
+        kiemTraTinAdapter.mockThemTin(tinXTaiTro);
+        GoiYResponse lucTaiTro = goiYApplicationService.layGoiY(null, new GoiYQueryRequest(null, null, null, null, null, null, null, 20));
+        assertTrue(lucTaiTro.goiYTuNhien().isEmpty());
+        assertEquals(1, lucTaiTro.duocTaiTro().size());
+
+        // Chiều 2: tài trợ -> hết tài trợ (vẫn công khai BR-01)
+        kiemTraTinAdapter.mockThemTin(tinXThuong);
+        GoiYResponse lucHetTaiTro = goiYApplicationService.layGoiY(null, new GoiYQueryRequest(null, null, null, null, null, null, null, 20));
+        assertEquals(1, lucHetTaiTro.goiYTuNhien().size());
+        assertTrue(lucHetTaiTro.duocTaiTro().isEmpty());
     }
 }

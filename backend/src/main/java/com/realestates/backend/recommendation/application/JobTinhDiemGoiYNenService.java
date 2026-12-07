@@ -22,6 +22,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,6 +44,8 @@ public class JobTinhDiemGoiYNenService {
     public static final String TEN_JOB = "JOB_TINH_DIEM_GOI_Y";
     public static final Duration CUA_SO_CAP_NHAT_MAC_DINH_5_PHUT = Duration.ofMinutes(5);
     public static final Duration CUA_SO_LICH_SU_MAC_DINH_30_NGAY = Duration.ofDays(30);
+    public static final Duration THOI_HAN_LEASE_MAC_DINH = Duration.ofMinutes(2);
+    public static final Duration CHU_KY_GIA_HAN_LEASE_MAC_DINH = Duration.ofSeconds(30);
     private static final Instant MOC_SAU_CUNG = Instant.parse("9999-12-31T23:59:59Z");
     private static final Logger log = LoggerFactory.getLogger(JobTinhDiemGoiYNenService.class);
 
@@ -49,6 +56,7 @@ public class JobTinhDiemGoiYNenService {
     private final ThuatToanTinhDiemGoiY thuatToanTinhDiem;
     private final Clock clock;
     private final String instanceId;
+    private final Duration chuKyGiaHanLease;
 
     public record KetQuaChayJob(
             boolean thanhCong,
@@ -85,6 +93,28 @@ public class JobTinhDiemGoiYNenService {
             Clock clock,
             String instanceId
     ) {
+        this(
+                jobLeaseRepository,
+                lichSuXemRepository,
+                diemGoiYRepository,
+                kiemTraTinPort,
+                thuatToanTinhDiem,
+                clock,
+                instanceId,
+                CHU_KY_GIA_HAN_LEASE_MAC_DINH
+        );
+    }
+
+    public JobTinhDiemGoiYNenService(
+            JobLeaseRepository jobLeaseRepository,
+            LichSuXemRepository lichSuXemRepository,
+            DiemGoiYRepository diemGoiYRepository,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
+            ThuatToanTinhDiemGoiY thuatToanTinhDiem,
+            Clock clock,
+            String instanceId,
+            Duration chuKyGiaHanLease
+    ) {
         this.jobLeaseRepository = Objects.requireNonNull(jobLeaseRepository, "jobLeaseRepository không được null");
         this.lichSuXemRepository = Objects.requireNonNull(lichSuXemRepository, "lichSuXemRepository không được null");
         this.diemGoiYRepository = Objects.requireNonNull(diemGoiYRepository, "diemGoiYRepository không được null");
@@ -92,6 +122,9 @@ public class JobTinhDiemGoiYNenService {
         this.thuatToanTinhDiem = Objects.requireNonNull(thuatToanTinhDiem, "thuatToanTinhDiem không được null");
         this.clock = Objects.requireNonNull(clock, "clock không được null");
         this.instanceId = instanceId != null ? instanceId : UUID.randomUUID().toString();
+        this.chuKyGiaHanLease = (chuKyGiaHanLease != null && !chuKyGiaHanLease.isZero() && !chuKyGiaHanLease.isNegative())
+                ? chuKyGiaHanLease
+                : CHU_KY_GIA_HAN_LEASE_MAC_DINH;
     }
 
     public String getInstanceId() {
@@ -104,13 +137,15 @@ public class JobTinhDiemGoiYNenService {
     public KetQuaChayJob chayJobTinhDiemNen(Duration cuaSoCapNhatTuongTac) {
         Instant thoiDiemBatDau = clock.instant();
         String leaseToken = null;
+        ScheduledExecutorService heartbeatScheduler = null;
+        ScheduledFuture<?> heartbeatFuture = null;
 
         try {
             // 1. Cố gắng giành lease với fencing token trong 2 phút
             Optional<String> leaseTokenOpt = jobLeaseRepository.acquireLeaseToken(
                     TEN_JOB,
                     instanceId,
-                    Duration.ofMinutes(2),
+                    THOI_HAN_LEASE_MAC_DINH,
                     thoiDiemBatDau
             );
 
@@ -120,6 +155,25 @@ public class JobTinhDiemGoiYNenService {
             }
             final String activeToken = leaseTokenOpt.get();
             leaseToken = activeToken;
+
+            // Gia hạn lease định kỳ theo thời gian ngay cả khi một truy vấn đọc DB bị chậm
+            AtomicBoolean leaseMatTrongNen = new AtomicBoolean(false);
+            long intervalMs = Math.max(1L, chuKyGiaHanLease.toMillis());
+            heartbeatScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "goi-y-lease-heartbeat-" + instanceId);
+                t.setDaemon(true);
+                return t;
+            });
+            heartbeatFuture = heartbeatScheduler.scheduleWithFixedDelay(() -> {
+                try {
+                    if (!jobLeaseRepository.renewLeaseWithToken(
+                            TEN_JOB, activeToken, THOI_HAN_LEASE_MAC_DINH, clock.instant())) {
+                        leaseMatTrongNen.set(true);
+                    }
+                } catch (Exception ex) {
+                    log.warn("Lỗi khi gia hạn lease nền cho job {}: {}", TEN_JOB, ex.getMessage());
+                }
+            }, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
 
             // 2. Đọc phiên bản hàng đợi trước khi chốt mốc trên (now) để mọi dấu đã đọc đều nằm trong phạm vi tính
             Map<UUID, Long> taiKhoanCanTinhTuDiem = diemGoiYRepository.findTaiKhoanCanTinhLai();
@@ -151,7 +205,8 @@ public class JobTinhDiemGoiYNenService {
             List<UUID> danhSachUserId = List.copyOf(tapUserCanTinh);
 
             if (danhSachUserId.isEmpty()) {
-                boolean checkpointed = jobLeaseRepository.executeWithValidLease(
+                dungHeartbeat(heartbeatFuture, heartbeatScheduler);
+                boolean checkpointed = !leaseMatTrongNen.get() && jobLeaseRepository.executeWithValidLease(
                         TEN_JOB,
                         activeToken,
                         clock.instant(),
@@ -178,7 +233,8 @@ public class JobTinhDiemGoiYNenService {
             // 4. Tính toán điểm nền độc lập GPS cho từng user trong cửa sổ trượt 30 ngày
             Instant tuThoiDiem30Ngay = now.minus(CUA_SO_LICH_SU_MAC_DINH_30_NGAY);
             for (UUID userId : danhSachUserId) {
-                if (!jobLeaseRepository.renewLeaseWithToken(TEN_JOB, activeToken, Duration.ofMinutes(2), clock.instant())) {
+                if (leaseMatTrongNen.get()
+                        || !jobLeaseRepository.renewLeaseWithToken(TEN_JOB, activeToken, THOI_HAN_LEASE_MAC_DINH, clock.instant())) {
                     return new KetQuaChayJob(false, 0, 0, "Mất quyền giữ lease trong quá trình tính điểm");
                 }
                 List<LichSuXem> lichSu30Ngay = lichSuXemRepository.findByTaiKhoanIdTrongKhoang(userId, tuThoiDiem30Ngay, now);
@@ -237,6 +293,12 @@ public class JobTinhDiemGoiYNenService {
                 }
             }
 
+            // Dừng heartbeat trước khi khóa dòng lease để ghi, tránh tranh chấp khóa với luồng gia hạn nền
+            dungHeartbeat(heartbeatFuture, heartbeatScheduler);
+            if (leaseMatTrongNen.get()) {
+                return new KetQuaChayJob(false, 0, 0, "Mất quyền giữ lease tại bước ghi");
+            }
+
             // 5. Khóa dòng lease, xác thực fencing token, xóa điểm lỗi thời, ghi điểm mới, xác nhận đã xử lý và tiến mốc checkpoint trong cùng giao dịch
             boolean ghiThanhCong = jobLeaseRepository.executeWithValidLease(
                     TEN_JOB,
@@ -285,6 +347,22 @@ public class JobTinhDiemGoiYNenService {
                 log.warn("Không thể ghi nhận trạng thái lỗi cho job {}", TEN_JOB, recordEx);
             }
             throw ex;
+        } finally {
+            dungHeartbeat(heartbeatFuture, heartbeatScheduler);
+        }
+    }
+
+    private static void dungHeartbeat(ScheduledFuture<?> heartbeatFuture, ScheduledExecutorService heartbeatScheduler) {
+        if (heartbeatFuture != null) {
+            heartbeatFuture.cancel(false);
+        }
+        if (heartbeatScheduler != null) {
+            heartbeatScheduler.shutdownNow();
+            try {
+                heartbeatScheduler.awaitTermination(1, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

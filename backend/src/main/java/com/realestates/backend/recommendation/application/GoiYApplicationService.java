@@ -127,30 +127,19 @@ public class GoiYApplicationService {
                 ? new TieuChiGoiY(null, null, null, null, null)
                 : new TieuChiGoiY(query.loaiBds(), query.loaiGiaoDich(), query.giaMin(), query.giaMax(), query.khuVuc());
 
-        // 5. Đọc dữ liệu và gom thành một ảnh chụp nhất quán theo tinId trước khi phân loại (BR-01 & BR-06)
-        List<ThongTinTinGoiY> danhSachTinCongKhai = kiemTraTinPort.layDanhSachTinCongKhaiHopLe(tieuChi, now);
-        List<ThongTinTinGoiY> danhSachTinTaiTro = kiemTraTinPort.layDanhSachTinTaiTroHopLe(tieuChi, now);
-        Map<UUID, ThongTinTinGoiY> anhChupTin = new java.util.LinkedHashMap<>();
-        if (danhSachTinCongKhai != null) {
-            for (ThongTinTinGoiY tin : danhSachTinCongKhai) {
-                if (tin != null && tin.tinId() != null && tin.hopLeCongKhaiBR01()) {
-                    anhChupTin.put(tin.tinId(), tin);
-                }
-            }
-        }
-        if (danhSachTinTaiTro != null) {
-            for (ThongTinTinGoiY tin : danhSachTinTaiTro) {
-                if (tin != null && tin.tinId() != null && tin.hopLeCongKhaiBR01()) {
-                    anhChupTin.put(tin.tinId(), tin);
-                }
-            }
-        }
+        // 5. Lấy toàn bộ ứng viên thỏa BR-01 kèm cờ tài trợ trong cùng một truy vấn (tránh mất/trùng tin khi gói đổi trạng thái)
+        List<ThongTinTinGoiY> danhSachUngVien = kiemTraTinPort.layDanhSachUngVienBR01KemCoTaiTro(tieuChi, now);
+        List<ThongTinTinGoiY> ungVienHopLe = danhSachUngVien == null
+                ? List.of()
+                : danhSachUngVien.stream()
+                        .filter(t -> t != null && t.tinId() != null && t.hopLeCongKhaiBR01())
+                        .toList();
 
-        // BR-06: Phân loại tách biệt hai tập không giao nhau từ cùng ảnh chụp trước khi xếp hạng và lấy mẫu
-        List<ThongTinTinGoiY> danhSachTuNhienHopLe = anhChupTin.values().stream()
+        // BR-06: Phân loại tách biệt hai tập không giao nhau từ cùng kết quả truy vấn trước khi xếp hạng và lấy mẫu
+        List<ThongTinTinGoiY> danhSachTuNhienHopLe = ungVienHopLe.stream()
                 .filter(t -> !t.coGoiTaiTroHieuLuc())
                 .toList();
-        List<ThongTinTinGoiY> danhSachTaiTroHopLe = anhChupTin.values().stream()
+        List<ThongTinTinGoiY> danhSachTaiTroHopLe = ungVienHopLe.stream()
                 .filter(ThongTinTinGoiY::coGoiTaiTroHieuLuc)
                 .toList();
 
