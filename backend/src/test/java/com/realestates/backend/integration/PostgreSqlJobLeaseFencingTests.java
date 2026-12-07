@@ -317,6 +317,27 @@ class PostgreSqlJobLeaseFencingTests {
         }
     }
 
+    @Test
+    void recordAcquireFailureDoesNotOverwriteNewerLastFailedAtBeforeOrAfterCheckpoint() {
+        String job = "test-acquire-fail-order-" + UUID.randomUUID();
+        Instant tOlderFailure = Instant.parse("2026-11-24T10:00:00Z");
+        Instant tCheckpoint = Instant.parse("2026-11-24T10:00:10Z");
+        Instant tNewerFailure = Instant.parse("2026-11-24T10:00:30Z");
+
+        try {
+            String tokenB = leaseRepository.acquireLeaseToken(job, "worker-b", Duration.ofMinutes(2), tCheckpoint).orElseThrow();
+            assertThat(leaseRepository.updateLastProcessedAtWithToken(job, tokenB, tCheckpoint)).isTrue();
+            assertThat(leaseRepository.recordFailure(job, tokenB, tNewerFailure)).isTrue();
+
+            assertThat(leaseRepository.recordAcquireFailure(job, "worker-a", tOlderFailure)).isTrue();
+
+            assertThat(leaseRepository.findLastFailedAt(job)).contains(tNewerFailure);
+            assertThat(leaseRepository.isFallbackActive(job)).isTrue();
+        } finally {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+        }
+    }
+
     private UUID insertAccount(String prefix) {
         UUID id = UUID.randomUUID();
         jdbc.update("""

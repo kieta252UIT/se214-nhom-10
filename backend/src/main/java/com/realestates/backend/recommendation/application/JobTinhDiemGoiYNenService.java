@@ -492,11 +492,11 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
                 );
 
             } catch (Exception ex) {
+                Instant failedAt = clock.instant();
                 soLanThuDaThucHien++;
                 loiCuoiCung = ex;
-                dungHeartbeat(heartbeatFuture, heartbeatScheduler);
-                Instant failedAt = clock.instant();
                 thoiDiemLoiCuoiCung = failedAt;
+                dungHeartbeat(heartbeatFuture, heartbeatScheduler);
                 boolean hetLuotThu = soLanThuDaThucHien >= soLanRetryToiDa;
                 log.warn("Tiến trình {} chạy job thất bại lần {}/{}: {}",
                         instanceId, soLanThuDaThucHien, soLanRetryToiDa, ex.getMessage());

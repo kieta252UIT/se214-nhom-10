@@ -107,13 +107,13 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     @Override
     public synchronized boolean recordFailure(String jobName, String leaseToken, Instant failedAt) {
         if (!leaseToken.equals(tokens.get(jobName))) return false;
-        failures.put(jobName, failedAt);
+        failures.merge(jobName, failedAt, (existing, incoming) -> incoming.isAfter(existing) ? incoming : existing);
         return true;
     }
 
     @Override
     public synchronized boolean recordAcquireFailure(String jobName, String instanceId, Instant failedAt) {
-        failures.put(jobName, failedAt);
+        failures.merge(jobName, failedAt, (existing, incoming) -> incoming.isAfter(existing) ? incoming : existing);
         return true;
     }
 

@@ -1264,4 +1264,25 @@ class JobTinhDiemGoiYNenServiceTest {
         assertFalse(ketQua.daKichHoatFallback());
         assertTrue(leaseRepository.findLastFailedAt(JobTinhDiemGoiYNenService.TEN_JOB).isEmpty());
     }
+
+    @Test
+    @DisplayName("PR30 P2-2: Lỗi cũ đến muộn sau khi bị ngắt retry không ghi đè last_failed_at mới hơn của worker khác")
+    void testRecordAcquireFailureKhongGhiDeMocLoiMoiHonSauKhiNgatRetry() {
+        Instant tCheckpoint = now.plusSeconds(10);
+        Instant tNewerFailure = now.plusSeconds(30);
+        Instant tOlderFailure = now;
+
+        String tokenB = leaseRepository.acquireLeaseToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, "worker-b", Duration.ofMinutes(2), tCheckpoint).orElseThrow();
+        assertTrue(leaseRepository.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, tokenB, tCheckpoint));
+        assertTrue(leaseRepository.recordFailure(JobTinhDiemGoiYNenService.TEN_JOB, tokenB, tNewerFailure));
+
+        // Worker A bị ngắt retry và gọi recordAcquireFailure với mốc cũ hơn (tOlderFailure < tCheckpoint < tNewerFailure)
+        assertTrue(leaseRepository.recordAcquireFailure(JobTinhDiemGoiYNenService.TEN_JOB, "worker-a", tOlderFailure));
+
+        assertEquals(Optional.of(tNewerFailure), leaseRepository.findLastFailedAt(JobTinhDiemGoiYNenService.TEN_JOB),
+                "Không được kéo lùi last_failed_at về mốc cũ hơn của worker khác");
+        assertTrue(leaseRepository.isFallbackActive(JobTinhDiemGoiYNenService.TEN_JOB),
+                "Fallback phải vẫn đang bật vì lỗi mới hơn vẫn còn hiệu lực");
+    }
 }
