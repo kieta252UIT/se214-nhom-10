@@ -799,4 +799,131 @@ class GoiYApplicationServiceTest {
         assertEquals(1, lucHetTaiTro.goiYTuNhien().size());
         assertTrue(lucHetTaiTro.duocTaiTro().isEmpty());
     }
+
+    @Test
+    @DisplayName("PR30 P2-1: Instance A từng bật fallback cục bộ vẫn dùng được điểm mới khi worker B đã phục hồi checkpoint mới hơn")
+    void testInstanceCuDungDiemMoiKhiWorkerKhacDaPhucHoiCheckpoint() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+
+        UUID tinGan = UUID.randomUUID();
+        UUID tinXa = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinGan, UUID.randomUUID(), "Tin gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinXa, UUID.randomUUID(), "Tin xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Cu Chi", new ViTriToaDo(new BigDecimal("11.0000"), new BigDecimal("106.5000")),
+                now.minusSeconds(30), null, "da_duyet", "hoat_dong", false));
+        diemGoiYRepository.saveAll(List.of(
+                new DiemGoiY(userId, tinGan, new BigDecimal("10.00"), now),
+                new DiemGoiY(userId, tinXa, new BigDecimal("99.00"), now)
+        ));
+
+        var sharedLeaseRepo = new com.realestates.backend.recommendation.infrastructure.InMemoryJobLeaseRepository();
+        String tokenB = sharedLeaseRepo.acquireLeaseToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, "worker-b", java.time.Duration.ofMinutes(2), now.minusSeconds(30)).orElseThrow();
+        sharedLeaseRepo.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, tokenB, now.minusSeconds(30));
+
+        TrangThaiJobGoiYPort trangThaiCucBoA = mock(TrangThaiJobGoiYPort.class);
+        when(trangThaiCucBoA.isDangKichHoatFallback()).thenReturn(true);
+        when(trangThaiCucBoA.getThoiDiemLoiGanNhat()).thenReturn(now.minusSeconds(120));
+
+        TrangThaiJobGoiYPort trangThaiCucBoB = mock(TrangThaiJobGoiYPort.class);
+        when(trangThaiCucBoB.isDangKichHoatFallback()).thenReturn(false);
+
+        GoiYApplicationService apiOnA = new GoiYApplicationService(
+                permissionService, kiemTraTinAdapter, diemGoiYRepository,
+                sharedLeaseRepo, trangThaiCucBoA, thuatToanTinhDiem, fixedClock, random);
+        GoiYApplicationService apiOnB = new GoiYApplicationService(
+                permissionService, kiemTraTinAdapter, diemGoiYRepository,
+                sharedLeaseRepo, trangThaiCucBoB, thuatToanTinhDiem, fixedClock, random);
+
+        assertEquals(tinXa, apiOnB.layGoiY("valid-cookie", null).goiYTuNhien().getFirst().tinId());
+        assertEquals(tinXa, apiOnA.layGoiY("valid-cookie", null).goiYTuNhien().getFirst().tinId(),
+                "Instance A phải dùng điểm mới khi checkpoint dùng chung mới hơn thời điểm lỗi cục bộ");
+    }
+
+    @Test
+    @DisplayName("PR30 P2-1: Khi kho checkpoint không đọc được, API kích hoạt fallback gần trước mới sau")
+    void testFallbackKhiKhoCheckpointKhongDocDuoc() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+
+        UUID tinGan = UUID.randomUUID();
+        UUID tinXa = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinGan, UUID.randomUUID(), "Tin gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinXa, UUID.randomUUID(), "Tin xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Cu Chi", new ViTriToaDo(new BigDecimal("11.0000"), new BigDecimal("106.5000")),
+                now.minusSeconds(30), null, "da_duyet", "hoat_dong", false));
+        diemGoiYRepository.saveAll(List.of(
+                new DiemGoiY(userId, tinGan, new BigDecimal("10.00"), now),
+                new DiemGoiY(userId, tinXa, new BigDecimal("99.00"), now)
+        ));
+
+        var brokenLeaseRepo = mock(com.realestates.backend.recommendation.domain.JobLeaseRepository.class);
+        when(brokenLeaseRepo.findLastProcessedAt(any())).thenThrow(new RuntimeException("Không đọc được checkpoint"));
+
+        GoiYApplicationService serviceWithBrokenCheckpoint = new GoiYApplicationService(
+                permissionService, kiemTraTinAdapter, diemGoiYRepository,
+                brokenLeaseRepo, null, thuatToanTinhDiem, fixedClock, random);
+
+        assertEquals(tinGan, serviceWithBrokenCheckpoint.layGoiY("valid-cookie", null).goiYTuNhien().getFirst().tinId());
+    }
+
+    @Test
+    @DisplayName("PR30 P2-2: API dùng điểm nền tại đúng biên 5 phút và chuyển fallback khi checkpoint cũ hơn 5 phút")
+    void testDungDiemNenTaiBien5PhutVaFallbackKhiQua5Phut() {
+        when(permissionService.phanGiaiPrincipalTuyChonChoYeuCauCongKhai("valid-cookie"))
+                .thenReturn(Optional.of(principal));
+
+        UUID tinGan = UUID.randomUUID();
+        UUID tinXa = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinGan, UUID.randomUUID(), "Tin gần", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Quan 1", ViTriToaDo.TOA_DO_MAC_DINH_TPHCM,
+                now, null, "da_duyet", "hoat_dong", false));
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinXa, UUID.randomUUID(), "Tin xa", "Mô tả", "ban", "can_ho",
+                new BigDecimal("1000000000"), "vnd_tong", new BigDecimal("1000000000"), BigDecimal.ZERO,
+                new BigDecimal("50"), "Địa chỉ", "Cu Chi", new ViTriToaDo(new BigDecimal("11.0000"), new BigDecimal("106.5000")),
+                now.minusSeconds(30), null, "da_duyet", "hoat_dong", false));
+
+        var leaseRepo = new com.realestates.backend.recommendation.infrastructure.InMemoryJobLeaseRepository();
+        GoiYApplicationService apiService = new GoiYApplicationService(
+                permissionService, kiemTraTinAdapter, diemGoiYRepository,
+                leaseRepo, null, thuatToanTinhDiem, fixedClock, random);
+
+        // Tại đúng biên 5 phút: vẫn dùng điểm nền (tinXa đứng đầu)
+        Instant atBoundary = now.minus(java.time.Duration.ofMinutes(5));
+        diemGoiYRepository.saveAll(List.of(
+                new DiemGoiY(userId, tinGan, new BigDecimal("10.00"), atBoundary),
+                new DiemGoiY(userId, tinXa, new BigDecimal("99.00"), atBoundary)
+        ));
+        String token = leaseRepo.acquireLeaseToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, "worker-1", java.time.Duration.ofMinutes(2), atBoundary).orElseThrow();
+        leaseRepo.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, token, atBoundary);
+        assertEquals(tinXa, apiService.layGoiY("valid-cookie", null).goiYTuNhien().getFirst().tinId(),
+                "Tại đúng biên 5 phút phải vẫn dùng điểm nền");
+
+        // Sau biên 5 phút (6 phút): kích hoạt fallback gần trước mới sau (tinGan đứng đầu)
+        Instant pastBoundary = now.minus(java.time.Duration.ofMinutes(6));
+        diemGoiYRepository.saveAll(List.of(
+                new DiemGoiY(userId, tinGan, new BigDecimal("10.00"), pastBoundary),
+                new DiemGoiY(userId, tinXa, new BigDecimal("99.00"), pastBoundary)
+        ));
+        leaseRepo.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, token, pastBoundary);
+        assertEquals(tinGan, apiService.layGoiY("valid-cookie", null).goiYTuNhien().getFirst().tinId(),
+                "Khi checkpoint cũ hơn 5 phút phải chuyển sang fallback gần trước mới sau");
+    }
 }

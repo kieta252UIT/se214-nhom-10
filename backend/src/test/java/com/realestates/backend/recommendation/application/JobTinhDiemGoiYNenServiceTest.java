@@ -1093,4 +1093,65 @@ class JobTinhDiemGoiYNenServiceTest {
         assertTrue(leaseRepository.acquireLeaseToken(
                 JobTinhDiemGoiYNenService.TEN_JOB, "worker-b", twoMinutes, t100041).isPresent());
     }
+
+    @Test
+    @DisplayName("PR30 P2-3: Lỗi khi nhả lease sau khi đã commit điểm và checkpoint không khiến job retry lại hay bật fallback")
+    void testLoiNhaLeaseSauCommitKhongChayLaiTinhDiemVaKhongBatFallback() {
+        UUID userId = UUID.randomUUID();
+        UUID tinId = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinId, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minusSeconds(3600), null, "da_duyet", "hoat_dong", false));
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, tinId, now.minus(1, ChronoUnit.MINUTES)));
+
+        AtomicInteger soLanTinhDiem = new AtomicInteger(0);
+        KiemTraTinChoGoiYPort countingPort = new KiemTraTinChoGoiYPort() {
+            @Override public List<ThongTinTinGoiY> layDanhSachTinCongKhaiHopLe(com.realestates.backend.recommendation.domain.TieuChiGoiY tc, Instant n) {
+                soLanTinhDiem.incrementAndGet();
+                return kiemTraTinAdapter.layDanhSachTinCongKhaiHopLe(tc, n);
+            }
+            @Override public List<ThongTinTinGoiY> layDanhSachTinTaiTroHopLe(com.realestates.backend.recommendation.domain.TieuChiGoiY tc, Instant n) {
+                return kiemTraTinAdapter.layDanhSachTinTaiTroHopLe(tc, n);
+            }
+            @Override public boolean kiemTraTinHopLeCongKhai(UUID id, Instant n) {
+                return kiemTraTinAdapter.kiemTraTinHopLeCongKhai(id, n);
+            }
+        };
+
+        com.realestates.backend.recommendation.domain.JobLeaseRepository leaseRepoLoiKhiNha =
+                new com.realestates.backend.recommendation.domain.JobLeaseRepository() {
+                    @Override public boolean acquireOrRenewLease(String j, String i, Duration d, Instant n) { return leaseRepository.acquireOrRenewLease(j, i, d, n); }
+                    @Override public Optional<String> acquireLeaseToken(String j, String i, Duration d, Instant n) { return leaseRepository.acquireLeaseToken(j, i, d, n); }
+                    @Override public boolean isLeaseHeldBy(String j, String i, Instant n) { return leaseRepository.isLeaseHeldBy(j, i, n); }
+                    @Override public boolean updateLastProcessedAt(String j, String i, Instant l) { return leaseRepository.updateLastProcessedAt(j, i, l); }
+                    @Override public boolean updateLastProcessedAtWithToken(String j, String t, Instant l) { return leaseRepository.updateLastProcessedAtWithToken(j, t, l); }
+                    @Override public boolean executeWithValidLease(String j, String t, Instant n, Runnable a) { return leaseRepository.executeWithValidLease(j, t, n, a); }
+                    @Override public Optional<Instant> findLastProcessedAt(String j) { return leaseRepository.findLastProcessedAt(j); }
+                    @Override public Optional<Instant> findLastFailedAt(String j) { return leaseRepository.findLastFailedAt(j); }
+                    @Override public boolean recordFailure(String j, String t, Instant f) { return leaseRepository.recordFailure(j, t, f); }
+                    @Override public boolean recordAcquireFailure(String j, String i, Instant f) { return leaseRepository.recordAcquireFailure(j, i, f); }
+                    @Override public boolean releaseLease(String j, String i, Instant n) { return leaseRepository.releaseLease(j, i, n); }
+                    @Override public boolean releaseLeaseWithToken(String j, String t, Instant n) {
+                        throw new RuntimeException("Lỗi kết nối khi nhả lease sau commit");
+                    }
+                    @Override public Optional<com.realestates.backend.recommendation.domain.JobLease> findByName(String j) { return leaseRepository.findByName(j); }
+                    @Override public boolean renewLeaseWithToken(String j, String t, Duration d, Instant n) { return leaseRepository.renewLeaseWithToken(j, t, d, n); }
+                };
+
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepoLoiKhiNha, lichSuXemRepository, diemGoiYRepository, countingPort,
+                thuatToanTinhDiem, fixedClock, "worker-release-err", Duration.ofMinutes(2), 3, 0L
+        );
+
+        var ketQua = jobService.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertTrue(ketQua.thanhCong(), "Job phải báo thành công vì điểm và checkpoint đã commit");
+        assertEquals(0, ketQua.soLanRetry(), "Không được retry lại phần tính điểm khi chỉ bước nhả lease lỗi");
+        assertEquals(1, soLanTinhDiem.get(), "Phần tính điểm chỉ được chạy đúng 1 lần");
+        assertFalse(ketQua.daKichHoatFallback());
+        assertFalse(jobService.isDangKichHoatFallback());
+        assertFalse(diemGoiYRepository.findByTaiKhoanId(userId).isEmpty());
+        assertEquals(Optional.of(now), leaseRepository.findLastProcessedAt(JobTinhDiemGoiYNenService.TEN_JOB));
+    }
 }

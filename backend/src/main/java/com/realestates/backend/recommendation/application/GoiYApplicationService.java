@@ -288,8 +288,9 @@ public class GoiYApplicationService {
 
         // Nếu là người dùng có danh tính: kiểm tra trạng thái job và điểm nền
         if (taiKhoanId != null) {
-            // AC-03.3: Nếu Job nền báo trạng thái Fallback -> kích hoạt Fallback hợp lệ "Gần trước, mới sau"
-            if (trangThaiJobPort != null && trangThaiJobPort.isDangKichHoatFallback()) {
+            boolean localFallback = trangThaiJobPort != null && trangThaiJobPort.isDangKichHoatFallback();
+            Instant localFailedAt = localFallback ? trangThaiJobPort.getThoiDiemLoiGanNhat() : null;
+            if (jobLeaseRepository == null && localFallback) {
                 return xepHangTuNhienGanTruoc(danhSachHopLe, toaDoApDung, now, limit);
             }
             Map<UUID, BigDecimal> mapDiemNenTam;
@@ -298,12 +299,17 @@ public class GoiYApplicationService {
                     String jobName = JobTinhDiemGoiYNenService.TEN_JOB;
                     Optional<Instant> checkpoint = jobLeaseRepository.findLastProcessedAt(jobName);
                     Optional<Instant> failure = jobLeaseRepository.findLastFailedAt(jobName);
+                    boolean localFallbackStillActive = localFallback
+                            && (checkpoint.isEmpty() || localFailedAt == null || !checkpoint.get().isAfter(localFailedAt));
                     boolean staleCheckpoint = checkpoint
-                            .filter(value -> !value.isBefore(now.minus(Duration.ofMinutes(10))))
+                            .filter(value -> !value.isBefore(now.minus(Duration.ofMinutes(5))))
                             .isEmpty();
                     boolean jobFailedAfterLastSuccess = failure.isPresent()
                             && (checkpoint.isEmpty() || failure.get().isAfter(checkpoint.get()));
-                    if (staleCheckpoint || jobFailedAfterLastSuccess || jobLeaseRepository.isFallbackActive(jobName)) {
+                    if (localFallbackStillActive
+                            || staleCheckpoint
+                            || jobFailedAfterLastSuccess
+                            || jobLeaseRepository.isFallbackActive(jobName)) {
                         return xepHangTuNhienGanTruoc(danhSachHopLe, toaDoApDung, now, limit);
                     }
                 }

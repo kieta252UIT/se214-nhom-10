@@ -372,7 +372,7 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
                     }
                     thoiDiemChayLanTruoc = now;
                     resetTrangThaiFallback();
-                    jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, activeToken, clock.instant());
+                    nhaLeaseAnToan(activeToken);
                     return new KetQuaChayJob(true, 0, 0, "Không có tương tác mới nào trong cửa sổ đã quét", soLanThuDaThucHien, false);
                 }
 
@@ -478,7 +478,7 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
 
                 thoiDiemChayLanTruoc = now;
                 resetTrangThaiFallback();
-                jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, activeToken, clock.instant());
+                nhaLeaseAnToan(activeToken);
 
                 return new KetQuaChayJob(
                         true,
@@ -536,6 +536,15 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
                 soLanThuDaThucHien,
                 true
         );
+    }
+
+    private void nhaLeaseAnToan(String activeToken) {
+        try {
+            jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, activeToken, clock.instant());
+        } catch (Exception ex) {
+            log.warn("Đã lưu thành công điểm và checkpoint nhưng lỗi khi nhả lease {} (TTL sẽ tự giải phóng): {}",
+                    TEN_JOB, ex.getMessage());
+        }
     }
 
     private static void dungHeartbeat(ScheduledFuture<?> heartbeatFuture, ScheduledExecutorService heartbeatScheduler) {
