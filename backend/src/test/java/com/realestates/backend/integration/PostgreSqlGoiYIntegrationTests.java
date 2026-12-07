@@ -409,6 +409,7 @@ class PostgreSqlGoiYIntegrationTests {
         String jobName = com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService.TEN_JOB;
         jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
         jdbc.update("DELETE FROM se214.goi_y_tai_khoan_can_tinh");
+        jdbc.update("DELETE FROM se214.lich_su_xem");
         jdbc.update("DELETE FROM se214.diem_goi_y WHERE tai_khoan_id IN (?, ?)", viewUserId, favUserId);
         assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).isEmpty();
 
@@ -471,6 +472,7 @@ class PostgreSqlGoiYIntegrationTests {
         String jobName = com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService.TEN_JOB;
         jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", jobName);
         jdbc.update("DELETE FROM se214.goi_y_tai_khoan_can_tinh");
+        jdbc.update("DELETE FROM se214.lich_su_xem");
         jdbc.update("DELETE FROM se214.diem_goi_y WHERE tai_khoan_id IN (?, ?)", userA, userB);
 
         // Lượt xem của A ghi lúc 10:00:01 trước khi nhịp 1 (mốc 10:00:00) đọc hàng đợi
