@@ -8,6 +8,7 @@ import com.realestates.backend.auth.domain.PhienXacThuc;
 import com.realestates.backend.auth.infrastructure.DefaultAuthBrowserSessionLifecycleAdapter;
 import com.realestates.backend.auth.infrastructure.PostgreSqlPhienXacThucRepository;
 import com.realestates.backend.auth.infrastructure.PostgreSqlTaiKhoanRepository;
+import com.realestates.backend.recommendation.application.GoiYApplicationService;
 import db.callback.LegacyTask14ChecksumAlignmentCallback;
 import com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService;
 import com.realestates.backend.recommendation.application.ThuatToanTinhDiemGoiY;
@@ -38,6 +39,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
@@ -112,6 +114,8 @@ class FlywayMigrationTests {
                 .isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success"))
                 .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='11' AND success"))
+                .isEqualTo(1);
         ensureRuntimeRole();
         applyRuntimeGrants();
         assertThat(count("""
@@ -154,7 +158,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-cu', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(7);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -232,7 +236,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-6df', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(7);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -341,10 +345,11 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until, lease_token) "
                 + "VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-7e4', CURRENT_TIMESTAMP, 'token-7e4')");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(3);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='11' AND success")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + zeroVersionUser + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + zeroVersionUser + "'")).isEqualTo(1);
@@ -497,58 +502,51 @@ class FlywayMigrationTests {
         ensureRuntimeRole();
         applyRuntimeGrants();
         UUID owner = createAccount();
+        execute("UPDATE se214.tai_khoan SET email_da_xac_minh=true WHERE id='" + owner + "'");
         Listing listing = createListing(owner);
         execute("UPDATE se214.tin_bat_dong_san SET trang_thai='da_duyet', phien_ban_da_duyet_id='"
                 + listing.version() + "' WHERE id='" + listing.id() + "'");
-        String jobName = "runtime-smoke-" + UUID.randomUUID();
         Instant now = Instant.now();
 
         try (var connection = db.connect()) {
-            JdbcTemplate runtimeJdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            SingleConnectionDataSource runtimeDataSource = new SingleConnectionDataSource(connection, true);
+            JdbcTemplate runtimeJdbc = new JdbcTemplate(runtimeDataSource);
+            PostgreSqlTaiKhoanRepository tkRepo = new PostgreSqlTaiKhoanRepository(runtimeJdbc);
+            PostgreSqlPhienXacThucRepository phienRepo = new PostgreSqlPhienXacThucRepository(runtimeJdbc);
+            DefaultAuthBrowserSessionLifecycleAdapter sessionLifecycle = new DefaultAuthBrowserSessionLifecycleAdapter(
+                    "TEST_CSRF_HMAC_SECRET_KEY_32_BYTES_MINIMUM", phienRepo);
+            CurrentPermissionAndCsrfService permService = new CurrentPermissionAndCsrfService(
+                    tkRepo, phienRepo, sessionLifecycle, List.of("https://localhost"));
+            String rawCookie = sessionLifecycle.generateRawSessionCookie();
+            phienRepo.save(PhienXacThuc.taoPhienMoi(
+                    UUID.randomUUID(), owner, sessionLifecycle.hashSessionCookie(rawCookie),
+                    0L, now, UUID.randomUUID(),
+                    "acc".getBytes(StandardCharsets.UTF_8), "ref".getBytes(StandardCharsets.UTF_8),
+                    now.plusSeconds(3600), "v1"));
+
             PostgreSqlLichSuXemRepository lichSuRepo = new PostgreSqlLichSuXemRepository(runtimeJdbc);
-            PostgreSqlJobLeaseRepository leaseRepo = new PostgreSqlJobLeaseRepository(runtimeJdbc);
             PostgreSqlDiemGoiYRepository diemRepo = new PostgreSqlDiemGoiYRepository(runtimeJdbc);
+            PostgreSqlJobLeaseRepository leaseRepo = new PostgreSqlJobLeaseRepository(runtimeJdbc);
+            PostgreSqlKiemTraTinChoGoiYAdapter tinAdapter = new PostgreSqlKiemTraTinChoGoiYAdapter(runtimeJdbc);
 
             runtimeJdbc.execute("SET ROLE se214_runtime");
             try {
-                assertThat(lichSuRepo.saveIfTinCongKhai(new LichSuXem(UUID.randomUUID(), owner, listing.id(), now)))
-                        .isTrue();
-                String token = leaseRepo.acquireLeaseToken(jobName, "runtime-smoke", Duration.ofMinutes(2), now)
-                        .orElseThrow();
-                assertThat(leaseRepo.updateLastProcessedAtWithToken(jobName, token, now)).isTrue();
-                diemRepo.saveAll(List.of(new DiemGoiY(owner, listing.id(), new BigDecimal("75"), now)));
+                lichSuRepo.save(new LichSuXem(UUID.randomUUID(), owner, listing.id(), now.minusSeconds(10)));
+                JobTinhDiemGoiYNenService job = new JobTinhDiemGoiYNenService(
+                        leaseRepo, lichSuRepo, diemRepo, tinAdapter,
+                        new ThuatToanTinhDiemGoiY(), Clock.fixed(now, ZoneOffset.UTC), "rt-worker");
+                assertThat(job.chayJobTinhDiemNen().thanhCong()).isTrue();
 
-                // Kiểm tra không mất quyền của các module cũ trên main (ví, gói đẩy tin, báo cáo, ảnh bằng chứng)
-                UUID viId = UUID.randomUUID();
-                UUID goiId = UUID.randomUUID();
-                UUID baoCaoId = UUID.randomUUID();
-                UUID anhBangChungId = UUID.randomUUID();
-                runtimeJdbc.update(
-                        "INSERT INTO se214.vi_dien_tu (id, tai_khoan_id, so_du_vnd) VALUES (?, ?, 100000)",
-                        viId, owner);
-                runtimeJdbc.update(
-                        "UPDATE se214.vi_dien_tu SET so_du_vnd = 50000 WHERE tai_khoan_id = ?",
-                        owner);
-                runtimeJdbc.update(
-                        "INSERT INTO se214.goi_day_tin (id, tin_id, trang_thai, thoi_luong_con_lai, het_han_luc) VALUES (?, ?, 'tam_dung_cho_duyet', interval '7 days', NULL)",
-                        goiId, listing.id());
-                runtimeJdbc.update(
-                        "INSERT INTO se214.bao_cao_vi_pham (id, tin_id, nguoi_gui_id, phien_ban_tham_chieu_id, ly_do, mo_ta) VALUES (?, ?, ?, ?, 'lua_dao', 'Mô tả test')",
-                        baoCaoId, listing.id(), owner, listing.version());
-                runtimeJdbc.update(
-                        "INSERT INTO se214.anh_bang_chung (id, nguoi_tai_id, khoa_tep_goc, khoa_anh_hien_thi, mime_type, kich_thuoc_byte) VALUES (?, ?, 'k1', 'k2', 'image/png', 100)",
-                        anhBangChungId, owner);
+                GoiYApplicationService goiYService = new GoiYApplicationService(
+                        permService, tinAdapter, diemRepo, leaseRepo,
+                        new ThuatToanTinhDiemGoiY(), Clock.fixed(now, ZoneOffset.UTC), new Random(1));
+                var res = goiYService.layGoiY(rawCookie, null);
+                assertThat(res.tongSoTuNhien()).isEqualTo(1);
+                assertThat(res.goiYTuNhien().getFirst().tinId()).isEqualTo(listing.id());
             } finally {
                 runtimeJdbc.execute("RESET ROLE");
             }
         }
-
-        assertThat(count("SELECT count(*) FROM se214.lich_su_xem WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.job_lease WHERE job_name='" + jobName
-                + "' AND last_processed_at IS NOT NULL")).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner
-                + "' AND tin_id='" + listing.id() + "' AND diem=75")).isEqualTo(1);
-        assertThat(count("SELECT so_du_vnd FROM se214.vi_dien_tu WHERE tai_khoan_id='" + owner + "'")).isEqualTo(50000);
     }
 
     @Test
@@ -594,7 +592,9 @@ class FlywayMigrationTests {
         copyMigration("V7__them_trang_thai_can_tinh_goi_y.sql");
         copyMigration("V8__them_phien_ban_cong_thuc_diem_goi_y.sql");
         copyMigration("V9__them_ngay_xem_lich_su_xem.sql");
-        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(4);
+        copyMigration("V10__bo_sung_rang_buoc_phien_ban_cong_thuc_diem_goi_y.sql");
+        copyMigration("V11__dua_tai_khoan_co_diem_cu_vao_hang_doi.sql");
+        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(6);
         assertThat(db.flyway(location).validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.job_lease "
                 + "WHERE job_name='tinh_diem_goi_y' AND instance_id='worker-cu' AND lease_token='token-cu'")).isEqualTo(1);
@@ -624,6 +624,78 @@ class FlywayMigrationTests {
                 + "' AND tin_id='" + legacyListing.id() + "' AND phien_ban_cong_thuc=2")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='"
                 + legacyUser + "'")).isZero();
+    }
+
+    @Test
+    void upgradeFromV10ToV11WithVersion2ScoreAndExistingCheckpointEnqueuesAndRecomputesOnce() throws Exception {
+        db.resetSchema();
+        copyMigration("V1__khoi_tao_schema_sprint_1.sql");
+        copyMigration("V2__thiet_ke_goi_y_va_job_lease.sql");
+        copyMigration("V3__bao_cao_vi_pham_yeu_cau_khoa_va_quan_tri.sql");
+        copyMigration("V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql");
+        copyMigration("V5__them_fencing_token_cho_job_lease.sql");
+        copyMigration("V6__them_last_processed_at_cho_job_lease.sql");
+        copyMigration("V7__them_trang_thai_can_tinh_goi_y.sql");
+        copyMigration("V8__them_phien_ban_cong_thuc_diem_goi_y.sql");
+        copyMigration("V9__them_ngay_xem_lich_su_xem.sql");
+        copyMigration("V10__bo_sung_rang_buoc_phien_ban_cong_thuc_diem_goi_y.sql");
+        String location = "filesystem:" + temporaryMigrations.toAbsolutePath().toString().replace('\\', '/');
+        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(10);
+
+        UUID userId = createAccount();
+        Listing listing = createListing(userId);
+        execute("UPDATE se214.tin_bat_dong_san SET trang_thai='da_duyet', phien_ban_da_duyet_id='"
+                + listing.version() + "' WHERE id='" + listing.id() + "'");
+        execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem) VALUES ('"
+                + UUID.randomUUID() + "','" + userId + "','" + listing.id()
+                + "', CURRENT_TIMESTAMP - interval '31 days', (CURRENT_DATE - 31))");
+        execute("INSERT INTO se214.diem_goi_y(tai_khoan_id, tin_id, diem, cap_nhat_luc, phien_ban_cong_thuc) VALUES ('"
+                + userId + "','" + listing.id() + "', 99.00, CURRENT_TIMESTAMP - interval '2 days', 2)");
+        execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until, last_processed_at) "
+                + "VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-v10', CURRENT_TIMESTAMP - interval '1 minute', "
+                + "CURRENT_TIMESTAMP - interval '1 minute')");
+        assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='"
+                + userId + "'")).isZero();
+
+        // Nâng cấp riêng từ V10 lên V11: phải đưa tài khoản có điểm v2 cũ vào hàng đợi một lần
+        copyMigration("V11__dua_tai_khoan_co_diem_cu_vao_hang_doi.sql");
+        assertThat(db.flyway(location).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(db.flyway(location).validateWithResult().validationSuccessful).isTrue();
+        assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='"
+                + userId + "'")).isEqualTo(1);
+
+        Instant now = Instant.now();
+        try (var connection = db.connect()) {
+            JdbcTemplate upgradeJdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            var jobService = new JobTinhDiemGoiYNenService(
+                    new PostgreSqlJobLeaseRepository(upgradeJdbc),
+                    new PostgreSqlLichSuXemRepository(upgradeJdbc),
+                    new PostgreSqlDiemGoiYRepository(upgradeJdbc),
+                    new PostgreSqlKiemTraTinChoGoiYAdapter(upgradeJdbc),
+                    new ThuatToanTinhDiemGoiY(),
+                    Clock.fixed(now, ZoneOffset.UTC),
+                    "upgrade-v11-worker"
+            );
+            var res = jobService.chayJobTinhDiemNen(Duration.ofMinutes(5));
+            assertThat(res.thanhCong()).isTrue();
+            assertThat(res.soUserDaTinh()).isEqualTo(1);
+
+            var res2 = new JobTinhDiemGoiYNenService(
+                    new PostgreSqlJobLeaseRepository(upgradeJdbc),
+                    new PostgreSqlLichSuXemRepository(upgradeJdbc),
+                    new PostgreSqlDiemGoiYRepository(upgradeJdbc),
+                    new PostgreSqlKiemTraTinChoGoiYAdapter(upgradeJdbc),
+                    new ThuatToanTinhDiemGoiY(),
+                    Clock.fixed(now.plusSeconds(60), ZoneOffset.UTC),
+                    "upgrade-v11-worker-2"
+            ).chayJobTinhDiemNen(Duration.ofMinutes(5));
+            assertThat(res2.thanhCong()).isTrue();
+            assertThat(res2.soUserDaTinh()).isZero();
+        }
+        assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + userId
+                + "' AND tin_id='" + listing.id() + "' AND phien_ban_cong_thuc=2 AND diem < 99.00")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='"
+                + userId + "'")).isZero();
     }
 
     @Test

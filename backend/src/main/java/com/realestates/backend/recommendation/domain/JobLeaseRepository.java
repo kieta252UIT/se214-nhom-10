@@ -33,4 +33,17 @@ public interface JobLeaseRepository {
     boolean releaseLeaseWithToken(String jobName, String leaseToken, Instant now);
 
     Optional<JobLease> findByName(String jobName);
+
+    default boolean renewLeaseWithToken(String jobName, String leaseToken, Duration duration, Instant now) {
+        return true;
+    }
+
+    default boolean isFallbackActive(String jobName) {
+        Optional<Instant> failedAt = findLastFailedAt(jobName);
+        if (failedAt.isEmpty()) {
+            return false;
+        }
+        Optional<Instant> processedAt = findLastProcessedAt(jobName);
+        return processedAt.isEmpty() || failedAt.get().isAfter(processedAt.get());
+    }
 }

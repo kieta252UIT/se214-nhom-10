@@ -95,6 +95,7 @@ class GoiYApiTests {
 
         GoiYController controller = new GoiYController(
                 goiYApplicationService,
+                tuongTacApplicationService,
                 cookieConfig
         );
 
@@ -385,7 +386,7 @@ class GoiYApiTests {
         var realCookieConfig = Mockito.mock(AuthSessionCookieConfig.class);
         Mockito.when(realCookieConfig.getSessionCookieName()).thenReturn(sessionCookieName);
         MockMvc realMvc = MockMvcBuilders.standaloneSetup(
-                        new GoiYController(realGoiYService, realCookieConfig),
+                        new GoiYController(realGoiYService, realTuongTacService, realCookieConfig),
                         new LuotXemTinController(realTuongTacService, realCookieConfig))
                 .setControllerAdvice(new AuthExceptionHandler(), new ListingExceptionHandler())
                 .build();
@@ -399,5 +400,51 @@ class GoiYApiTests {
         realMvc.perform(get("/api/recommendations"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.goiYTuNhien[0].tinId").value(created.tinId().toString()));
+    }
+
+    @Test
+    @DisplayName("Review 3: POST /api/recommendations/interactions với loại khác 'xem' -> 400 DU_LIEU_KHONG_HOP_LE và không ghi lịch sử")
+    void testPostInteractions_LoaiKhacXem_Tra400DuLieuKhongHopLe() throws Exception {
+        String jsonBody = """
+                {
+                    "tinId": "%s",
+                    "loaiTuongTac": "yeu_thich"
+                }
+                """.formatted(tinThuongId);
+
+        mockMvc.perform(post("/api/recommendations/interactions")
+                        .cookie(new Cookie(sessionCookieName, "user-token"))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(jsonBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+
+        assertThat(lichSuXemRepository.findByTaiKhoanId(userId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Review 3: POST /api/recommendations/interactions với loaiTuongTac='xem' -> 200 và ghi nhận lượt xem")
+    void testPostInteractions_LoaiXem_Tra200VaGhiLichSu() throws Exception {
+        PrincipalPhienHienTai principal = new PrincipalPhienHienTai(
+                UUID.randomUUID(), userId, "hash", "user@test.com", "Test User", "0900000000",
+                VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true, 0L
+        );
+        stubViewTx("user-token", principal);
+
+        String jsonBody = """
+                {
+                    "tinId": "%s",
+                    "loaiTuongTac": "xem"
+                }
+                """.formatted(tinThuongId);
+
+        mockMvc.perform(post("/api/recommendations/interactions")
+                        .cookie(new Cookie(sessionCookieName, "user-token"))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(jsonBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.thanhCong").value(true));
+
+        assertThat(lichSuXemRepository.findByTaiKhoanId(userId)).hasSize(1);
     }
 }

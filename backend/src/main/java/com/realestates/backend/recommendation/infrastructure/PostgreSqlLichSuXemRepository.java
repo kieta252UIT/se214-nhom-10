@@ -8,6 +8,7 @@ import com.realestates.backend.recommendation.domain.LichSuXemRepository;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -182,6 +183,28 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
     }
 
     @Override
+    public List<LichSuXem> findByTaiKhoanIdTrongKhoang(UUID taiKhoanId, Instant tuThoiDiem, Instant denThoiDiem) {
+        if (taiKhoanId == null || tuThoiDiem == null || denThoiDiem == null) {
+            return List.of();
+        }
+        String sql = """
+                SELECT id, tai_khoan_id, tin_id, thoi_diem_xem, ngay_xem
+                FROM se214.lich_su_xem
+                WHERE tai_khoan_id = ?
+                  AND thoi_diem_xem >= ?
+                  AND thoi_diem_xem <= ?
+                ORDER BY thoi_diem_xem DESC
+                """;
+        return jdbcTemplate.query(
+                sql,
+                ROW_MAPPER,
+                taiKhoanId,
+                Timestamp.from(tuThoiDiem),
+                Timestamp.from(denThoiDiem)
+        );
+    }
+
+    @Override
     public List<UUID> findTaiKhoanCoTuongTacTrongKhoang(Instant tuThoiDiem, Instant denThoiDiem) {
         if (tuThoiDiem == null || denThoiDiem == null) {
             return List.of();
@@ -197,5 +220,70 @@ public class PostgreSqlLichSuXemRepository implements LichSuXemRepository {
                 Timestamp.from(tuThoiDiem),
                 Timestamp.from(denThoiDiem)
         );
+    }
+
+    @Override
+    public List<UUID> findTaiKhoanCoTuongTacHetHan30Ngay(Instant tuThoiDiemHetHan, Instant denThoiDiemHetHan) {
+        if (tuThoiDiemHetHan == null || denThoiDiemHetHan == null) {
+            return List.of();
+        }
+        String sql = """
+                SELECT DISTINCT tai_khoan_id
+                FROM se214.lich_su_xem
+                WHERE thoi_diem_xem >= ? AND thoi_diem_xem < ?
+                """;
+        return jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> (UUID) rs.getObject("tai_khoan_id"),
+                Timestamp.from(tuThoiDiemHetHan),
+                Timestamp.from(denThoiDiemHetHan)
+        );
+    }
+
+    @Override
+    public Map<UUID, Instant> findMaxThoiDiemXemTruoc(Instant mocHetHan) {
+        if (mocHetHan == null) {
+            return Map.of();
+        }
+        Map<UUID, Instant> result = new LinkedHashMap<>();
+        jdbcTemplate.query("""
+                SELECT tai_khoan_id, MAX(thoi_diem_xem) AS max_thoi_diem
+                FROM se214.lich_su_xem
+                WHERE thoi_diem_xem < ?
+                GROUP BY tai_khoan_id
+                """, rs -> {
+            UUID taiKhoanId = rs.getObject("tai_khoan_id", UUID.class);
+            Timestamp maxTs = rs.getTimestamp("max_thoi_diem");
+            if (taiKhoanId != null && maxTs != null) {
+                result.put(taiKhoanId, maxTs.toInstant());
+            }
+        }, Timestamp.from(mocHetHan));
+        return result;
+    }
+
+    @Override
+    public Map<UUID, Long> findTaiKhoanCanTinhDiem() {
+        Map<UUID, Long> result = new LinkedHashMap<>();
+        jdbcTemplate.query("SELECT tai_khoan_id, phien_ban FROM se214.goi_y_tai_khoan_can_tinh", rs -> {
+            UUID taiKhoanId = rs.getObject("tai_khoan_id", UUID.class);
+            long phienBan = rs.getLong("phien_ban");
+            if (taiKhoanId != null) {
+                result.put(taiKhoanId, phienBan);
+            }
+        });
+        return result;
+    }
+
+    @Override
+    public void xacNhanDaTinhDiem(Map<UUID, Long> daXuLyTheoPhienBan) {
+        if (daXuLyTheoPhienBan == null || daXuLyTheoPhienBan.isEmpty()) {
+            return;
+        }
+        String sql = "DELETE FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id = ? AND phien_ban = ?";
+        for (Map.Entry<UUID, Long> entry : daXuLyTheoPhienBan.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                jdbcTemplate.update(sql, entry.getKey(), entry.getValue());
+            }
+        }
     }
 }

@@ -7,7 +7,10 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -89,6 +92,19 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
     @Override
     public List<ThongTinTinGoiY> layDanhSachTinCongKhaiHopLe(TieuChiGoiY tieuChi, Instant now) {
+        return truyVanDanhSachTinCongKhai(tieuChi, now, tieuChi != null);
+    }
+
+    @Override
+    public List<ThongTinTinGoiY> layDanhSachUngVienBR01KemCoTaiTro(TieuChiGoiY tieuChi, Instant now) {
+        return truyVanDanhSachTinCongKhai(tieuChi, now, false);
+    }
+
+    private List<ThongTinTinGoiY> truyVanDanhSachTinCongKhai(
+            TieuChiGoiY tieuChi,
+            Instant now,
+            boolean loaiBoTinTaiTro
+    ) {
         StringBuilder sql = new StringBuilder("""
                 SELECT t.id AS tin_id,
                        t.chu_id,
@@ -122,7 +138,7 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
         List<Object> params = new ArrayList<>();
         params.add(Timestamp.from(now));
 
-        if (tieuChi != null) {
+        if (loaiBoTinTaiTro) {
             sql.append("""
                      AND NOT EXISTS (
                          SELECT 1 FROM se214.goi_day_tin g
@@ -179,6 +195,48 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
     }
 
     @Override
+    public Map<UUID, ThongTinTinGoiY> layThongTinTinTheoIds(Collection<UUID> tinIds) {
+        if (tinIds == null || tinIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> distinctIds = tinIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinctIds.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(distinctIds.size(), "?"));
+        String sql = """
+                SELECT t.id AS tin_id,
+                       t.chu_id,
+                       pb.tieu_de,
+                       pb.mo_ta,
+                       pb.loai_giao_dich,
+                       pb.loai_bds,
+                       pb.gia_goc,
+                       pb.don_vi_gia,
+                       pb.dien_tich_m2,
+                       pb.dia_chi,
+                       pb.khu_vuc,
+                       pb.vi_do,
+                       pb.kinh_do,
+                       t.ngay_dang,
+                       NULL::uuid AS anh_dai_dien_id,
+                       t.trang_thai AS trang_thai_tin,
+                       tk.trang_thai AS trang_thai_chu,
+                       false AS co_goi_tai_tro
+                FROM se214.tin_bat_dong_san t
+                JOIN se214.phien_ban_tin pb ON pb.id = COALESCE(t.phien_ban_da_duyet_id, t.phien_ban_hien_tai_id)
+                JOIN se214.tai_khoan tk ON tk.id = t.chu_id
+                WHERE t.id IN (%s)
+                """.formatted(placeholders);
+        List<ThongTinTinGoiY> rows = jdbcTemplate.query(sql, ROW_MAPPER, distinctIds.toArray());
+        Map<UUID, ThongTinTinGoiY> result = new LinkedHashMap<>();
+        for (ThongTinTinGoiY row : rows) {
+            result.put(row.tinId(), row);
+        }
+        return result;
+    }
+
+    @Override
     public boolean kiemTraTinHopLeCongKhai(UUID tinId, Instant now) {
         if (tinId == null) {
             return false;
@@ -216,11 +274,11 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
         String giaTongSql = """
                 ROUND(CASE pb.don_vi_gia
-                    WHEN 'vnd_m2' THEN pb.gia_goc * pb.dien_tich_m2
-                    WHEN 'vnd_ngay' THEN pb.gia_goc * 30
-                    WHEN 'vnd_nam' THEN pb.gia_goc / 12
-                    WHEN 'vnd_m2_ngay' THEN pb.gia_goc * pb.dien_tich_m2 * 30
-                    WHEN 'vnd_m2_thang' THEN pb.gia_goc * pb.dien_tich_m2
+                    WHEN 'vnd_m2' THEN ROUND(pb.gia_goc * pb.dien_tich_m2, 2)
+                    WHEN 'vnd_ngay' THEN ROUND(pb.gia_goc * 30, 2)
+                    WHEN 'vnd_nam' THEN ROUND(pb.gia_goc / 12, 2)
+                    WHEN 'vnd_m2_ngay' THEN ROUND(ROUND(pb.gia_goc * 30, 2) * pb.dien_tich_m2, 2)
+                    WHEN 'vnd_m2_thang' THEN ROUND(pb.gia_goc * pb.dien_tich_m2, 2)
                     ELSE pb.gia_goc
                 END, 2)""";
         if (tieuChi.giaMinVnd() != null) {
