@@ -279,6 +279,8 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
     public KetQuaChayJob chayJobTinhDiemNen(Duration cuaSoCapNhatTuongTac) {
         int soLanThuDaThucHien = 0;
         Exception loiCuoiCung = null;
+        Instant thoiDiemLoiCuoiCung = null;
+        boolean daGhiLoiDungChung = false;
 
         while (soLanThuDaThucHien < soLanRetryToiDa) {
             Instant thoiDiemBatDau = clock.instant();
@@ -493,22 +495,28 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
                 soLanThuDaThucHien++;
                 loiCuoiCung = ex;
                 dungHeartbeat(heartbeatFuture, heartbeatScheduler);
+                Instant failedAt = clock.instant();
+                thoiDiemLoiCuoiCung = failedAt;
+                boolean hetLuotThu = soLanThuDaThucHien >= soLanRetryToiDa;
                 log.warn("Tiến trình {} chạy job thất bại lần {}/{}: {}",
                         instanceId, soLanThuDaThucHien, soLanRetryToiDa, ex.getMessage());
 
                 try {
-                    Instant failedAt = clock.instant();
                     if (leaseToken != null) {
-                        jobLeaseRepository.recordFailure(TEN_JOB, leaseToken, failedAt);
+                        if (hetLuotThu) {
+                            jobLeaseRepository.recordFailure(TEN_JOB, leaseToken, failedAt);
+                            daGhiLoiDungChung = true;
+                        }
                         jobLeaseRepository.releaseLeaseWithToken(TEN_JOB, leaseToken, failedAt);
-                    } else {
+                    } else if (hetLuotThu) {
                         jobLeaseRepository.recordAcquireFailure(TEN_JOB, instanceId, failedAt);
+                        daGhiLoiDungChung = true;
                     }
                 } catch (Exception recordEx) {
-                    log.warn("Không thể ghi nhận trạng thái lỗi cho job {}", TEN_JOB, recordEx);
+                    log.warn("Không thể ghi nhận trạng thái lỗi hoặc nhả lease cho job {}", TEN_JOB, recordEx);
                 }
 
-                if (soLanThuDaThucHien < soLanRetryToiDa && thoiGianChoRetryMs > 0) {
+                if (!hetLuotThu && thoiGianChoRetryMs > 0) {
                     try {
                         Thread.sleep(thoiGianChoRetryMs);
                     } catch (InterruptedException ie) {
@@ -522,8 +530,16 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
         }
 
         // Khi tất cả các lần Retry đều thất bại -> Kích hoạt cơ chế Fallback (AC-03.3)
+        Instant failedAtFinal = thoiDiemLoiCuoiCung != null ? thoiDiemLoiCuoiCung : clock.instant();
+        if (!daGhiLoiDungChung) {
+            try {
+                jobLeaseRepository.recordAcquireFailure(TEN_JOB, instanceId, failedAtFinal);
+            } catch (Exception recordEx) {
+                log.warn("Không thể ghi nhận trạng thái lỗi cuối cho job {}", TEN_JOB, recordEx);
+            }
+        }
         this.dangKichHoatFallback = true;
-        this.thoiDiemLoiGanNhat = clock.instant();
+        this.thoiDiemLoiGanNhat = failedAtFinal;
         this.thongDiepLoiGanNhat = loiCuoiCung != null ? loiCuoiCung.getMessage() : "Lỗi không xác định";
         log.error("Job tính điểm nền thất bại sau {} lần thử, kích hoạt Fallback: {}",
                 soLanThuDaThucHien, thongDiepLoiGanNhat);

@@ -1154,4 +1154,114 @@ class JobTinhDiemGoiYNenServiceTest {
         assertFalse(diemGoiYRepository.findByTaiKhoanId(userId).isEmpty());
         assertEquals(Optional.of(now), leaseRepository.findLastProcessedAt(JobTinhDiemGoiYNenService.TEN_JOB));
     }
+
+    @Test
+    @DisplayName("PR30 P2: Chốt thời điểm lỗi trước khi nhả lease để checkpoint mới hơn của worker B thắng lỗi cục bộ của A")
+    void testChotThoiDiemLoiTruocKhiNhaLeaseDeWorkerBPhucHoiKhongBiFallbackDeLen() {
+        var controllableNow = new java.util.concurrent.atomic.AtomicReference<>(now);
+        Clock controllableClock = new Clock() {
+            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return controllableNow.get(); }
+        };
+
+        UUID userId = UUID.randomUUID();
+        UUID tinId = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinId, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minusSeconds(3600), null, "da_duyet", "hoat_dong", false));
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, tinId, now.minus(1, ChronoUnit.MINUTES)));
+
+        KiemTraTinChoGoiYPort failingPort = Mockito.mock(KiemTraTinChoGoiYPort.class);
+        Mockito.when(failingPort.layDanhSachTinCongKhaiHopLe(Mockito.any(), Mockito.any()))
+                .thenThrow(new RuntimeException("Worker A lỗi"));
+
+        // Khi A nhả lease lúc now, đồng hồ nhảy +5s mô phỏng worker B tiếp quản và ghi checkpoint tại now+5s
+        com.realestates.backend.recommendation.domain.JobLeaseRepository repoWithClockAdvanceOnRelease =
+                new com.realestates.backend.recommendation.domain.JobLeaseRepository() {
+                    @Override public boolean acquireOrRenewLease(String j, String i, Duration d, Instant n) { return leaseRepository.acquireOrRenewLease(j, i, d, n); }
+                    @Override public Optional<String> acquireLeaseToken(String j, String i, Duration d, Instant n) { return leaseRepository.acquireLeaseToken(j, i, d, n); }
+                    @Override public boolean isLeaseHeldBy(String j, String i, Instant n) { return leaseRepository.isLeaseHeldBy(j, i, n); }
+                    @Override public boolean updateLastProcessedAt(String j, String i, Instant l) { return leaseRepository.updateLastProcessedAt(j, i, l); }
+                    @Override public boolean updateLastProcessedAtWithToken(String j, String t, Instant l) { return leaseRepository.updateLastProcessedAtWithToken(j, t, l); }
+                    @Override public boolean executeWithValidLease(String j, String t, Instant n, Runnable a) { return leaseRepository.executeWithValidLease(j, t, n, a); }
+                    @Override public Optional<Instant> findLastProcessedAt(String j) { return leaseRepository.findLastProcessedAt(j); }
+                    @Override public Optional<Instant> findLastFailedAt(String j) { return leaseRepository.findLastFailedAt(j); }
+                    @Override public boolean recordFailure(String j, String t, Instant f) { return leaseRepository.recordFailure(j, t, f); }
+                    @Override public boolean recordAcquireFailure(String j, String i, Instant f) { return leaseRepository.recordAcquireFailure(j, i, f); }
+                    @Override public boolean releaseLease(String j, String i, Instant n) { return leaseRepository.releaseLease(j, i, n); }
+                    @Override public boolean releaseLeaseWithToken(String j, String t, Instant n) {
+                        boolean released = leaseRepository.releaseLeaseWithToken(j, t, n);
+                        controllableNow.set(now.plusSeconds(5));
+                        return released;
+                    }
+                    @Override public Optional<com.realestates.backend.recommendation.domain.JobLease> findByName(String j) { return leaseRepository.findByName(j); }
+                    @Override public boolean renewLeaseWithToken(String j, String t, Duration d, Instant n) { return leaseRepository.renewLeaseWithToken(j, t, d, n); }
+                };
+
+        JobTinhDiemGoiYNenService jobA = new JobTinhDiemGoiYNenService(
+                repoWithClockAdvanceOnRelease, lichSuXemRepository, diemGoiYRepository, failingPort,
+                thuatToanTinhDiem, controllableClock, "worker-a", Duration.ofMinutes(2), 1, 0L
+        );
+
+        var resA = jobA.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertFalse(resA.thanhCong());
+        assertTrue(jobA.isDangKichHoatFallback());
+        assertEquals(now, jobA.getThoiDiemLoiGanNhat(),
+                "Thời điểm lỗi cục bộ phải được chốt trước khi nhả lease, không lấy mốc sau khi nhả");
+        assertTrue(now.plusSeconds(5).isAfter(jobA.getThoiDiemLoiGanNhat()));
+    }
+
+    @Test
+    @DisplayName("PR30 P3: Lỗi tạm thời ở lần thử đầu không ghi last_failed_at hay bật fallback dùng chung khi đang retry")
+    void testLoiTamThoiKhiDangRetryKhongGhiLastFailedAtHayBatFallback() {
+        UUID userId = UUID.randomUUID();
+        UUID tinId = UUID.randomUUID();
+        kiemTraTinAdapter.mockThemTin(new ThongTinTinGoiY(
+                tinId, UUID.randomUUID(), "Căn hộ Q1", "Mô tả", "ban", "can_ho",
+                new BigDecimal("2000000000"), "vnd_tong", new BigDecimal("2000000000"),
+                BigDecimal.ZERO, new BigDecimal("50"), "Địa chỉ", "Quan 1",
+                ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now.minusSeconds(3600), null, "da_duyet", "hoat_dong", false));
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userId, tinId, now.minus(1, ChronoUnit.MINUTES)));
+
+        // Có sẵn checkpoint hợp lệ trước đó
+        String initToken = leaseRepository.acquireLeaseToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, "init-worker", Duration.ofMinutes(2), now.minusSeconds(60)).orElseThrow();
+        leaseRepository.updateLastProcessedAtWithToken(JobTinhDiemGoiYNenService.TEN_JOB, initToken, now.minusSeconds(60));
+        leaseRepository.releaseLeaseWithToken(JobTinhDiemGoiYNenService.TEN_JOB, initToken, now.minusSeconds(60));
+
+        AtomicInteger attempt = new AtomicInteger(0);
+        KiemTraTinChoGoiYPort flakyPort = new KiemTraTinChoGoiYPort() {
+            @Override public List<ThongTinTinGoiY> layDanhSachTinCongKhaiHopLe(com.realestates.backend.recommendation.domain.TieuChiGoiY tc, Instant n) {
+                if (attempt.incrementAndGet() == 1) {
+                    throw new RuntimeException("Lỗi tạm thời lần 1");
+                }
+                // Tại lần thử thứ 2, kiểm tra last_failed_at và isFallbackActive vẫn chưa bị bật bởi lỗi lần 1
+                assertTrue(leaseRepository.findLastFailedAt(JobTinhDiemGoiYNenService.TEN_JOB).isEmpty(),
+                        "Lỗi tạm thời đầu tiên không được ghi last_failed_at");
+                assertFalse(leaseRepository.isFallbackActive(JobTinhDiemGoiYNenService.TEN_JOB),
+                        "Không được bật fallback dùng chung khi job vẫn đang retry");
+                return kiemTraTinAdapter.layDanhSachTinCongKhaiHopLe(tc, n);
+            }
+            @Override public List<ThongTinTinGoiY> layDanhSachTinTaiTroHopLe(com.realestates.backend.recommendation.domain.TieuChiGoiY tc, Instant n) {
+                return kiemTraTinAdapter.layDanhSachTinTaiTroHopLe(tc, n);
+            }
+            @Override public boolean kiemTraTinHopLeCongKhai(UUID id, Instant n) {
+                return kiemTraTinAdapter.kiemTraTinHopLeCongKhai(id, n);
+            }
+        };
+
+        JobTinhDiemGoiYNenService jobService = new JobTinhDiemGoiYNenService(
+                leaseRepository, lichSuXemRepository, diemGoiYRepository, flakyPort,
+                thuatToanTinhDiem, fixedClock, "worker-retry", Duration.ofMinutes(2), 3, 0L
+        );
+
+        var ketQua = jobService.chayJobTinhDiemNen(Duration.ofMinutes(5));
+        assertTrue(ketQua.thanhCong());
+        assertEquals(1, ketQua.soLanRetry());
+        assertFalse(ketQua.daKichHoatFallback());
+        assertTrue(leaseRepository.findLastFailedAt(JobTinhDiemGoiYNenService.TEN_JOB).isEmpty());
+    }
 }
