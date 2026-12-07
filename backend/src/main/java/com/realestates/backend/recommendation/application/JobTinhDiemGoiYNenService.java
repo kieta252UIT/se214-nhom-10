@@ -334,6 +334,7 @@ public class JobTinhDiemGoiYNenService {
 
         } catch (Exception ex) {
             log.error("Lỗi trong quá trình chạy job tính điểm nền", ex);
+            dungHeartbeat(heartbeatFuture, heartbeatScheduler);
             try {
                 Instant failedAt = clock.instant();
                 if (leaseToken != null) {

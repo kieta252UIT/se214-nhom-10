@@ -286,6 +286,37 @@ class PostgreSqlJobLeaseFencingTests {
         }
     }
 
+    @Test
+    void lateRenewWithTimestampBeforeReleaseDoesNotReextendReleasedLeaseOrBlockTakeover() {
+        String job = "test-release-renew-" + UUID.randomUUID();
+        Instant t100000 = Instant.parse("2026-11-24T10:00:00Z");
+        Instant t100030 = Instant.parse("2026-11-24T10:00:30Z");
+        Instant t100035 = Instant.parse("2026-11-24T10:00:35Z");
+        Instant t100040 = Instant.parse("2026-11-24T10:00:40Z");
+        Instant t100041 = Instant.parse("2026-11-24T10:00:41Z");
+        Duration twoMinutes = Duration.ofMinutes(2);
+
+        try {
+            String tokenA = leaseRepository.acquireLeaseToken(job, "worker-a", twoMinutes, t100000).orElseThrow();
+            assertThat(leaseRepository.updateLastProcessedAtWithToken(job, tokenA, t100035)).isTrue();
+
+            // Worker A nhả lease lúc 10:00:40 -> vô hiệu hóa tokenA nhưng vẫn giữ checkpoint
+            assertThat(leaseRepository.releaseLeaseWithToken(job, tokenA, t100040)).isTrue();
+
+            // Heartbeat đến muộn mang timestamp 10:00:30 (trước lúc nhả) không được gia hạn lại lease
+            assertThat(leaseRepository.renewLeaseWithToken(job, tokenA, twoMinutes, t100030)).isFalse();
+
+            var afterRelease = leaseRepository.findByName(job).orElseThrow();
+            assertThat(afterRelease.leaseUntil()).isEqualTo(t100040);
+            assertThat(leaseRepository.findLastProcessedAt(job)).contains(t100035);
+
+            // Worker B có thể lấy được lease ngay sau lúc nhả (10:00:41)
+            assertThat(leaseRepository.acquireLeaseToken(job, "worker-b", twoMinutes, t100041)).isPresent();
+        } finally {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+        }
+    }
+
     private UUID insertAccount(String prefix) {
         UUID id = UUID.randomUUID();
         jdbc.update("""

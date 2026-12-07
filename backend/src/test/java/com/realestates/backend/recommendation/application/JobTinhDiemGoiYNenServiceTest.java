@@ -631,4 +631,30 @@ class JobTinhDiemGoiYNenServiceTest {
         assertFalse(diemGoiYRepository.findByTaiKhoanId(userId).isEmpty(), "Điểm gợi ý phải được lưu");
         assertEquals(Optional.of(now), leaseRepository.findLastProcessedAt(JobTinhDiemGoiYNenService.TEN_JOB));
     }
+
+    @Test
+    @DisplayName("PR28 P2: Nhả lease vô hiệu hóa token, giữ checkpoint và chặn heartbeat mang mốc trước lúc nhả")
+    void testLateRenewAfterReleaseWithTimestampBeforeReleaseIsRejectedAndPreservesCheckpoint() {
+        Instant t100000 = Instant.parse("2026-11-24T10:00:00Z");
+        Instant t100030 = Instant.parse("2026-11-24T10:00:30Z");
+        Instant t100035 = Instant.parse("2026-11-24T10:00:35Z");
+        Instant t100040 = Instant.parse("2026-11-24T10:00:40Z");
+        Instant t100041 = Instant.parse("2026-11-24T10:00:41Z");
+        Duration twoMinutes = Duration.ofMinutes(2);
+
+        String tokenA = leaseRepository.acquireLeaseToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, "worker-a", twoMinutes, t100000).orElseThrow();
+        assertTrue(leaseRepository.updateLastProcessedAtWithToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, tokenA, t100035));
+
+        assertTrue(leaseRepository.releaseLeaseWithToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, tokenA, t100040));
+        assertFalse(leaseRepository.renewLeaseWithToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, tokenA, twoMinutes, t100030));
+
+        assertEquals(t100040, leaseRepository.findByName(JobTinhDiemGoiYNenService.TEN_JOB).orElseThrow().leaseUntil());
+        assertEquals(Optional.of(t100035), leaseRepository.findLastProcessedAt(JobTinhDiemGoiYNenService.TEN_JOB));
+        assertTrue(leaseRepository.acquireLeaseToken(
+                JobTinhDiemGoiYNenService.TEN_JOB, "worker-b", twoMinutes, t100041).isPresent());
+    }
 }

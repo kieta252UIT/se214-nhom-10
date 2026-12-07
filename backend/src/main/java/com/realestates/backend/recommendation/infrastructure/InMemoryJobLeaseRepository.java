@@ -130,7 +130,8 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     @Override
     public synchronized boolean releaseLeaseWithToken(String jobName, String leaseToken, Instant now) {
         JobLease current = store.get(jobName);
-        if (current != null && leaseToken.equals(tokens.get(jobName))) {
+        if (current != null && leaseToken != null && leaseToken.equals(tokens.get(jobName))) {
+            tokens.put(jobName, UUID.randomUUID().toString());
             store.put(jobName, new JobLease(jobName, current.instanceId(), now, now, current.lastProcessedAt()));
             return true;
         }

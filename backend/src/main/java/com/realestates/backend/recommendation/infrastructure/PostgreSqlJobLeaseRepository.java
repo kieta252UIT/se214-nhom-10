@@ -176,10 +176,12 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
 
     @Override
     public boolean releaseLeaseWithToken(String jobName, String leaseToken, Instant now) {
+        String invalidatedToken = UUID.randomUUID().toString();
         return jdbcTemplate.update("""
-                UPDATE se214.job_lease SET lease_until = ?
+                UPDATE se214.job_lease
+                SET lease_until = ?, lease_token = ?
                 WHERE job_name = ? AND lease_token = ?
-                """, Timestamp.from(now), jobName, leaseToken) > 0;
+                """, Timestamp.from(now), invalidatedToken, jobName, leaseToken) > 0;
     }
 
     @Override
