@@ -224,6 +224,21 @@ class QuanTriApiTests {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    @DisplayName("PATCH JSON sai cú pháp -> KDV 403 (kiểm vai trò trước khi đọc body), Admin 400")
+    void patchJsonHongKiemVaiTroTruoc() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture u1 = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        String hong = "{\"vaiTro\": ";
+        mockMvc.perform(ghiTho(patch("/api/admin/accounts/{id}", u1.id()), kdv, "pj-kdv", hong))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        mockMvc.perform(ghiTho(patch("/api/admin/accounts/{id}", u1.id()), admin, "pj-adm", hong))
+                .andExpect(status().isBadRequest());
+        assertThat(quanTriRepository.cacHanhDongNhatKy()).isEmpty();
+    }
+
     // ================================================================== Tiện ích
 
     private MockHttpServletRequestBuilder ghi(
@@ -243,6 +258,22 @@ class QuanTriApiTests {
             b = b.header("Idempotency-Key", idempotencyKey);
         }
         return b;
+    }
+
+    private MockHttpServletRequestBuilder ghiTho(
+            MockHttpServletRequestBuilder builder, Fixture nguoiGoi, String idempotencyKey, String rawBody
+    ) {
+        String csrf = sessionLifecycleAdapter.issueSessionCsrfToken(nguoiGoi.cookie());
+        return builder
+                .header(HttpHeaders.ORIGIN, ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .header("Idempotency-Key", idempotencyKey)
+                .cookie(
+                        new Cookie(cookieConfig.getSessionCookieName(), nguoiGoi.cookie()),
+                        new Cookie(cookieConfig.getCsrfCookieName(), csrf)
+                )
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(rawBody);
     }
 
     private Cookie phien(Fixture f) {

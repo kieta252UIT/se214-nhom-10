@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -111,12 +112,23 @@ public class QuanTriTaiKhoanService {
             String rawIdempotencyKey,
             Map<String, Object> payload
     ) {
+        return capNhatTaiKhoan(rawSessionCookie, accountId, rawIdempotencyKey, () -> payload);
+    }
+
+    /** Đọc body (docPayload) chỉ sau khi kiểm phiên + vai trò vòng ngoài: sai vai trò nhận 403 kể cả khi JSON hỏng. */
+    public TaiKhoanQuanTri capNhatTaiKhoan(
+            String rawSessionCookie,
+            UUID accountId,
+            String rawIdempotencyKey,
+            Supplier<Map<String, Object>> docPayload
+    ) {
         Objects.requireNonNull(accountId, "accountId không được null");
 
         // Bước 2: phiên + RBAC vòng ngoài trước, sau đó allowlist {hoTen, soDienThoai, vaiTro}, header, cú pháp
         permissionAndCsrfService.kiemTraQuyenThaoTac(
                 rawSessionCookie, ThaoTacNghiepVu.CAP_NHAT_HO_SO_VA_VAI_TRO_QUAN_TRI, null, null
         );
+        Map<String, Object> payload = docPayload.get();
         CurrentPermissionAndCsrfService.kiemTraTruongChoPhepCapNhatTaiKhoanQuanTri(payload);
         if (payload == null || payload.isEmpty()) {
             throw QuanTriDauVao.loi("body", "Cần ít nhất một trường hoTen, soDienThoai hoặc vaiTro.");
