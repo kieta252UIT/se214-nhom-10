@@ -130,6 +130,11 @@ public class InMemoryTaiKhoanRepository implements TaiKhoanRepository {
         return result;
     }
 
+    @Override
+    public synchronized java.util.List<TaiKhoan> findAllForAdminListing() {
+        return java.util.List.copyOf(accountsById.values());
+    }
+
     public synchronized void clear() {
         accountsById.clear();
         accountsByEmail.clear();
