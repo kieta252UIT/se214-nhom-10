@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
@@ -73,10 +74,18 @@ public class YeuCauKhoaService {
     // =================================================================== UC-14b: KDV gửi phiếu đề xuất khóa
 
     public YeuCauKhoaTaiKhoan taoYeuCauKhoa(String rawSessionCookie, String rawIdempotencyKey, Map<String, Object> payload) {
-        // Bước 2: phiên + RBAC vòng ngoài trước khi kiểm cấu trúc payload
+        return taoYeuCauKhoa(rawSessionCookie, rawIdempotencyKey, () -> payload);
+    }
+
+    /** Đọc body (docPayload) chỉ sau khi kiểm phiên + vai trò vòng ngoài: sai vai trò nhận 403 kể cả khi JSON hỏng. */
+    public YeuCauKhoaTaiKhoan taoYeuCauKhoa(
+            String rawSessionCookie, String rawIdempotencyKey, Supplier<Map<String, Object>> docPayload
+    ) {
+        // Bước 2: phiên + RBAC vòng ngoài trước khi đọc và kiểm cấu trúc payload
         permissionAndCsrfService.kiemTraQuyenThaoTac(
                 rawSessionCookie, ThaoTacNghiepVu.TAO_YEU_CAU_KHOA_TAI_KHOAN, null, null
         );
+        Map<String, Object> payload = docPayload.get();
         CurrentPermissionAndCsrfService.kiemTraKhongCoTruongTuKhaiBiCam(payload);
         QuanTriDauVao.kiemTraChiCoTruong(
                 payload, List.of(TRUONG_TAI_KHOAN_BI_DE_XUAT, TRUONG_LY_DO, TRUONG_SU_KIEN_VI_PHAM_IDS)

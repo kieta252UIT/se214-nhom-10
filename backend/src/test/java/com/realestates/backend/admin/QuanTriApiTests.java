@@ -331,6 +331,20 @@ class QuanTriApiTests {
                 .hasCauseInstanceOf(DataAccessResourceFailureException.class);
     }
 
+    @Test
+    @DisplayName("UC-14b: JSON sai cú pháp khi lập phiếu -> người dùng thường 403 (kiểm vai trò trước), KDV 400")
+    void lapPhieuJsonHongKiemVaiTroTruoc() throws Exception {
+        Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
+        Fixture u1 = tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        String hong = "{\"lyDo\": ";
+        mockMvc.perform(ghiTho(post("/api/moderation/lock-requests"), u1, "lj-u1", hong))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        mockMvc.perform(ghiTho(post("/api/moderation/lock-requests"), kdv, "lj-kdv", hong))
+                .andExpect(status().isBadRequest());
+        assertThat(quanTriRepository.cacHanhDongNhatKy()).isEmpty();
+    }
+
     // ================================================================== Tiện ích
 
     private UUID themViPham(Fixture chu, Instant thoiDiem) {

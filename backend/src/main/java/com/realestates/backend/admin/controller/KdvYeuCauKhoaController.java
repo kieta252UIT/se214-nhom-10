@@ -47,7 +47,7 @@ public class KdvYeuCauKhoaController {
         YeuCauKhoaTaiKhoan ketQua = service.taoYeuCauKhoa(
                 AuthCsrfAndMeController.docGiaTriCookie(request, cookieConfig.getSessionCookieName()),
                 idempotencyKey,
-                payloadReader.doc(request, rawPayload)
+                () -> payloadReader.doc(request, rawPayload)
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
