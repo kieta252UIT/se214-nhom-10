@@ -256,6 +256,36 @@ class PostgreSqlJobLeaseFencingTests {
         }
     }
 
+    @Test
+    void outOfOrderRenewWithSameTokenDoesNotShrinkLeaseUntilOrAllowEarlyTakeover() {
+        String job = "test-renew-order-" + UUID.randomUUID();
+        Instant t100000 = Instant.parse("2026-11-24T10:00:00Z");
+        Instant t100030 = Instant.parse("2026-11-24T10:00:30Z");
+        Instant t100140 = Instant.parse("2026-11-24T10:01:40Z");
+        Instant t100240 = Instant.parse("2026-11-24T10:02:40Z");
+        Instant t100340 = Instant.parse("2026-11-24T10:03:40Z");
+        Duration twoMinutes = Duration.ofMinutes(2);
+
+        try {
+            String tokenA = leaseRepository.acquireLeaseToken(job, "worker-a", twoMinutes, t100000).orElseThrow();
+
+            // Lần gia hạn mới hơn (10:01:40 -> hạn 10:03:40)
+            assertThat(leaseRepository.renewLeaseWithToken(job, tokenA, twoMinutes, t100140)).isTrue();
+            // Lần gia hạn cũ đến muộn (10:00:30 -> nếu không dùng GREATEST sẽ kéo lùi về 10:02:30)
+            assertThat(leaseRepository.renewLeaseWithToken(job, tokenA, twoMinutes, t100030)).isTrue();
+
+            var lease = leaseRepository.findByName(job).orElseThrow();
+            assertThat(lease.leaseUntil()).isEqualTo(t100340);
+            assertThat(lease.lastHeartbeat()).isEqualTo(t100140);
+
+            // Ở 10:02:40, worker B chưa thể tiếp quản vì hạn thực tế vẫn là 10:03:40
+            assertThat(leaseRepository.acquireLeaseToken(job, "worker-b", twoMinutes, t100240)).isEmpty();
+            assertThat(leaseRepository.isLeaseHeldBy(job, "worker-a", t100240)).isTrue();
+        } finally {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+        }
+    }
+
     private UUID insertAccount(String prefix) {
         UUID id = UUID.randomUUID();
         jdbc.update("""

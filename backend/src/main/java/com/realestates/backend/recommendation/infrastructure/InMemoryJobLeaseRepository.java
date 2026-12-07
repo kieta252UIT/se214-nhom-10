@@ -141,7 +141,15 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     public synchronized boolean renewLeaseWithToken(String jobName, String leaseToken, Duration duration, Instant now) {
         JobLease current = store.get(jobName);
         if (current != null && current.conHieuLuc(now) && leaseToken != null && leaseToken.equals(tokens.get(jobName))) {
-            store.put(jobName, new JobLease(jobName, current.instanceId(), now.plus(duration), now, current.lastProcessedAt()));
+            Instant candidateLeaseUntil = now.plus(duration);
+            Instant effectiveLeaseUntil = candidateLeaseUntil.isAfter(current.leaseUntil())
+                    ? candidateLeaseUntil
+                    : current.leaseUntil();
+            Instant effectiveHeartbeat = now.isAfter(current.lastHeartbeat())
+                    ? now
+                    : current.lastHeartbeat();
+            store.put(jobName, new JobLease(
+                    jobName, current.instanceId(), effectiveLeaseUntil, effectiveHeartbeat, current.lastProcessedAt()));
             return true;
         }
         return false;

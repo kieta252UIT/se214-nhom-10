@@ -233,8 +233,7 @@ public class JobTinhDiemGoiYNenService {
             // 4. Tính toán điểm nền độc lập GPS cho từng user trong cửa sổ trượt 30 ngày
             Instant tuThoiDiem30Ngay = now.minus(CUA_SO_LICH_SU_MAC_DINH_30_NGAY);
             for (UUID userId : danhSachUserId) {
-                if (leaseMatTrongNen.get()
-                        || !jobLeaseRepository.renewLeaseWithToken(TEN_JOB, activeToken, THOI_HAN_LEASE_MAC_DINH, clock.instant())) {
+                if (leaseMatTrongNen.get()) {
                     return new KetQuaChayJob(false, 0, 0, "Mất quyền giữ lease trong quá trình tính điểm");
                 }
                 List<LichSuXem> lichSu30Ngay = lichSuXemRepository.findByTaiKhoanIdTrongKhoang(userId, tuThoiDiem30Ngay, now);

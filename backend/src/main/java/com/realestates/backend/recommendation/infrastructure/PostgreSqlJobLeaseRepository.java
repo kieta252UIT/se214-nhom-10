@@ -187,7 +187,8 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
         Instant leaseUntil = now.plus(duration);
         int rows = jdbcTemplate.update("""
                 UPDATE se214.job_lease
-                SET lease_until = ?, last_heartbeat = ?
+                SET lease_until = GREATEST(lease_until, ?),
+                    last_heartbeat = GREATEST(last_heartbeat, ?)
                 WHERE job_name = ? AND lease_token = ? AND lease_until > ?
                 """, Timestamp.from(leaseUntil), Timestamp.from(now), jobName, leaseToken, Timestamp.from(now));
         return rows > 0;
