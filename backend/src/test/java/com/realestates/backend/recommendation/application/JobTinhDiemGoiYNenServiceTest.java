@@ -77,11 +77,12 @@ class JobTinhDiemGoiYNenServiceTest {
                 ViTriToaDo.TOA_DO_MAC_DINH_TPHCM, now, null, "da_duyet", "hoat_dong", false
         ));
 
-        // 1. userCoThayDoi xem tin cách đây 30 giây (nằm trong cửa sổ 1 phút)
-        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userCoThayDoi, tinId, now.minus(30, ChronoUnit.SECONDS)));
-
-        // 2. userKhongThayDoi xem tin cách đây 5 phút (ngoài cửa sổ 1 phút)
+        // 1. userKhongThayDoi xem tin cách đây 5 phút (ngoài cửa sổ 1 phút) và đã được tính trước đó
         lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userKhongThayDoi, tinId, now.minus(5, ChronoUnit.MINUTES)));
+        lichSuXemRepository.xacNhanDaTinhDiem(lichSuXemRepository.findTaiKhoanCanTinhDiem());
+
+        // 2. userCoThayDoi xem tin cách đây 30 giây (nằm trong cửa sổ 1 phút)
+        lichSuXemRepository.save(new LichSuXem(UUID.randomUUID(), userCoThayDoi, tinId, now.minus(30, ChronoUnit.SECONDS)));
 
         // 3. userKhongThayDoi đã có sẵn điểm nền từ trước đó
         diemGoiYRepository.saveAll(List.of(new DiemGoiY(userKhongThayDoi, tinId, new BigDecimal("75.00"), now.minus(5, ChronoUnit.MINUTES))));
