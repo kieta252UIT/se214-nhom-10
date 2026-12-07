@@ -50,6 +50,7 @@ public class GoiYApplicationService {
     private final KiemTraTinChoGoiYPort kiemTraTinPort;
     private final DiemGoiYRepository diemGoiYRepository;
     private final JobLeaseRepository jobLeaseRepository;
+    private final TrangThaiJobGoiYPort trangThaiJobPort;
     private final ThuatToanTinhDiemGoiY thuatToanTinhDiem;
     private final Clock clock;
     private final Random random;
@@ -59,10 +60,45 @@ public class GoiYApplicationService {
             CurrentPermissionAndCsrfService permissionAndCsrfService,
             KiemTraTinChoGoiYPort kiemTraTinPort,
             DiemGoiYRepository diemGoiYRepository,
-            @Autowired(required = false) JobLeaseRepository jobLeaseRepository
+            @Autowired(required = false) JobLeaseRepository jobLeaseRepository,
+            @Autowired(required = false) TrangThaiJobGoiYPort trangThaiJobPort
     ) {
-        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, jobLeaseRepository,
-                new ThuatToanTinhDiemGoiY(), Clock.systemUTC(), new Random());
+        this(
+                permissionAndCsrfService,
+                kiemTraTinPort,
+                diemGoiYRepository,
+                jobLeaseRepository,
+                trangThaiJobPort,
+                new ThuatToanTinhDiemGoiY(),
+                Clock.systemUTC(),
+                new Random()
+        );
+    }
+
+    public GoiYApplicationService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
+            DiemGoiYRepository diemGoiYRepository
+    ) {
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, (JobLeaseRepository) null, null);
+    }
+
+    public GoiYApplicationService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
+            DiemGoiYRepository diemGoiYRepository,
+            JobLeaseRepository jobLeaseRepository
+    ) {
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, jobLeaseRepository, null);
+    }
+
+    public GoiYApplicationService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
+            DiemGoiYRepository diemGoiYRepository,
+            TrangThaiJobGoiYPort trangThaiJobPort
+    ) {
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, null, trangThaiJobPort);
     }
 
     public GoiYApplicationService(
@@ -73,7 +109,7 @@ public class GoiYApplicationService {
             Clock clock,
             Random random
     ) {
-        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, null, thuatToanTinhDiem, clock, random);
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, null, null, thuatToanTinhDiem, clock, random);
     }
 
     public GoiYApplicationService(
@@ -85,10 +121,38 @@ public class GoiYApplicationService {
             Clock clock,
             Random random
     ) {
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, jobLeaseRepository, null,
+                thuatToanTinhDiem, clock, random);
+    }
+
+    public GoiYApplicationService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
+            DiemGoiYRepository diemGoiYRepository,
+            TrangThaiJobGoiYPort trangThaiJobPort,
+            ThuatToanTinhDiemGoiY thuatToanTinhDiem,
+            Clock clock,
+            Random random
+    ) {
+        this(permissionAndCsrfService, kiemTraTinPort, diemGoiYRepository, null, trangThaiJobPort,
+                thuatToanTinhDiem, clock, random);
+    }
+
+    public GoiYApplicationService(
+            CurrentPermissionAndCsrfService permissionAndCsrfService,
+            KiemTraTinChoGoiYPort kiemTraTinPort,
+            DiemGoiYRepository diemGoiYRepository,
+            JobLeaseRepository jobLeaseRepository,
+            TrangThaiJobGoiYPort trangThaiJobPort,
+            ThuatToanTinhDiemGoiY thuatToanTinhDiem,
+            Clock clock,
+            Random random
+    ) {
         this.permissionAndCsrfService = Objects.requireNonNull(permissionAndCsrfService, "permissionAndCsrfService không được null");
         this.kiemTraTinPort = Objects.requireNonNull(kiemTraTinPort, "kiemTraTinPort không được null");
         this.diemGoiYRepository = Objects.requireNonNull(diemGoiYRepository, "diemGoiYRepository không được null");
         this.jobLeaseRepository = jobLeaseRepository;
+        this.trangThaiJobPort = trangThaiJobPort;
         this.thuatToanTinhDiem = Objects.requireNonNull(thuatToanTinhDiem, "thuatToanTinhDiem không được null");
         this.clock = Objects.requireNonNull(clock, "clock không được null");
         this.random = Objects.requireNonNull(random, "random không được null");
@@ -224,18 +288,28 @@ public class GoiYApplicationService {
 
         // Nếu là người dùng có danh tính: kiểm tra trạng thái job và điểm nền
         if (taiKhoanId != null) {
+            boolean localFallback = trangThaiJobPort != null && trangThaiJobPort.isDangKichHoatFallback();
+            Instant localFailedAt = localFallback ? trangThaiJobPort.getThoiDiemLoiGanNhat() : null;
+            if (jobLeaseRepository == null && localFallback) {
+                return xepHangTuNhienGanTruoc(danhSachHopLe, toaDoApDung, now, limit);
+            }
             Map<UUID, BigDecimal> mapDiemNenTam;
             try {
                 if (jobLeaseRepository != null) {
                     String jobName = JobTinhDiemGoiYNenService.TEN_JOB;
                     Optional<Instant> checkpoint = jobLeaseRepository.findLastProcessedAt(jobName);
                     Optional<Instant> failure = jobLeaseRepository.findLastFailedAt(jobName);
+                    boolean localFallbackStillActive = localFallback
+                            && (checkpoint.isEmpty() || localFailedAt == null || !checkpoint.get().isAfter(localFailedAt));
                     boolean staleCheckpoint = checkpoint
-                            .filter(value -> !value.isBefore(now.minus(Duration.ofMinutes(10))))
+                            .filter(value -> !value.isBefore(now.minus(Duration.ofMinutes(5))))
                             .isEmpty();
                     boolean jobFailedAfterLastSuccess = failure.isPresent()
                             && (checkpoint.isEmpty() || failure.get().isAfter(checkpoint.get()));
-                    if (staleCheckpoint || jobFailedAfterLastSuccess || jobLeaseRepository.isFallbackActive(jobName)) {
+                    if (localFallbackStillActive
+                            || staleCheckpoint
+                            || jobFailedAfterLastSuccess
+                            || jobLeaseRepository.isFallbackActive(jobName)) {
                         return xepHangTuNhienGanTruoc(danhSachHopLe, toaDoApDung, now, limit);
                     }
                 }

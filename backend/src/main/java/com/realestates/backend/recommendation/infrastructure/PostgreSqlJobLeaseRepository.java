@@ -147,9 +147,10 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     @Override
     public boolean recordFailure(String jobName, String leaseToken, Instant failedAt) {
         return jdbcTemplate.update("""
-                UPDATE se214.job_lease SET last_failed_at = ?
+                UPDATE se214.job_lease
+                SET last_failed_at = GREATEST(COALESCE(last_failed_at, ?), ?)
                 WHERE job_name = ? AND lease_token = ?
-                """, Timestamp.from(failedAt), jobName, leaseToken) == 1;
+                """, Timestamp.from(failedAt), Timestamp.from(failedAt), jobName, leaseToken) == 1;
     }
 
     @Override
@@ -159,7 +160,10 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
                 INSERT INTO se214.job_lease (job_name, instance_id, lease_token, lease_until, last_heartbeat, last_failed_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT (job_name)
-                DO UPDATE SET last_failed_at = EXCLUDED.last_failed_at
+                DO UPDATE SET last_failed_at = GREATEST(
+                    COALESCE(se214.job_lease.last_failed_at, EXCLUDED.last_failed_at),
+                    EXCLUDED.last_failed_at
+                )
                 """, jobName, instanceId, UUID.randomUUID().toString(), ts, ts, ts) > 0;
     }
 
