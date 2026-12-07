@@ -40,6 +40,34 @@ function formatTime(value: string | null): string {
   return Number.isNaN(d.getTime()) ? value : d.toLocaleString("vi-VN");
 }
 
+/**
+ * Key idempotency gắn với payload đã gửi. Cùng payload -> giữ key; payload đổi -> key mới.
+ * Lần trước chưa rõ kết quả (không phải 4xx) mà payload đổi -> checkFirst: phải tải lại trạng thái trước khi gửi.
+ */
+function useIdemIntent() {
+  const ref = useRef<{ key: string; payload: string; rejected: boolean } | null>(null);
+  return {
+    reset: () => {
+      ref.current = null;
+    },
+    prepare: (payload: string) => {
+      const prev = ref.current;
+      const same = !!prev && !prev.rejected && prev.payload === payload;
+      return {
+        key: same ? prev.key : generateIdempotencyKey(),
+        checkFirst: !!prev && !prev.rejected && prev.payload !== payload,
+      };
+    },
+    sent: (key: string, payload: string) => {
+      ref.current = { key, payload, rejected: false };
+    },
+    failed: (err: unknown) => {
+      const status = (err as { status?: number } | null)?.status;
+      if (ref.current && status !== undefined && status >= 400 && status < 500) ref.current.rejected = true;
+    },
+  };
+}
+
 export function UserManagementPage() {
   const [tab, setTab] = useState<Tab>("ALL");
   const [roleFilter, setRoleFilter] = useState<"ALL" | VaiTroTaiKhoan>("ALL");
@@ -48,6 +76,8 @@ export function UserManagementPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(0);
   const [reloadTick, setReloadTick] = useState(0);
+  // Truy vấn đã tải thành công dữ liệu đang hiển thị; khác truy vấn hiện tại thì ẩn dữ liệu.
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
 
   const [accounts, setAccounts] = useState<TaiKhoanQuanTri[]>([]);
   const [accountsTotal, setAccountsTotal] = useState(0);
@@ -78,10 +108,39 @@ export function UserManagementPage() {
   const [decisionError, setDecisionError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
-  // Key idempotency gắn với mỗi lần mở modal; giữ khi thử lại, đổi khi mở lại.
-  const idemKeyRef = useRef("");
-  const newIdemKey = () => {
-    idemKeyRef.current = generateIdempotencyKey();
+  const editIntent = useIdemIntent();
+  const unlockIntent = useIdemIntent();
+  const decisionIntent = useIdemIntent();
+
+  // Trả về key để gửi, hoặc null nếu lần gửi trước đã được áp dụng (đã đóng modal, không gửi lại).
+  const prepareSend = async (
+    intent: ReturnType<typeof useIdemIntent>,
+    payload: string,
+    isApplied: () => Promise<boolean>,
+    close: () => void
+  ): Promise<string | null> => {
+    const { key, checkFirst } = intent.prepare(payload);
+    if (checkFirst && (await isApplied())) {
+      intent.reset();
+      close();
+      toast.info("Thao tác trước đó đã được áp dụng, không cần gửi lại.", "Đã áp dụng");
+      reload();
+      return null;
+    }
+    intent.sent(key, payload);
+    return key;
+  };
+
+  const findAccount = async (acc: TaiKhoanQuanTri) =>
+    (await layDanhSachTaiKhoan({ tuKhoa: acc.email, kichThuoc: PAGE_SIZE })).noiDung.find((a) => a.id === acc.id);
+
+  // Phiếu đã rời khỏi hàng chờ (duyệt/từ chối) nếu không còn trong danh sách cho_admin.
+  const isRequestDecided = async (id: string) => {
+    for (let trang = 0; ; trang++) {
+      const res = await layDanhSachYeuCauKhoa({ trangThai: "cho_admin", trang, kichThuoc: PAGE_SIZE });
+      if (res.noiDung.some((r) => r.id === id)) return false;
+      if ((trang + 1) * PAGE_SIZE >= res.tongSo) return true;
+    }
   };
 
   // Debounce tìm kiếm
@@ -94,6 +153,8 @@ export function UserManagementPage() {
   }, [searchInput]);
 
   const reload = useCallback(() => setReloadTick((n) => n + 1), []);
+
+  const queryKey = `${tab}|${page}|${searchQuery}|${roleFilter}|${statusFilter}`;
 
   // Tải dữ liệu theo tab / bộ lọc / trang
   useEffect(() => {
@@ -117,6 +178,7 @@ export function UserManagementPage() {
           }
           setRequests(res.noiDung);
           setRequestsTotal(res.tongSo);
+          setLoadedKey(queryKey);
         } else {
           const res = await layDanhSachTaiKhoan({
             tuKhoa: searchQuery || undefined,
@@ -133,9 +195,11 @@ export function UserManagementPage() {
           }
           setAccounts(res.noiDung);
           setAccountsTotal(res.tongSo);
+          setLoadedKey(queryKey);
         }
       } catch (err) {
         if (cancelled) return;
+        setLoadedKey(null);
         setLoadError(errorMessage(err));
       } finally {
         if (!cancelled) setLoading(false);
@@ -145,18 +209,21 @@ export function UserManagementPage() {
     return () => {
       cancelled = true;
     };
-  }, [tab, page, searchQuery, roleFilter, statusFilter, reloadTick]);
+  }, [tab, page, searchQuery, roleFilter, statusFilter, reloadTick, queryKey]);
 
   const changeTab = (next: Tab) => {
     setTab(next);
     setPage(0);
   };
 
-  const total = tab === "PROPOSED_LOCK" ? requestsTotal : accountsTotal;
+  const ready = loadedKey === queryKey;
+  const shownAccounts = ready ? accounts : [];
+  const shownRequests = ready ? requests : [];
+  const total = !ready ? 0 : tab === "PROPOSED_LOCK" ? requestsTotal : accountsTotal;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const openEdit = (acc: TaiKhoanQuanTri) => {
-    newIdemKey();
+    editIntent.reset();
     setEditingAccount(acc);
     setEditName(acc.hoTen);
     setEditPhone(acc.soDienThoai ?? "");
@@ -181,11 +248,27 @@ export function UserManagementPage() {
     setSubmitting(true);
     setEditError(null);
     try {
-      await capNhatTaiKhoan(editingAccount.id, body, idemKeyRef.current);
+      const key = await prepareSend(
+        editIntent,
+        JSON.stringify(body),
+        async () => {
+          const cur = await findAccount(editingAccount);
+          return (
+            !!cur &&
+            (body.hoTen === undefined || cur.hoTen === body.hoTen) &&
+            (body.soDienThoai === undefined || (cur.soDienThoai ?? "") === body.soDienThoai) &&
+            (body.vaiTro === undefined || cur.vaiTro === body.vaiTro)
+          );
+        },
+        () => setEditingAccount(null)
+      );
+      if (!key) return;
+      await capNhatTaiKhoan(editingAccount.id, body, key);
       toast.success(`Đã cập nhật tài khoản ${editingAccount.email}.`, "Cập nhật tài khoản");
       setEditingAccount(null);
       reload();
     } catch (err) {
+      editIntent.failed(err);
       const msg = errorMessage(err);
       setEditError(msg);
       toast.error(msg, "Cập nhật thất bại");
@@ -202,11 +285,23 @@ export function UserManagementPage() {
     }
     setSubmitting(true);
     setUnlockError(null);
+    const body = { lyDo: unlockReason.trim(), canCuEmail: unlockEmailRef.trim() };
     try {
-      await moKhoaTaiKhoan(unlockTarget.id, {
-        lyDo: unlockReason.trim(),
-        canCuEmail: unlockEmailRef.trim(),
-      }, idemKeyRef.current);
+      const key = await prepareSend(
+        unlockIntent,
+        JSON.stringify(body),
+        async () => {
+          const cur = await findAccount(unlockTarget);
+          return !!cur && cur.trangThai !== "bi_khoa";
+        },
+        () => {
+          setUnlockTarget(null);
+          setUnlockReason("");
+          setUnlockEmailRef("");
+        }
+      );
+      if (!key) return;
+      await moKhoaTaiKhoan(unlockTarget.id, body, key);
       toast.success(
         `Đã mở khóa tài khoản ${unlockTarget.email}. Người dùng có thể đăng nhập trở lại.`,
         "Đã mở khóa tài khoản"
@@ -216,6 +311,7 @@ export function UserManagementPage() {
       setUnlockEmailRef("");
       reload();
     } catch (err) {
+      unlockIntent.failed(err);
       const msg = errorMessage(err);
       setUnlockError(msg);
       toast.error(msg, "Mở khóa thất bại");
@@ -232,11 +328,19 @@ export function UserManagementPage() {
     }
     setSubmitting(true);
     setDecisionError(null);
+    const body = { quyetDinh: decisionTarget.decision, lyDo: decisionReason.trim() };
     try {
-      await quyetDinhYeuCauKhoa(decisionTarget.request.id, {
-        quyetDinh: decisionTarget.decision,
-        lyDo: decisionReason.trim(),
-      }, idemKeyRef.current);
+      const key = await prepareSend(
+        decisionIntent,
+        JSON.stringify(body),
+        () => isRequestDecided(decisionTarget.request.id),
+        () => {
+          setDecisionTarget(null);
+          setDecisionReason("");
+        }
+      );
+      if (!key) return;
+      await quyetDinhYeuCauKhoa(decisionTarget.request.id, body, key);
       if (decisionTarget.decision === "chap_thuan") {
         toast.warning(
           `Đã khóa tài khoản ${decisionTarget.request.taiKhoanBiDeXuat.email} và thu hồi các phiên đăng nhập.`,
@@ -249,6 +353,7 @@ export function UserManagementPage() {
       setDecisionReason("");
       reload();
     } catch (err) {
+      decisionIntent.failed(err);
       const msg = errorMessage(err);
       setDecisionError(msg);
       toast.error(msg, "Xử lý phiếu thất bại");
@@ -400,7 +505,7 @@ export function UserManagementPage() {
                 </tr>
               </thead>
               <tbody>
-                {requests.map((req) => (
+                {shownRequests.map((req) => (
                   <tr key={req.id}>
                     <td>
                       <div style={{ fontWeight: 700, color: "#0f172a" }}>{req.taiKhoanBiDeXuat.hoTen}</div>
@@ -431,7 +536,7 @@ export function UserManagementPage() {
                           className="staff-btn staff-btn-danger staff-btn-sm"
                           disabled={submitting}
                           onClick={() => {
-                            newIdemKey();
+                            decisionIntent.reset();
                             setDecisionTarget({ request: req, decision: "chap_thuan" });
                             setDecisionReason("");
                             setDecisionError(null);
@@ -444,7 +549,7 @@ export function UserManagementPage() {
                           className="staff-btn staff-btn-outline staff-btn-sm"
                           disabled={submitting}
                           onClick={() => {
-                            newIdemKey();
+                            decisionIntent.reset();
                             setDecisionTarget({ request: req, decision: "tu_choi" });
                             setDecisionReason("");
                             setDecisionError(null);
@@ -456,7 +561,7 @@ export function UserManagementPage() {
                     </td>
                   </tr>
                 ))}
-                {!loading && requests.length === 0 && (
+                {!loading && !loadError && shownRequests.length === 0 && (
                   <tr>
                     <td colSpan={7} style={{ textAlign: "center", color: "#94a3b8" }}>
                       Không có phiếu đề xuất khóa nào đang chờ.
@@ -478,7 +583,7 @@ export function UserManagementPage() {
                 </tr>
               </thead>
               <tbody>
-                {accounts.map((acc) => (
+                {shownAccounts.map((acc) => (
                   <tr key={acc.id}>
                     <td>
                       <div style={{ fontWeight: 700, color: "#0f172a" }}>{acc.hoTen}</div>
@@ -510,7 +615,7 @@ export function UserManagementPage() {
                             className="staff-btn staff-btn-success staff-btn-sm"
                             disabled={submitting}
                             onClick={() => {
-                              newIdemKey();
+                              unlockIntent.reset();
                               setUnlockTarget(acc);
                               setUnlockReason("");
                               setUnlockEmailRef("");
@@ -524,7 +629,7 @@ export function UserManagementPage() {
                     </td>
                   </tr>
                 ))}
-                {!loading && accounts.length === 0 && (
+                {!loading && !loadError && shownAccounts.length === 0 && (
                   <tr>
                     <td colSpan={6} style={{ textAlign: "center", color: "#94a3b8" }}>
                       Không tìm thấy tài khoản phù hợp.
