@@ -353,6 +353,7 @@ export function UserManagementPage() {
             <label htmlFor="acc-search">Tìm theo Email, Họ tên hoặc Số điện thoại</label>
             <input
               id="acc-search"
+              maxLength={100}
               type="text"
               className="staff-input"
               placeholder="Nhập email, tên hoặc số điện thoại..."
@@ -616,6 +617,7 @@ export function UserManagementPage() {
                 <label htmlFor="edit-acc-name">Họ và tên</label>
                 <input
                   id="edit-acc-name"
+                  maxLength={100}
                   disabled={editIntent.pending}
                   type="text"
                   className="staff-input"
@@ -627,6 +629,7 @@ export function UserManagementPage() {
                 <label htmlFor="edit-acc-phone">Số điện thoại</label>
                 <input
                   id="edit-acc-phone"
+                  maxLength={32}
                   disabled={editIntent.pending}
                   type="text"
                   className="staff-input"
