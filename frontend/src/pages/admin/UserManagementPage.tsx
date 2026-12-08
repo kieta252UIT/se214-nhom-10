@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/stores/useToastStore";
 import {
   capNhatTaiKhoan,
@@ -41,29 +41,19 @@ function formatTime(value: string | null): string {
 }
 
 /**
- * Key idempotency gắn với payload đã gửi. Cùng payload -> giữ key; payload đổi -> key mới.
- * Lần trước chưa rõ kết quả (không phải 4xx) mà payload đổi -> checkFirst: phải tải lại trạng thái trước khi gửi.
+ * Một ý định ghi: key idempotency + body đã gửi.
+ * Lần gửi chưa rõ kết quả (mất mạng, 5xx) -> giữ nguyên cả key lẫn body, form bị khóa;
+ * "Gửi lại" phát lại đúng request đó, backend trả replay nếu đã áp dụng. Chỉ 4xx (chắc chắn chưa áp dụng) mới mở khóa form.
  */
-function useIdemIntent() {
-  const ref = useRef<{ key: string; payload: string; rejected: boolean } | null>(null);
+function useIdemIntent<T>() {
+  const [pending, setPending] = useState<{ key: string; body: T } | null>(null);
   return {
-    reset: () => {
-      ref.current = null;
-    },
-    prepare: (payload: string) => {
-      const prev = ref.current;
-      const same = !!prev && !prev.rejected && prev.payload === payload;
-      return {
-        key: same ? prev.key : generateIdempotencyKey(),
-        checkFirst: !!prev && !prev.rejected && prev.payload !== payload,
-      };
-    },
-    sent: (key: string, payload: string) => {
-      ref.current = { key, payload, rejected: false };
-    },
-    failed: (err: unknown) => {
+    pending: pending !== null,
+    reset: () => setPending(null),
+    take: (body: T) => pending ?? { key: generateIdempotencyKey(), body },
+    failed: (req: { key: string; body: T }, err: unknown) => {
       const status = (err as { status?: number } | null)?.status;
-      if (ref.current && status !== undefined && status >= 400 && status < 500) ref.current.rejected = true;
+      setPending(status !== undefined && status >= 400 && status < 500 ? null : req);
     },
   };
 }
@@ -108,40 +98,9 @@ export function UserManagementPage() {
   const [decisionError, setDecisionError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
-  const editIntent = useIdemIntent();
-  const unlockIntent = useIdemIntent();
-  const decisionIntent = useIdemIntent();
-
-  // Trả về key để gửi, hoặc null nếu lần gửi trước đã được áp dụng (đã đóng modal, không gửi lại).
-  const prepareSend = async (
-    intent: ReturnType<typeof useIdemIntent>,
-    payload: string,
-    isApplied: () => Promise<boolean>,
-    close: () => void
-  ): Promise<string | null> => {
-    const { key, checkFirst } = intent.prepare(payload);
-    if (checkFirst && (await isApplied())) {
-      intent.reset();
-      close();
-      toast.info("Thao tác trước đó đã được áp dụng, không cần gửi lại.", "Đã áp dụng");
-      reload();
-      return null;
-    }
-    intent.sent(key, payload);
-    return key;
-  };
-
-  const findAccount = async (acc: TaiKhoanQuanTri) =>
-    (await layDanhSachTaiKhoan({ tuKhoa: acc.email, kichThuoc: PAGE_SIZE })).noiDung.find((a) => a.id === acc.id);
-
-  // Phiếu đã rời khỏi hàng chờ (duyệt/từ chối) nếu không còn trong danh sách cho_admin.
-  const isRequestDecided = async (id: string) => {
-    for (let trang = 0; ; trang++) {
-      const res = await layDanhSachYeuCauKhoa({ trangThai: "cho_admin", trang, kichThuoc: PAGE_SIZE });
-      if (res.noiDung.some((r) => r.id === id)) return false;
-      if ((trang + 1) * PAGE_SIZE >= res.tongSo) return true;
-    }
-  };
+  const editIntent = useIdemIntent<CapNhatTaiKhoanBody>();
+  const unlockIntent = useIdemIntent<{ lyDo: string; canCuEmail: string }>();
+  const decisionIntent = useIdemIntent<{ quyetDinh: "chap_thuan" | "tu_choi"; lyDo: string }>();
 
   // Debounce tìm kiếm
   useEffect(() => {
@@ -247,28 +206,16 @@ export function UserManagementPage() {
     }
     setSubmitting(true);
     setEditError(null);
+    const req = editIntent.take(body);
     try {
-      const key = await prepareSend(
-        editIntent,
-        JSON.stringify(body),
-        async () => {
-          const cur = await findAccount(editingAccount);
-          return (
-            !!cur &&
-            (body.hoTen === undefined || cur.hoTen === body.hoTen) &&
-            (body.soDienThoai === undefined || (cur.soDienThoai ?? "") === body.soDienThoai) &&
-            (body.vaiTro === undefined || cur.vaiTro === body.vaiTro)
-          );
-        },
-        () => setEditingAccount(null)
-      );
-      if (!key) return;
-      await capNhatTaiKhoan(editingAccount.id, body, key);
+      await capNhatTaiKhoan(editingAccount.id, req.body, req.key);
+      editIntent.reset();
       toast.success(`Đã cập nhật tài khoản ${editingAccount.email}.`, "Cập nhật tài khoản");
       setEditingAccount(null);
       reload();
     } catch (err) {
-      editIntent.failed(err);
+      editIntent.failed(req, err);
+      reload();
       const msg = errorMessage(err);
       setEditError(msg);
       toast.error(msg, "Cập nhật thất bại");
@@ -286,22 +233,10 @@ export function UserManagementPage() {
     setSubmitting(true);
     setUnlockError(null);
     const body = { lyDo: unlockReason.trim(), canCuEmail: unlockEmailRef.trim() };
+    const req = unlockIntent.take(body);
     try {
-      const key = await prepareSend(
-        unlockIntent,
-        JSON.stringify(body),
-        async () => {
-          const cur = await findAccount(unlockTarget);
-          return !!cur && cur.trangThai !== "bi_khoa";
-        },
-        () => {
-          setUnlockTarget(null);
-          setUnlockReason("");
-          setUnlockEmailRef("");
-        }
-      );
-      if (!key) return;
-      await moKhoaTaiKhoan(unlockTarget.id, body, key);
+      await moKhoaTaiKhoan(unlockTarget.id, req.body, req.key);
+      unlockIntent.reset();
       toast.success(
         `Đã mở khóa tài khoản ${unlockTarget.email}. Người dùng có thể đăng nhập trở lại.`,
         "Đã mở khóa tài khoản"
@@ -311,7 +246,8 @@ export function UserManagementPage() {
       setUnlockEmailRef("");
       reload();
     } catch (err) {
-      unlockIntent.failed(err);
+      unlockIntent.failed(req, err);
+      reload();
       const msg = errorMessage(err);
       setUnlockError(msg);
       toast.error(msg, "Mở khóa thất bại");
@@ -329,18 +265,10 @@ export function UserManagementPage() {
     setSubmitting(true);
     setDecisionError(null);
     const body = { quyetDinh: decisionTarget.decision, lyDo: decisionReason.trim() };
+    const req = decisionIntent.take(body);
     try {
-      const key = await prepareSend(
-        decisionIntent,
-        JSON.stringify(body),
-        () => isRequestDecided(decisionTarget.request.id),
-        () => {
-          setDecisionTarget(null);
-          setDecisionReason("");
-        }
-      );
-      if (!key) return;
-      await quyetDinhYeuCauKhoa(decisionTarget.request.id, body, key);
+      await quyetDinhYeuCauKhoa(decisionTarget.request.id, req.body, req.key);
+      decisionIntent.reset();
       if (decisionTarget.decision === "chap_thuan") {
         toast.warning(
           `Đã khóa tài khoản ${decisionTarget.request.taiKhoanBiDeXuat.email} và thu hồi các phiên đăng nhập.`,
@@ -353,7 +281,8 @@ export function UserManagementPage() {
       setDecisionReason("");
       reload();
     } catch (err) {
-      decisionIntent.failed(err);
+      decisionIntent.failed(req, err);
+      reload();
       const msg = errorMessage(err);
       setDecisionError(msg);
       toast.error(msg, "Xử lý phiếu thất bại");
@@ -687,6 +616,7 @@ export function UserManagementPage() {
                 <label htmlFor="edit-acc-name">Họ và tên</label>
                 <input
                   id="edit-acc-name"
+                  disabled={editIntent.pending}
                   type="text"
                   className="staff-input"
                   value={editName}
@@ -697,6 +627,7 @@ export function UserManagementPage() {
                 <label htmlFor="edit-acc-phone">Số điện thoại</label>
                 <input
                   id="edit-acc-phone"
+                  disabled={editIntent.pending}
                   type="text"
                   className="staff-input"
                   value={editPhone}
@@ -707,6 +638,7 @@ export function UserManagementPage() {
                 <label htmlFor="edit-acc-role">Vai trò hệ thống</label>
                 <select
                   id="edit-acc-role"
+                  disabled={editIntent.pending}
                   className="staff-select"
                   value={editRole}
                   onChange={(e) => setEditRole(e.target.value as VaiTroTaiKhoan)}
@@ -717,6 +649,11 @@ export function UserManagementPage() {
                 </select>
               </div>
               {editError && <div style={{ color: "#dc2626", fontSize: "0.82rem" }}>{editError}</div>}
+              {editIntent.pending && (
+                <div style={{ color: "#b45309", fontSize: "0.82rem" }}>
+                  Chưa rõ kết quả lần gửi trước. "Gửi lại" sẽ gửi đúng nội dung cũ; muốn đổi nội dung thì đóng và kiểm tra lại danh sách.
+                </div>
+              )}
             </div>
             <div className="staff-modal-footer">
               <button
@@ -733,7 +670,7 @@ export function UserManagementPage() {
                 disabled={submitting}
                 onClick={() => void handleSaveEdit()}
               >
-                {submitting ? "Đang lưu..." : "Lưu cập nhật"}
+                {submitting ? "Đang lưu..." : editIntent.pending ? "Gửi lại" : "Lưu cập nhật"}
               </button>
             </div>
           </div>
@@ -785,6 +722,7 @@ export function UserManagementPage() {
                   rows={3}
                   maxLength={1000}
                   className="staff-textarea"
+                  disabled={unlockIntent.pending}
                   placeholder="Nhập lý do mở khóa để lưu vào nhật ký hệ thống..."
                   value={unlockReason}
                   onChange={(e) => setUnlockReason(e.target.value)}
@@ -802,12 +740,18 @@ export function UserManagementPage() {
                   rows={3}
                   maxLength={1000}
                   className="staff-textarea"
+                  disabled={unlockIntent.pending}
                   placeholder="Ví dụ: Email kháng cáo ngày 18/11 từ user@example.com, tiêu đề..."
                   value={unlockEmailRef}
                   onChange={(e) => setUnlockEmailRef(e.target.value)}
                 />
               </div>
               {unlockError && <div style={{ color: "#dc2626", fontSize: "0.82rem" }}>{unlockError}</div>}
+              {unlockIntent.pending && (
+                <div style={{ color: "#b45309", fontSize: "0.82rem" }}>
+                  Chưa rõ kết quả lần gửi trước. "Gửi lại" sẽ gửi đúng nội dung cũ; muốn đổi nội dung thì đóng và kiểm tra lại danh sách.
+                </div>
+              )}
             </div>
             <div className="staff-modal-footer">
               <button
@@ -824,7 +768,7 @@ export function UserManagementPage() {
                 disabled={submitting}
                 onClick={() => void handleConfirmUnlock()}
               >
-                {submitting ? "Đang xử lý..." : "Xác nhận Mở khóa"}
+                {submitting ? "Đang xử lý..." : unlockIntent.pending ? "Gửi lại" : "Xác nhận Mở khóa"}
               </button>
             </div>
           </div>
@@ -888,12 +832,18 @@ export function UserManagementPage() {
                   rows={4}
                   maxLength={1000}
                   className="staff-textarea"
+                  disabled={decisionIntent.pending}
                   placeholder="Nhập lý do quyết định để lưu vào nhật ký hệ thống..."
                   value={decisionReason}
                   onChange={(e) => setDecisionReason(e.target.value)}
                 />
               </div>
               {decisionError && <div style={{ color: "#dc2626", fontSize: "0.82rem" }}>{decisionError}</div>}
+              {decisionIntent.pending && (
+                <div style={{ color: "#b45309", fontSize: "0.82rem" }}>
+                  Chưa rõ kết quả lần gửi trước. "Gửi lại" sẽ gửi đúng nội dung cũ; muốn đổi nội dung thì đóng và kiểm tra lại danh sách.
+                </div>
+              )}
             </div>
             <div className="staff-modal-footer">
               <button
@@ -912,6 +862,8 @@ export function UserManagementPage() {
               >
                 {submitting
                   ? "Đang xử lý..."
+                  : decisionIntent.pending
+                  ? "Gửi lại"
                   : decisionTarget.decision === "chap_thuan"
                     ? "Xác nhận Khóa tài khoản"
                     : "Xác nhận Từ chối"}
