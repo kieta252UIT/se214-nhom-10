@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/stores/useToastStore";
+import { useAuthStore } from "@/stores/useAuthStore";
 import {
   capNhatTaiKhoan,
   generateIdempotencyKey,
@@ -46,23 +47,48 @@ function formatTime(value: string | null): string {
  * (bỏ qua dữ liệu đang hiển thị), backend trả replay nếu đã áp dụng.
  * Chỉ mở khóa form khi chắc chắn chưa áp dụng: 4xx của lần gửi đầu, hoặc 409 nghiệp vụ (sau bước tra replay) của lần gửi lại.
  * Lỗi CSRF bị chặn trước bước tra replay nên không chứng minh gì: luôn giữ nguyên.
+ * Ý định chờ được lưu vào sessionStorage theo (quản trị viên, đối tượng) để sống qua lần đăng nhập lại sau 401;
+ * chỉ đúng quản trị viên đã tạo mới khôi phục được. Người dùng chủ động đóng modal = bỏ ý định.
  */
-function useIdemIntent<T>() {
-  const [pending, setPending] = useState<{ key: string; body: T } | null>(null);
+function useIdemIntent<T>(kind: string, userId: string | undefined) {
+  type Req = { key: string; body: T };
+  const storeKey = `se214.admin.idem.${kind}`;
+  const [pending, setPending] = useState<Req | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const save = (req: Req | null) => {
+    setPending(req);
+    if (req && userId && target) sessionStorage.setItem(storeKey, JSON.stringify({ userId, target, ...req }));
+    else sessionStorage.removeItem(storeKey);
+  };
   return {
     pending: pending !== null,
-    reset: () => setPending(null),
+    /** Mở modal cho đối tượng; trả body đã lưu nếu còn ý định chờ của chính quản trị viên này. */
+    open: (targetId: string): T | null => {
+      setTarget(targetId);
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(storeKey) ?? "null");
+        if (saved && userId && saved.userId === userId && saved.target === targetId) {
+          setPending({ key: saved.key, body: saved.body });
+          return saved.body as T;
+        }
+      } catch {
+        sessionStorage.removeItem(storeKey);
+      }
+      setPending(null);
+      return null;
+    },
+    reset: () => save(null),
     take: (build: () => T | null) => {
       if (pending) return pending;
       const body = build();
       return body === null ? null : { key: generateIdempotencyKey(), body };
     },
-    failed: (req: { key: string; body: T }, err: unknown) => {
+    failed: (req: Req, err: unknown) => {
       const { status, code } = (err ?? {}) as { status?: number; code?: string };
       const csrf = code === "CSRF_KHONG_HOP_LE" || code === "CSRF_INVALID";
       const retry = pending?.key === req.key;
       const notApplied = !csrf && status !== undefined && (retry ? status === 409 : status >= 400 && status < 500);
-      setPending(notApplied ? null : req);
+      save(notApplied ? null : req);
     },
   };
 }
@@ -107,9 +133,10 @@ export function UserManagementPage() {
   const [decisionError, setDecisionError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
-  const editIntent = useIdemIntent<CapNhatTaiKhoanBody>();
-  const unlockIntent = useIdemIntent<{ lyDo: string; canCuEmail: string }>();
-  const decisionIntent = useIdemIntent<{ quyetDinh: "chap_thuan" | "tu_choi"; lyDo: string }>();
+  const userId = useAuthStore((state) => state.user?.id);
+  const editIntent = useIdemIntent<CapNhatTaiKhoanBody>("edit", userId);
+  const unlockIntent = useIdemIntent<{ lyDo: string; canCuEmail: string }>("unlock", userId);
+  const decisionIntent = useIdemIntent<{ quyetDinh: "chap_thuan" | "tu_choi"; lyDo: string }>("decision", userId);
 
   // Debounce tìm kiếm
   useEffect(() => {
@@ -191,11 +218,11 @@ export function UserManagementPage() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const openEdit = (acc: TaiKhoanQuanTri) => {
-    editIntent.reset();
+    const saved = editIntent.open(acc.id);
     setEditingAccount(acc);
-    setEditName(acc.hoTen);
-    setEditPhone(acc.soDienThoai ?? "");
-    setEditRole(acc.vaiTro);
+    setEditName(saved?.hoTen ?? acc.hoTen);
+    setEditPhone(saved?.soDienThoai ?? acc.soDienThoai ?? "");
+    setEditRole(saved?.vaiTro ?? acc.vaiTro);
     setEditError(null);
   };
 
@@ -484,9 +511,9 @@ export function UserManagementPage() {
                           className="staff-btn staff-btn-danger staff-btn-sm"
                           disabled={submitting}
                           onClick={() => {
-                            decisionIntent.reset();
-                            setDecisionTarget({ request: req, decision: "chap_thuan" });
-                            setDecisionReason("");
+                            const saved = decisionIntent.open(req.id);
+                            setDecisionTarget({ request: req, decision: saved?.quyetDinh ?? "chap_thuan" });
+                            setDecisionReason(saved?.lyDo ?? "");
                             setDecisionError(null);
                           }}
                         >
@@ -497,9 +524,9 @@ export function UserManagementPage() {
                           className="staff-btn staff-btn-outline staff-btn-sm"
                           disabled={submitting}
                           onClick={() => {
-                            decisionIntent.reset();
-                            setDecisionTarget({ request: req, decision: "tu_choi" });
-                            setDecisionReason("");
+                            const saved = decisionIntent.open(req.id);
+                            setDecisionTarget({ request: req, decision: saved?.quyetDinh ?? "tu_choi" });
+                            setDecisionReason(saved?.lyDo ?? "");
                             setDecisionError(null);
                           }}
                         >
@@ -563,10 +590,10 @@ export function UserManagementPage() {
                             className="staff-btn staff-btn-success staff-btn-sm"
                             disabled={submitting}
                             onClick={() => {
-                              unlockIntent.reset();
+                              const saved = unlockIntent.open(acc.id);
                               setUnlockTarget(acc);
-                              setUnlockReason("");
-                              setUnlockEmailRef("");
+                              setUnlockReason(saved?.lyDo ?? "");
+                              setUnlockEmailRef(saved?.canCuEmail ?? "");
                               setUnlockError(null);
                             }}
                           >
@@ -622,7 +649,10 @@ export function UserManagementPage() {
                 type="button"
                 className="staff-btn staff-btn-outline staff-btn-sm"
                 disabled={submitting}
-                onClick={() => setEditingAccount(null)}
+                onClick={() => {
+                  editIntent.reset();
+                  setEditingAccount(null);
+                }}
               >
                 Đóng
               </button>
@@ -681,7 +711,10 @@ export function UserManagementPage() {
                 type="button"
                 className="staff-btn staff-btn-outline"
                 disabled={submitting}
-                onClick={() => setEditingAccount(null)}
+                onClick={() => {
+                  editIntent.reset();
+                  setEditingAccount(null);
+                }}
               >
                 Hủy
               </button>
@@ -708,7 +741,10 @@ export function UserManagementPage() {
                 type="button"
                 className="staff-btn staff-btn-outline staff-btn-sm"
                 disabled={submitting}
-                onClick={() => setUnlockTarget(null)}
+                onClick={() => {
+                  unlockIntent.reset();
+                  setUnlockTarget(null);
+                }}
               >
                 Đóng
               </button>
@@ -779,7 +815,10 @@ export function UserManagementPage() {
                 type="button"
                 className="staff-btn staff-btn-outline"
                 disabled={submitting}
-                onClick={() => setUnlockTarget(null)}
+                onClick={() => {
+                  unlockIntent.reset();
+                  setUnlockTarget(null);
+                }}
               >
                 Hủy
               </button>
@@ -810,7 +849,10 @@ export function UserManagementPage() {
                 type="button"
                 className="staff-btn staff-btn-outline staff-btn-sm"
                 disabled={submitting}
-                onClick={() => setDecisionTarget(null)}
+                onClick={() => {
+                  decisionIntent.reset();
+                  setDecisionTarget(null);
+                }}
               >
                 Đóng
               </button>
@@ -871,7 +913,10 @@ export function UserManagementPage() {
                 type="button"
                 className="staff-btn staff-btn-outline"
                 disabled={submitting}
-                onClick={() => setDecisionTarget(null)}
+                onClick={() => {
+                  decisionIntent.reset();
+                  setDecisionTarget(null);
+                }}
               >
                 Hủy
               </button>
