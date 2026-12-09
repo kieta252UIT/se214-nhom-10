@@ -42,18 +42,27 @@ function formatTime(value: string | null): string {
 
 /**
  * Một ý định ghi: key idempotency + body đã gửi.
- * Lần gửi chưa rõ kết quả (mất mạng, 5xx) -> giữ nguyên cả key lẫn body, form bị khóa;
- * "Gửi lại" phát lại đúng request đó, backend trả replay nếu đã áp dụng. Chỉ 4xx (chắc chắn chưa áp dụng) mới mở khóa form.
+ * Lần gửi chưa rõ kết quả -> giữ nguyên cả key lẫn body, form bị khóa; "Gửi lại" phát lại đúng request đó
+ * (bỏ qua dữ liệu đang hiển thị), backend trả replay nếu đã áp dụng.
+ * Chỉ mở khóa form khi chắc chắn chưa áp dụng: 4xx của lần gửi đầu, hoặc 409 nghiệp vụ (sau bước tra replay) của lần gửi lại.
+ * Lỗi CSRF bị chặn trước bước tra replay nên không chứng minh gì: luôn giữ nguyên.
  */
 function useIdemIntent<T>() {
   const [pending, setPending] = useState<{ key: string; body: T } | null>(null);
   return {
     pending: pending !== null,
     reset: () => setPending(null),
-    take: (body: T) => pending ?? { key: generateIdempotencyKey(), body },
+    take: (build: () => T | null) => {
+      if (pending) return pending;
+      const body = build();
+      return body === null ? null : { key: generateIdempotencyKey(), body };
+    },
     failed: (req: { key: string; body: T }, err: unknown) => {
-      const status = (err as { status?: number } | null)?.status;
-      setPending(status !== undefined && status >= 400 && status < 500 ? null : req);
+      const { status, code } = (err ?? {}) as { status?: number; code?: string };
+      const csrf = code === "CSRF_KHONG_HOP_LE" || code === "CSRF_INVALID";
+      const retry = pending?.key === req.key;
+      const notApplied = !csrf && status !== undefined && (retry ? status === 409 : status >= 400 && status < 500);
+      setPending(notApplied ? null : req);
     },
   };
 }
@@ -192,21 +201,24 @@ export function UserManagementPage() {
 
   const handleSaveEdit = async () => {
     if (!editingAccount || submitting) return;
-    const body: CapNhatTaiKhoanBody = {};
-    if (editName.trim() !== editingAccount.hoTen) body.hoTen = editName.trim();
-    if (editPhone.trim() !== (editingAccount.soDienThoai ?? "")) body.soDienThoai = editPhone.trim();
-    if (editRole !== editingAccount.vaiTro) body.vaiTro = editRole;
-    if (Object.keys(body).length === 0) {
-      setEditError("Chưa có thay đổi nào để lưu.");
-      return;
-    }
-    if (body.hoTen === "") {
-      setEditError("Họ tên không được để trống.");
-      return;
-    }
+    const req = editIntent.take(() => {
+      const body: CapNhatTaiKhoanBody = {};
+      if (editName.trim() !== editingAccount.hoTen) body.hoTen = editName.trim();
+      if (editPhone.trim() !== (editingAccount.soDienThoai ?? "")) body.soDienThoai = editPhone.trim();
+      if (editRole !== editingAccount.vaiTro) body.vaiTro = editRole;
+      if (Object.keys(body).length === 0) {
+        setEditError("Chưa có thay đổi nào để lưu.");
+        return null;
+      }
+      if (body.hoTen === "") {
+        setEditError("Họ tên không được để trống.");
+        return null;
+      }
+      return body;
+    });
+    if (!req) return;
     setSubmitting(true);
     setEditError(null);
-    const req = editIntent.take(body);
     try {
       await capNhatTaiKhoan(editingAccount.id, req.body, req.key);
       editIntent.reset();
@@ -226,14 +238,17 @@ export function UserManagementPage() {
 
   const handleConfirmUnlock = async () => {
     if (!unlockTarget || submitting) return;
-    if (!unlockReason.trim() || !unlockEmailRef.trim()) {
-      setUnlockError("Vui lòng nhập đầy đủ lý do mở khóa và căn cứ email kháng cáo.");
-      return;
-    }
+    const req = unlockIntent.take(() => {
+      if (!unlockReason.trim() || !unlockEmailRef.trim()) {
+        setUnlockError("Vui lòng nhập đầy đủ lý do mở khóa và căn cứ email kháng cáo.");
+        return null;
+      }
+      const body = { lyDo: unlockReason.trim(), canCuEmail: unlockEmailRef.trim() };
+      return body;
+    });
+    if (!req) return;
     setSubmitting(true);
     setUnlockError(null);
-    const body = { lyDo: unlockReason.trim(), canCuEmail: unlockEmailRef.trim() };
-    const req = unlockIntent.take(body);
     try {
       await moKhoaTaiKhoan(unlockTarget.id, req.body, req.key);
       unlockIntent.reset();
@@ -258,14 +273,17 @@ export function UserManagementPage() {
 
   const handleConfirmDecision = async () => {
     if (!decisionTarget || submitting) return;
-    if (!decisionReason.trim()) {
-      setDecisionError("Vui lòng nhập lý do quyết định.");
-      return;
-    }
+    const req = decisionIntent.take(() => {
+      if (!decisionReason.trim()) {
+        setDecisionError("Vui lòng nhập lý do quyết định.");
+        return null;
+      }
+      const body = { quyetDinh: decisionTarget.decision, lyDo: decisionReason.trim() };
+      return body;
+    });
+    if (!req) return;
     setSubmitting(true);
     setDecisionError(null);
-    const body = { quyetDinh: decisionTarget.decision, lyDo: decisionReason.trim() };
-    const req = decisionIntent.take(body);
     try {
       await quyetDinhYeuCauKhoa(decisionTarget.request.id, req.body, req.key);
       decisionIntent.reset();
@@ -618,7 +636,7 @@ export function UserManagementPage() {
                 <input
                   id="edit-acc-name"
                   maxLength={100}
-                  disabled={editIntent.pending}
+                  disabled={submitting || editIntent.pending}
                   type="text"
                   className="staff-input"
                   value={editName}
@@ -630,7 +648,7 @@ export function UserManagementPage() {
                 <input
                   id="edit-acc-phone"
                   maxLength={32}
-                  disabled={editIntent.pending}
+                  disabled={submitting || editIntent.pending}
                   type="text"
                   className="staff-input"
                   value={editPhone}
@@ -641,7 +659,7 @@ export function UserManagementPage() {
                 <label htmlFor="edit-acc-role">Vai trò hệ thống</label>
                 <select
                   id="edit-acc-role"
-                  disabled={editIntent.pending}
+                  disabled={submitting || editIntent.pending}
                   className="staff-select"
                   value={editRole}
                   onChange={(e) => setEditRole(e.target.value as VaiTroTaiKhoan)}
@@ -725,7 +743,7 @@ export function UserManagementPage() {
                   rows={3}
                   maxLength={1000}
                   className="staff-textarea"
-                  disabled={unlockIntent.pending}
+                  disabled={submitting || unlockIntent.pending}
                   placeholder="Nhập lý do mở khóa để lưu vào nhật ký hệ thống..."
                   value={unlockReason}
                   onChange={(e) => setUnlockReason(e.target.value)}
@@ -743,7 +761,7 @@ export function UserManagementPage() {
                   rows={3}
                   maxLength={1000}
                   className="staff-textarea"
-                  disabled={unlockIntent.pending}
+                  disabled={submitting || unlockIntent.pending}
                   placeholder="Ví dụ: Email kháng cáo ngày 18/11 từ user@example.com, tiêu đề..."
                   value={unlockEmailRef}
                   onChange={(e) => setUnlockEmailRef(e.target.value)}
@@ -835,7 +853,7 @@ export function UserManagementPage() {
                   rows={4}
                   maxLength={1000}
                   className="staff-textarea"
-                  disabled={decisionIntent.pending}
+                  disabled={submitting || decisionIntent.pending}
                   placeholder="Nhập lý do quyết định để lưu vào nhật ký hệ thống..."
                   value={decisionReason}
                   onChange={(e) => setDecisionReason(e.target.value)}
