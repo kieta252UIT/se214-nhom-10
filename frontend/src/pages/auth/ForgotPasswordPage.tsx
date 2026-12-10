@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { Link, useNavigate, useSearchParams, useLocation } from "react-router";
 import { authService } from "@/services/authService";
-import { setCsrfToken } from "@/services/api";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { toast } from "@/stores/useToastStore";
 import {
@@ -125,15 +124,15 @@ export function ForgotPasswordPage() {
     try {
       setLoading(true);
       setMessage(null);
-      const result = await authService.resetPassword({
+      const { result, logoutCompleted } = await authService.resetPasswordAndLogout({
         email: email.trim() ? email.trim().toLowerCase() : undefined,
         otp: !tokenHashFromUrl ? trimmedOtp : undefined,
         tokenHash: tokenHashFromUrl || trimmedOtp,
         matKhauMoi: newPassword,
       });
-      // Thu hồi trạng thái phiên cục bộ vì Backend đã tăng moc_thu_hoi và thu hồi mọi phiên cũ
-      useAuthStore.getState().clearAuth();
-      setCsrfToken(null);
+      if (logoutCompleted) {
+        useAuthStore.getState().clearAuth();
+      }
       setStep("done");
       toast.success(
         result.thongDiep || "Đặt lại mật khẩu thành công! Hãy đăng nhập lại bằng mật khẩu mới của bạn.",
@@ -141,9 +140,9 @@ export function ForgotPasswordPage() {
       );
       setMessage({
         type: "success",
-        text:
-          result.thongDiep ||
-          "Đặt lại mật khẩu thành công! Tất cả phiên cũ đã được thu hồi. Hãy đăng nhập lại bằng mật khẩu mới.",
+        text: logoutCompleted
+          ? `${result.thongDiep || "Đặt lại mật khẩu thành công! Tất cả phiên cũ đã được thu hồi."} Phiên ở trình duyệt này cũng đã đăng xuất; hãy đăng nhập lại bằng mật khẩu mới.`
+          : "Đặt lại mật khẩu thành công và các phiên cũ đã bị thu hồi. Chưa hoàn tất đăng xuất ở trình duyệt này; hãy kiểm tra tài khoản hiện tại rồi chủ động đăng xuất nếu cần.",
       });
     } catch (err: unknown) {
       setMessage({

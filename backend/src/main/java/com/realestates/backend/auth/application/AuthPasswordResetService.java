@@ -286,16 +286,8 @@ public class AuthPasswordResetService {
         }
 
         if (!"san_sang".equals(account.getTrangThaiDongBoAuth())) {
-            Instant staleThreshold = clock.instant().minusSeconds(30);
-            if (account.getCapNhatAuthLuc() != null && account.getCapNhatAuthLuc().isBefore(staleThreshold)) {
-                // Thao tác dở trước đó đã quá 30s -> CAS mở lại gate về san_sang theo quy trình vận hành §5.4
-                taiKhoanRepository.updateDongBoAuthCas(account.getId(), account.getMaThaoTacAuth(), "san_sang", null, clock.instant());
-                account = taiKhoanRepository.findById(account.getId()).orElse(account);
-            }
-        }
-
-        if (!"san_sang".equals(account.getTrangThaiDongBoAuth())) {
-            // Đang có thao tác reset hoặc khôi phục khác chưa hoàn tất -> 409 DAT_LAI_DANG_XU_LY
+            // Không tự mở gate chỉ dựa trên tuổi thao tác. Worker phải đối chiếu marker
+            // provider; nếu chưa đủ bằng chứng thì giữ gate và trả 409.
             throw new PasswordResetInProgressException();
         }
 
