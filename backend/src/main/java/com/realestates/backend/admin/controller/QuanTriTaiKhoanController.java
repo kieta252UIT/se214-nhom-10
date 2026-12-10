@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -74,6 +75,22 @@ public class QuanTriTaiKhoanController {
         return ok(ketQua);
     }
 
+    @PostMapping(
+            value = "/{accountId}/unlock",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    public ResponseEntity<TaiKhoanQuanTri> moKhoa(
+            HttpServletRequest request,
+            @PathVariable("accountId") UUID accountId,
+            @RequestHeader(value = HEADER_IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+            @RequestBody(required = false) byte[] rawPayload
+    ) {
+        TaiKhoanQuanTri ketQua = service.moKhoaTaiKhoan(
+                cookie(request), accountId, idempotencyKey, () -> payloadReader.doc(request, rawPayload)
+        );
+        return ok(ketQua);
+    }
 
     private String cookie(HttpServletRequest request) {
         return AuthCsrfAndMeController.docGiaTriCookie(request, cookieConfig.getSessionCookieName());
