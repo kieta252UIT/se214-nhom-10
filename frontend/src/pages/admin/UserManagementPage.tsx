@@ -41,38 +41,61 @@ function formatTime(value: string | null): string {
   return Number.isNaN(d.getTime()) ? value : d.toLocaleString("vi-VN");
 }
 
+const IDEM_PREFIX = "se214.admin.idem.";
+type IdemKind = "edit" | "unlock" | "decision";
+
+/** Ý định chờ của quản trị viên trong tab này (sống qua lần đăng nhập lại sau 401). */
+function listPendingIntents(userId: string | undefined) {
+  if (!userId) return [];
+  const out: { kind: IdemKind; targetId: string; snapshot: unknown }[] = [];
+  for (let i = 0; i < sessionStorage.length; i++) {
+    const k = sessionStorage.key(i);
+    const parts = k?.startsWith(IDEM_PREFIX) ? k.slice(IDEM_PREFIX.length).split(".") : [];
+    if (parts.length !== 3 || parts[1] !== userId) continue;
+    try {
+      out.push({ kind: parts[0] as IdemKind, targetId: parts[2], snapshot: JSON.parse(sessionStorage.getItem(k!)!).snapshot });
+    } catch {
+      sessionStorage.removeItem(k!);
+    }
+  }
+  return out;
+}
+
 /**
  * Một ý định ghi: key idempotency + body đã gửi.
  * Lần gửi chưa rõ kết quả -> giữ nguyên cả key lẫn body, form bị khóa; "Gửi lại" phát lại đúng request đó
  * (bỏ qua dữ liệu đang hiển thị), backend trả replay nếu đã áp dụng.
  * Chỉ mở khóa form khi chắc chắn chưa áp dụng: 4xx của lần gửi đầu, hoặc 409 nghiệp vụ (sau bước tra replay) của lần gửi lại.
  * Lỗi CSRF bị chặn trước bước tra replay nên không chứng minh gì: luôn giữ nguyên.
- * Ý định chờ được lưu vào sessionStorage theo (quản trị viên, đối tượng) để sống qua lần đăng nhập lại sau 401;
- * chỉ đúng quản trị viên đã tạo mới khôi phục được. Người dùng chủ động đóng modal = bỏ ý định.
+ * Ý định chờ lưu trong sessionStorage theo khóa riêng (loại, quản trị viên, đối tượng) kèm snapshot đối tượng,
+ * để mở lại được sau khi đăng nhập lại kể cả khi đối tượng đã rời danh sách. Chủ động đóng modal = bỏ ý định đó.
  */
-function useIdemIntent<T>(kind: string, userId: string | undefined) {
+function useIdemIntent<T>(kind: IdemKind, userId: string | undefined) {
   type Req = { key: string; body: T };
-  const storeKey = `se214.admin.idem.${kind}`;
   const [pending, setPending] = useState<Req | null>(null);
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ id: string; snapshot: unknown } | null>(null);
+  const storeKey = (targetId: string) => `${IDEM_PREFIX}${kind}.${userId}.${targetId}`;
   const save = (req: Req | null) => {
     setPending(req);
-    if (req && userId && target) sessionStorage.setItem(storeKey, JSON.stringify({ userId, target, ...req }));
-    else sessionStorage.removeItem(storeKey);
+    if (!userId || !target) return;
+    if (req) sessionStorage.setItem(storeKey(target.id), JSON.stringify({ ...req, snapshot: target.snapshot }));
+    else sessionStorage.removeItem(storeKey(target.id));
   };
   return {
     pending: pending !== null,
-    /** Mở modal cho đối tượng; trả body đã lưu nếu còn ý định chờ của chính quản trị viên này. */
-    open: (targetId: string): T | null => {
-      setTarget(targetId);
-      try {
-        const saved = JSON.parse(sessionStorage.getItem(storeKey) ?? "null");
-        if (saved && userId && saved.userId === userId && saved.target === targetId) {
-          setPending({ key: saved.key, body: saved.body });
-          return saved.body as T;
+    /** Mở modal cho đối tượng; trả body đã lưu nếu còn ý định chờ của chính quản trị viên này với đối tượng này. */
+    open: (targetId: string, snapshot: unknown): T | null => {
+      setTarget({ id: targetId, snapshot });
+      if (userId) {
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(storeKey(targetId)) ?? "null");
+          if (saved) {
+            setPending({ key: saved.key, body: saved.body });
+            return saved.body as T;
+          }
+        } catch {
+          sessionStorage.removeItem(storeKey(targetId));
         }
-      } catch {
-        sessionStorage.removeItem(storeKey);
       }
       setPending(null);
       return null;
@@ -217,8 +240,25 @@ export function UserManagementPage() {
   const total = !ready ? 0 : tab === "PROPOSED_LOCK" ? requestsTotal : accountsTotal;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  const openUnlock = (acc: TaiKhoanQuanTri) => {
+    const saved = unlockIntent.open(acc.id, acc);
+    setUnlockTarget(acc);
+    setUnlockReason(saved?.lyDo ?? "");
+    setUnlockEmailRef(saved?.canCuEmail ?? "");
+    setUnlockError(null);
+  };
+
+  const openDecision = (req: YeuCauKhoaTaiKhoan, decision: "chap_thuan" | "tu_choi") => {
+    const saved = decisionIntent.open(req.id, req);
+    setDecisionTarget({ request: req, decision: saved?.quyetDinh ?? decision });
+    setDecisionReason(saved?.lyDo ?? "");
+    setDecisionError(null);
+  };
+
+  const pendingIntents = listPendingIntents(userId);
+
   const openEdit = (acc: TaiKhoanQuanTri) => {
-    const saved = editIntent.open(acc.id);
+    const saved = editIntent.open(acc.id, acc);
     setEditingAccount(acc);
     setEditName(saved?.hoTen ?? acc.hoTen);
     setEditPhone(saved?.soDienThoai ?? acc.soDienThoai ?? "");
@@ -446,6 +486,37 @@ export function UserManagementPage() {
         </div>
       )}
 
+      {pendingIntents.length > 0 && (
+        <div className="staff-card" style={{ padding: "0.75rem 1rem", marginBottom: "1rem", borderColor: "#f59e0b" }}>
+          <div style={{ fontSize: "0.85rem", color: "#b45309", marginBottom: "6px" }}>
+            Thao tác chưa rõ kết quả. Mở lại và bấm "Gửi lại" để xác nhận (không áp dụng lần hai):
+          </div>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            {pendingIntents.map(({ kind, targetId, snapshot }) => {
+              const acc = kind === "decision" ? (snapshot as YeuCauKhoaTaiKhoan).taiKhoanBiDeXuat : (snapshot as TaiKhoanQuanTri);
+              const label = kind === "edit" ? "Cập nhật" : kind === "unlock" ? "Mở khóa" : "Quyết định phiếu khóa";
+              return (
+                <button
+                  key={`${kind}.${targetId}`}
+                  type="button"
+                  className="staff-btn staff-btn-outline staff-btn-sm"
+                  disabled={submitting}
+                  onClick={() =>
+                    kind === "edit"
+                      ? openEdit(acc)
+                      : kind === "unlock"
+                        ? openUnlock(acc)
+                        : openDecision(snapshot as YeuCauKhoaTaiKhoan, "chap_thuan")
+                  }
+                >
+                  {label}: {acc.email}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="staff-card">
         <div className="staff-card-header">
           <div>
@@ -510,12 +581,7 @@ export function UserManagementPage() {
                           type="button"
                           className="staff-btn staff-btn-danger staff-btn-sm"
                           disabled={submitting}
-                          onClick={() => {
-                            const saved = decisionIntent.open(req.id);
-                            setDecisionTarget({ request: req, decision: saved?.quyetDinh ?? "chap_thuan" });
-                            setDecisionReason(saved?.lyDo ?? "");
-                            setDecisionError(null);
-                          }}
+                          onClick={() => openDecision(req, "chap_thuan")}
                         >
                           Chấp thuận khóa
                         </button>
@@ -523,12 +589,7 @@ export function UserManagementPage() {
                           type="button"
                           className="staff-btn staff-btn-outline staff-btn-sm"
                           disabled={submitting}
-                          onClick={() => {
-                            const saved = decisionIntent.open(req.id);
-                            setDecisionTarget({ request: req, decision: saved?.quyetDinh ?? "tu_choi" });
-                            setDecisionReason(saved?.lyDo ?? "");
-                            setDecisionError(null);
-                          }}
+                          onClick={() => openDecision(req, "tu_choi")}
                         >
                           Từ chối
                         </button>
@@ -589,13 +650,7 @@ export function UserManagementPage() {
                             type="button"
                             className="staff-btn staff-btn-success staff-btn-sm"
                             disabled={submitting}
-                            onClick={() => {
-                              const saved = unlockIntent.open(acc.id);
-                              setUnlockTarget(acc);
-                              setUnlockReason(saved?.lyDo ?? "");
-                              setUnlockEmailRef(saved?.canCuEmail ?? "");
-                              setUnlockError(null);
-                            }}
+                            onClick={() => openUnlock(acc)}
                           >
                             Mở khóa
                           </button>
