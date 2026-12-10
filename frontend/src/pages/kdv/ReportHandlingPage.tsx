@@ -39,8 +39,20 @@ function getApiErrorMessage(err: unknown, fallback: string): string {
   return (err as Partial<ApiErrorResponse> | null)?.message || fallback;
 }
 
+const PAGE_SIZE = 50;
+
+const INITIAL_PAGE_BY_STATUS: Record<TrangThaiBaoCaoKdv, number> = {
+  cho_xu_ly: 0,
+  da_xac_nhan: 0,
+  da_bac_bo: 0,
+  da_dong: 0,
+};
+
 export function ReportHandlingPage() {
   const [statusFilter, setStatusFilter] = useState<TrangThaiBaoCaoKdv>("cho_xu_ly");
+  const [pageByStatus, setPageByStatus] = useState<Record<TrangThaiBaoCaoKdv, number>>(
+    INITIAL_PAGE_BY_STATUS,
+  );
   const [reports, setReports] = useState<TomTatBaoCaoChoKdvResponse[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loadingList, setLoadingList] = useState(true);
@@ -56,32 +68,53 @@ export function ReportHandlingPage() {
   const [listRefresh, setListRefresh] = useState(0);
   const [detailRefresh, setDetailRefresh] = useState(0);
 
-  const fetchReports = useCallback(async (status: TrangThaiBaoCaoKdv, signal: AbortSignal) => {
-    setLoadingList(true);
-    try {
-      const page = await getModerationReports(status, 0, 50, signal);
-      if (signal.aborted) return;
-      setReports(page.noiDung);
-      setTotalCount(page.tongSo);
-      setSelectedId((prev) => {
-        if (prev && page.noiDung.some((item) => item.id === prev)) {
-          return prev;
+  const currentPage = pageByStatus[statusFilter] ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+
+  const fetchReports = useCallback(
+    async (status: TrangThaiBaoCaoKdv, targetPage: number, signal: AbortSignal) => {
+      setLoadingList(true);
+      try {
+        let effectivePage = Math.max(0, targetPage);
+        let page = await getModerationReports(status, effectivePage, PAGE_SIZE, signal);
+        if (signal.aborted) return;
+
+        if (page.noiDung.length === 0 && effectivePage > 0) {
+          if (page.tongSo > 0) {
+            effectivePage = Math.max(0, Math.ceil(page.tongSo / PAGE_SIZE) - 1);
+            page = await getModerationReports(status, effectivePage, PAGE_SIZE, signal);
+            if (signal.aborted) return;
+          } else {
+            effectivePage = 0;
+          }
+          setPageByStatus((prev) =>
+            prev[status] === effectivePage ? prev : { ...prev, [status]: effectivePage },
+          );
         }
-        return page.noiDung[0]?.id ?? null;
-      });
-    } catch (err) {
-      if (signal.aborted) return;
-      toast.error(
-        getApiErrorMessage(err, "Không thể tải danh sách báo cáo vi phạm."),
-        "Lỗi tải hàng chờ",
-      );
-      setReports([]);
-      setTotalCount(0);
-      setSelectedId(null);
-    } finally {
-      if (!signal.aborted) setLoadingList(false);
-    }
-  }, []);
+
+        setReports(page.noiDung);
+        setTotalCount(page.tongSo);
+        setSelectedId((prev) => {
+          if (prev && page.noiDung.some((item) => item.id === prev)) {
+            return prev;
+          }
+          return page.noiDung[0]?.id ?? null;
+        });
+      } catch (err) {
+        if (signal.aborted) return;
+        toast.error(
+          getApiErrorMessage(err, "Không thể tải danh sách báo cáo vi phạm."),
+          "Lỗi tải hàng chờ",
+        );
+        setReports([]);
+        setTotalCount(0);
+        setSelectedId(null);
+      } finally {
+        if (!signal.aborted) setLoadingList(false);
+      }
+    },
+    [],
+  );
 
   const fetchDetail = useCallback(async (reportId: string, signal: AbortSignal) => {
     setLoadingDetail(true);
@@ -106,9 +139,19 @@ export function ReportHandlingPage() {
 
   useEffect(() => {
     const request = new AbortController();
-    void fetchReports(statusFilter, request.signal);
+    void fetchReports(statusFilter, currentPage, request.signal);
     return () => request.abort();
-  }, [fetchReports, statusFilter, listRefresh]);
+  }, [fetchReports, statusFilter, currentPage, listRefresh]);
+
+  const handlePageChange = (nextPage: number) => {
+    const boundedPage = Math.max(0, Math.min(totalPages - 1, nextPage));
+    if (boundedPage === currentPage || submitting || loadingList) {
+      return;
+    }
+    setSelectedId(null);
+    setLoadingList(true);
+    setPageByStatus((prev) => ({ ...prev, [statusFilter]: boundedPage }));
+  };
 
   useEffect(() => {
     if (!selectedId) {
@@ -285,6 +328,81 @@ export function ReportHandlingPage() {
               </table>
             )}
           </div>
+
+          {!loadingList && totalCount > 0 && (() => {
+            const startIdx = currentPage * PAGE_SIZE + 1;
+            const endIdx = Math.min(totalCount, currentPage * PAGE_SIZE + reports.length);
+            const visiblePages = Array.from({ length: totalPages }, (_, idx) => idx).filter(
+              (idx) => idx === 0 || idx === totalPages - 1 || Math.abs(idx - currentPage) <= 2,
+            );
+
+            return (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "0.75rem",
+                  padding: "0.9rem 1.25rem",
+                  borderTop: "1px solid #e2e8f0",
+                  backgroundColor: "#f8fafc",
+                }}
+              >
+                <div style={{ fontSize: "0.82rem", color: "#475569" }}>
+                  Hiển thị <strong>{startIdx}–{endIdx}</strong> / <strong>{totalCount}</strong> báo cáo (Trang{" "}
+                  <strong>{currentPage + 1}</strong> / <strong>{totalPages}</strong>)
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="staff-btn staff-btn-outline staff-btn-sm"
+                    disabled={currentPage <= 0 || submitting || loadingList}
+                    onClick={() => handlePageChange(currentPage - 1)}
+                  >
+                    ‹ Trang trước
+                  </button>
+
+                  {visiblePages.map((pageIdx, pos) => {
+                    const prevPageIdx = pos > 0 ? visiblePages[pos - 1] : null;
+                    const hasGap = prevPageIdx !== null && pageIdx - prevPageIdx > 1;
+                    return (
+                      <span key={pageIdx} style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                        {hasGap && (
+                          <span style={{ color: "#64748b", fontSize: "0.82rem", padding: "0 2px" }}>…</span>
+                        )}
+                        <button
+                          type="button"
+                          className={`staff-btn staff-btn-sm ${
+                            pageIdx === currentPage ? "staff-btn-primary" : "staff-btn-outline"
+                          }`}
+                          style={
+                            pageIdx === currentPage
+                              ? { backgroundColor: "#14775d", minWidth: "32px" }
+                              : { minWidth: "32px" }
+                          }
+                          disabled={submitting || loadingList}
+                          onClick={() => handlePageChange(pageIdx)}
+                        >
+                          {pageIdx + 1}
+                        </button>
+                      </span>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    className="staff-btn staff-btn-outline staff-btn-sm"
+                    disabled={currentPage + 1 >= totalPages || submitting || loadingList}
+                    onClick={() => handlePageChange(currentPage + 1)}
+                  >
+                    Trang sau ›
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="staff-card">

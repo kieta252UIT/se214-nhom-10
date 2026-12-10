@@ -63,6 +63,7 @@ public class InMemoryTinDangRepository implements TinDangRepository {
     private final ConcurrentMap<String, KetQuaYeuCauGhi> yeuCauGhiTheoKhoa = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Integer> hanMucTheoThang = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, AuditLuuTru> auditTheoId = new ConcurrentHashMap<>();
+    private final ConcurrentMap<UUID, String> lyDoNgungHienThiTheoTinId = new ConcurrentHashMap<>();
     private final List<BiConsumer<UUID, Instant>> xuLyKhiXoaTin = new CopyOnWriteArrayList<>();
 
     public InMemoryTinDangRepository(InMemoryAnhTinRepository anhTinRepository) {
@@ -317,6 +318,28 @@ public class InMemoryTinDangRepository implements TinDangRepository {
         return ketQua;
     }
 
+    public synchronized TinLuuTru goTinDoViPham(UUID tinId, String lyDoNgungHienThi) {
+        TinLuuTru tin = docTinHoacBaoLoi(tinId);
+        if ("bi_go_vi_pham".equals(tin.trangThai())) {
+            return tin;
+        }
+        long phienBanCapNhatMoi = tin.phienBanCapNhat() + 1;
+        TinLuuTru tinSauGo = new TinLuuTru(
+                tin.id(),
+                tin.chuId(),
+                "bi_go_vi_pham",
+                tin.ngayDang(),
+                tin.phienBanHienTaiId(),
+                tin.phienBanDaDuyetId(),
+                phienBanCapNhatMoi
+        );
+        tinTheoId.put(tinId, tinSauGo);
+        if (lyDoNgungHienThi != null && !lyDoNgungHienThi.isBlank()) {
+            lyDoNgungHienThiTheoTinId.put(tinId, lyDoNgungHienThi);
+        }
+        return tinSauGo;
+    }
+
     public synchronized void datTrangThaiTinChoTest(UUID tinId, String trangThai, UUID phienBanDaDuyetId) {
         TinLuuTru tin = docTinHoacBaoLoi(tinId);
         tinTheoId.put(tinId, new TinLuuTru(
@@ -449,7 +472,7 @@ public class InMemoryTinDangRepository implements TinDangRepository {
                 pb.ketQuaKiemDuyet(),
                 null,
                 pb.anhIds(),
-                null
+                lyDoNgungHienThiTheoTinId.get(tin.id())
         );
     }
 
