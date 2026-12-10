@@ -3,6 +3,7 @@ package com.realestates.backend.report.infrastructure;
 import com.realestates.backend.report.domain.KiemDuyetBaoCaoRepository;
 import com.realestates.backend.report.dto.BaoCaoChoKdvResponse;
 import com.realestates.backend.report.dto.KetQuaQuyetDinhBaoCaoResponse;
+import com.realestates.backend.report.dto.TomTatBaoCaoChoKdvResponse;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
@@ -15,12 +16,12 @@ import org.springframework.stereotype.Repository;
 public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepository {
 
     @Override
-    public long demHangChoBaoCao() {
+    public long demBaoCaoTheoTrangThai(String trangThai) {
         return 0L;
     }
 
     @Override
-    public List<BaoCaoChoKdvResponse> docHangChoBaoCao(int boQua, int gioiHan) {
+    public List<TomTatBaoCaoChoKdvResponse> docDanhSachBaoCao(String trangThai, int boQua, int gioiHan) {
         return List.of();
     }
 
@@ -40,12 +41,9 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
     }
 
     @Override
-    public Optional<KetQuaYeuCauXuLyBaoCao> timYeuCauXuLyBaoCao(UUID kdvId, String maYDinh) {
-        return Optional.empty();
-    }
-
-    @Override
-    public KetQuaQuyetDinhBaoCaoResponse quyetDinhTrongTransaction(DuLieuQuyetDinhBaoCao duLieu, Clock clock) {
+    public KetQuaQuyetDinhBaoCaoResponse quyetDinhTrongTransaction(
+            DuLieuQuyetDinhBaoCao duLieu, Clock clock, ThongTinKhoaSoBo thongTin
+    ) {
         throw new LoiNghiepVuXuLyBaoCaoException(
                 LoaiLoiXuLyBaoCao.BAO_CAO_KHONG_TON_TAI,
                 "Không tìm thấy báo cáo."

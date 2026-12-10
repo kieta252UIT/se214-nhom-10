@@ -4,7 +4,9 @@ import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.listing.domain.AnhTinTruyCap;
 import com.realestates.backend.report.dto.BaoCaoChoKdvResponse;
 import com.realestates.backend.report.dto.KetQuaQuyetDinhBaoCaoResponse;
+import com.realestates.backend.report.dto.TomTatBaoCaoChoKdvResponse;
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -54,9 +56,9 @@ public interface KiemDuyetBaoCaoRepository {
         }
     }
 
-    long demHangChoBaoCao();
+    long demBaoCaoTheoTrangThai(String trangThai);
 
-    java.util.List<BaoCaoChoKdvResponse> docHangChoBaoCao(int boQua, int gioiHan);
+    List<TomTatBaoCaoChoKdvResponse> docDanhSachBaoCao(String trangThai, int boQua, int gioiHan);
 
     Optional<BaoCaoChoKdvResponse> docChiTietBaoCao(UUID baoCaoId);
 
@@ -64,8 +66,8 @@ public interface KiemDuyetBaoCaoRepository {
 
     Optional<ThongTinKhoaSoBo> docThongTinKhoaSoBo(UUID baoCaoId);
 
-    Optional<KetQuaYeuCauXuLyBaoCao> timYeuCauXuLyBaoCao(UUID kdvId, String maYDinh);
-
-    KetQuaQuyetDinhBaoCaoResponse quyetDinhTrongTransaction(DuLieuQuyetDinhBaoCao duLieu, Clock clock);
+    KetQuaQuyetDinhBaoCaoResponse quyetDinhTrongTransaction(
+            DuLieuQuyetDinhBaoCao duLieu, Clock clock, ThongTinKhoaSoBo thongTin
+    );
 }
 

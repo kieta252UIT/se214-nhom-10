@@ -3,7 +3,7 @@ package com.realestates.backend.report.dto;
 import java.util.List;
 
 public record TrangBaoCaoChoKdvResponse(
-        List<BaoCaoChoKdvResponse> noiDung,
+        List<TomTatBaoCaoChoKdvResponse> noiDung,
         int trang,
         int kichThuoc,
         long tongSo

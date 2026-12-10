@@ -24,6 +24,7 @@ public record BaoCaoChoKdvResponse(
         String lyDoQuyetDinh,
         String trangThaiTin,
         long phienBanCapNhatTin,
+        UUID phienBanDaDuyetId,
         PhienBanNoiDung phienBanDaDuyetGanNhat,
         List<AnhBangChungHienThi> anhBangChung
 ) {

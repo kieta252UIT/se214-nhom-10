@@ -1,0 +1,404 @@
+package com.realestates.backend.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.realestates.backend.auth.application.AuthBrowserSessionLifecyclePort;
+import com.realestates.backend.auth.domain.PhienXacThucRepository;
+import com.realestates.backend.auth.domain.TaiKhoanRepository;
+import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
+import com.realestates.backend.config.AuthSessionCookieConfig;
+import com.realestates.backend.database.TestDatabaseSettings;
+import com.realestates.backend.listing.application.AnhStoragePort;
+import com.realestates.backend.listing.application.QuanLyTinService;
+import com.realestates.backend.listing.application.TinDangService;
+import com.realestates.backend.listing.domain.AnhTinRepository;
+import com.realestates.backend.moderation.KiemDuyetPgTestSupport;
+import com.realestates.backend.moderation.KiemDuyetPgTestSupport.TaiKhoanSession;
+import com.realestates.backend.moderation.KiemDuyetPgTestSupport.TinCho;
+import com.realestates.backend.moderation.application.KiemDuyetService;
+import jakarta.servlet.http.Cookie;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(properties = "app.repository.type=postgres")
+@AutoConfigureMockMvc
+@ContextConfiguration(initializers = TestDatabaseSettings.SpringInitializer.class)
+class PostgreSqlKiemDuyetBaoCaoTests {
+
+    private static final String REPORTS = "/api/moderation/reports";
+    private static final String XAC_NHAN = "xac_nhan_vi_pham";
+    private static final String BAC_BO = "bac_bo";
+    private static final String LY_DO = "Kết quả đối chiếu nội dung tin";
+    private static final byte[] ANH = {1, 2, 3};
+
+    @Autowired private MockMvc mvc;
+    @Autowired private JdbcTemplate db;
+    @Autowired private ObjectMapper json;
+    @Autowired private AuthSessionCookieConfig cookieConfig;
+    @Autowired private AuthBrowserSessionLifecyclePort phien;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private TaiKhoanRepository taiKhoanRepository;
+    @Autowired private PhienXacThucRepository phienXacThucRepository;
+    @Autowired private AnhTinRepository anhTinRepository;
+    @Autowired private TinDangService tinDangService;
+    @Autowired private QuanLyTinService quanLyTinService;
+    @Autowired private KiemDuyetService kiemDuyetService;
+    @MockitoBean private AnhStoragePort storage;
+
+    private KiemDuyetPgTestSupport ht;
+    private TaiKhoanSession kdv;
+    private TaiKhoanSession chu;
+    private TaiKhoanSession nguoiGui;
+
+    @BeforeEach
+    void taoTaiKhoan() {
+        ht = new KiemDuyetPgTestSupport(db, transactionManager, taiKhoanRepository, phienXacThucRepository,
+                anhTinRepository, tinDangService, quanLyTinService, kiemDuyetService, phien);
+        kdv = ht.taoTaiKhoan(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        chu = ht.taoTaiKhoan(VaiTroTaiKhoan.NGUOI_DUNG);
+        nguoiGui = ht.taoTaiKhoan(VaiTroTaiKhoan.NGUOI_DUNG);
+    }
+
+    @AfterEach
+    void donDep() {
+        ht.donDep();
+    }
+
+    @Test
+    void danhSachTomTatLocTrangThaiVaChiTietLuonTroDenBanDaDuyet() throws Exception {
+        TinCho tin = ht.taoTinDaDuyet(chu, kdv);
+        UUID baoCao = baoCao(tin);
+        UUID banSua = ht.suaTin(chu, tin.tinId(), "Bản sửa chưa công bố").phienBanHienTaiId();
+
+        mvc.perform(get(REPORTS)).andExpect(status().isUnauthorized());
+        mvc.perform(get(REPORTS).cookie(cookie(nguoiGui))).andExpect(status().isForbidden());
+        mvc.perform(get(REPORTS + "/{id}", baoCao).cookie(cookie(nguoiGui))).andExpect(status().isForbidden());
+        mvc.perform(get(REPORTS).cookie(cookie(kdv)).param("trangThai", "khong_hop_le"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(REPORTS).cookie(cookie(kdv)).param("kichThuoc", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.noiDung[0].id").value(baoCao.toString()))
+                .andExpect(jsonPath("$.noiDung[0].trangThai").value("cho_xu_ly"))
+                .andExpect(jsonPath("$.noiDung[0].phienBanDaDuyetId").value(tin.phienBanId().toString()))
+                .andExpect(jsonPath("$.noiDung[0].phienBanDaDuyetGanNhat").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.noiDung[0].anhBangChung").doesNotHaveJsonPath());
+
+        kiemTraChiTiet(tin, baoCao, "cho_kiem_duyet");
+        ht.tuChoi(kdv, tin.tinId(), banSua, UUID.randomUUID().toString(), ht.etag(tin.tinId()), "Thiếu thông tin");
+        kiemTraChiTiet(tin, baoCao, "bi_tu_choi");
+
+        quyetDinh(kdv, baoCao, tin.phienBanId(), BAC_BO, LY_DO, ht.etag(tin.tinId()), "loc-bac-bo")
+                .andExpect(status().isOk());
+        mvc.perform(get(REPORTS).cookie(cookie(kdv)).param("trangThai", "da_bac_bo").param("kichThuoc", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.noiDung[0].id").value(baoCao.toString()))
+                .andExpect(jsonPath("$.noiDung[0].trangThai").value("da_bac_bo"));
+    }
+
+    @Test
+    void anhChiDocDuocTuBanDaDuyetCuaTinBiBaoCao() throws Exception {
+        TinCho tinCu = ht.taoTinDaDuyet(chu, kdv);
+        UUID baoCao = baoCao(tinCu);
+        UUID banDaDuyet = ht.suaTin(chu, tinCu.tinId(), "Phiên bản duyệt mới").phienBanHienTaiId();
+        ht.pheDuyet(kdv, tinCu.tinId(), banDaDuyet, "duyet-ban-sua", ht.etag(tinCu.tinId()));
+        UUID anhDaDuyet = anhCuaBan(banDaDuyet);
+        UUID banCho = ht.suaTin(chu, tinCu.tinId(), "Phiên bản chờ duyệt").phienBanHienTaiId();
+        UUID anhCho = anhCuaBan(banCho);
+        UUID anhKhacTin = ht.taoTinDaDuyet(chu, kdv).anhId();
+        String khoaLuuTru = db.queryForObject("SELECT khoa_anh_hien_thi FROM se214.anh_tin WHERE id = ?",
+                String.class, anhDaDuyet);
+        when(storage.doc(khoaLuuTru)).thenReturn(ANH);
+
+        docAnh(kdv, baoCao, anhDaDuyet).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(kq -> assertThat(kq.getResponse().getHeaders(HttpHeaders.VARY)).contains(HttpHeaders.COOKIE))
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(content().bytes(ANH));
+        ht.tuChoi(kdv, tinCu.tinId(), banCho, "tu-choi-ban-sua", ht.etag(tinCu.tinId()), "Thiếu thông tin");
+        docAnh(kdv, baoCao, anhDaDuyet).andExpect(status().isOk());
+
+        for (UUID anh : List.of(tinCu.anhId(), anhCho, anhKhacTin)) {
+            docAnh(kdv, baoCao, anh).andExpect(status().isNotFound());
+        }
+        docAnh(nguoiGui, baoCao, anhDaDuyet).andExpect(status().isNotFound());
+        docAnh(ht.taoTaiKhoan(VaiTroTaiKhoan.QUAN_TRI_VIEN), baoCao, anhDaDuyet).andExpect(status().isNotFound());
+        mvc.perform(get(REPORTS + "/{id}/images/{anh}/content", baoCao, anhDaDuyet))
+                .andExpect(status().isNotFound());
+        docAnh(kdv, "sai-uuid", anhDaDuyet).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_TIM_THAY"));
+        docAnh(kdv, baoCao, "1-2-3-4-5").andExpect(status().isNotFound());
+
+        when(storage.doc(khoaLuuTru)).thenThrow(new IllegalStateException("Lỗi thử nghiệm kho ảnh"));
+        docAnh(kdv, baoCao, anhDaDuyet).andExpect(status().isServiceUnavailable());
+        ht.xoaTin(chu, tinCu.tinId());
+        docAnh(kdv, baoCao, anhDaDuyet).andExpect(status().isNotFound());
+        mvc.perform(get(REPORTS + "/{id}", baoCao).cookie(cookie(kdv)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phienBanDaDuyetId").value(banDaDuyet.toString()))
+                .andExpect(jsonPath("$.phienBanDaDuyetGanNhat").value(nullValue()));
+    }
+
+    @Test
+    void xacNhanKetThucGoiGhiAuditVaChiDemMoiTinMotLan() throws Exception {
+        TinCho tin1 = ht.taoTinDaDuyet(chu, kdv);
+        TinCho tin2 = ht.taoTinDaDuyet(chu, kdv);
+        TinCho tin3 = ht.taoTinDaDuyet(chu, kdv);
+        UUID baoCao1 = baoCao(tin1);
+        UUID baoCaoTrung = baoCao(tin1);
+        UUID baoCao2 = baoCao(tin2);
+        UUID baoCao3 = baoCao(tin3);
+        Instant hetHan = Instant.now().plus(Duration.ofHours(2));
+        UUID goi1 = ht.taoGoi(tin1.tinId(), "dang_hoat_dong", hetHan, "1 day");
+        ht.suaTin(chu, tin2.tinId(), "Bản sửa đang chờ duyệt");
+        UUID goi2 = ht.taoGoi(tin2.tinId(), "tam_dung_cho_duyet", null, "1234 seconds");
+        long phienBanTruoc = ht.phienBanCapNhat(tin1.tinId());
+
+        xacNhan(tin1, baoCao1, "go-tin-1", false);
+        xacNhan(tin2, baoCao2, "go-tin-2", false);
+        quyetDinh(kdv, baoCaoTrung, tin1.phienBanId(), XAC_NHAN, "Một lý do khác",
+                ht.etag(tin1.tinId()), "go-tin-trung")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.coTheDeXuatKhoa").value(false));
+        xacNhan(tin3, baoCao3, "go-tin-3", true);
+
+        assertThat(ht.phienBanCapNhat(tin1.tinId())).isEqualTo(phienBanTruoc + 1);
+        assertThat(db.queryForObject("SELECT ly_do_ngung_hien_thi FROM se214.tin_bat_dong_san WHERE id = ?",
+                String.class, tin1.tinId())).isEqualTo(LY_DO);
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_vi_pham WHERE chu_tin_id = ?", chu.taiKhoan().getId()))
+                .isEqualTo(3);
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.thong_bao WHERE nguoi_nhan_id = ? AND loai_thong_bao = 'bao_cao_xac_nhan'",
+                nguoiGui.taiKhoan().getId())).isEqualTo(4);
+        kiemTraGoiDaKetThuc(goi1, hetHan);
+        kiemTraGoiDaKetThuc(goi2, null);
+        assertThat(ht.dem("""
+                SELECT COUNT(*) FROM se214.nhat_ky_kiem_toan
+                WHERE tin_id = ? AND hanh_dong = 'xac_nhan_vi_pham'
+                  AND du_lieu_truoc_sau->'truoc'->>'baoCaoId' = ?
+                  AND du_lieu_truoc_sau->'truoc'->>'trangThaiBaoCao' = 'cho_xu_ly'
+                  AND du_lieu_truoc_sau->'truoc'->>'trangThaiTin' = 'da_duyet'
+                  AND (du_lieu_truoc_sau->'truoc'->>'phienBanCapNhat')::bigint = ?
+                  AND du_lieu_truoc_sau->'sau'->>'trangThaiTin' = 'bi_go_vi_pham'
+                """, tin1.tinId(), baoCao1.toString(), phienBanTruoc)).isEqualTo(1);
+    }
+
+    @Test
+    void bacBoKiemTraTienDieuKienVaPhatLaiKetQuaCu() throws Exception {
+        TinCho tin = ht.taoTinDaDuyet(chu, kdv);
+        UUID baoCao = baoCao(tin);
+        UUID goi = ht.taoGoi(tin.tinId(), "dang_hoat_dong", Instant.now().plusSeconds(3600), "1 day");
+        String etag = ht.etag(tin.tinId());
+
+        quyetDinh(nguoiGui, baoCao, tin.phienBanId(), BAC_BO, LY_DO, etag, "bo")
+                .andExpect(status().isForbidden());
+        quyetDinh(kdv, baoCao, tin.phienBanId(), BAC_BO, LY_DO, null, "bo")
+                .andExpect(status().is(428)).andExpect(jsonPath("$.maLoi").value("THIEU_IF_MATCH"));
+        quyetDinh(kdv, baoCao, tin.phienBanId(), BAC_BO, LY_DO, "\"0\"", "bo")
+                .andExpect(status().is(412)).andExpect(jsonPath("$.maLoi").value("PHIEN_BAN_CU"));
+        quyetDinh(kdv, baoCao, UUID.randomUUID(), BAC_BO, LY_DO, etag, "bo")
+                .andExpect(status().is(412)).andExpect(jsonPath("$.maLoi").value("PHIEN_BAN_CU"));
+        String banDau = quyetDinh(kdv, baoCao, tin.phienBanId(), BAC_BO, LY_DO, etag, "bo")
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, etag))
+                .andExpect(jsonPath("$.ketLuan").value(BAC_BO))
+                .andExpect(jsonPath("$.trangThaiTin").value("da_duyet"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(ht.etag(tin.tinId())).isEqualTo(etag);
+        assertThat(db.queryForObject("SELECT trang_thai FROM se214.goi_day_tin WHERE id = ?", String.class, goi))
+                .isEqualTo("dang_hoat_dong");
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_goi WHERE goi_id = ?", goi)).isZero();
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_vi_pham WHERE tin_id = ?", tin.tinId())).isZero();
+        ht.suaTin(chu, tin.tinId(), "Bản sửa sau khi bác bỏ");
+        assertThat(ht.etag(tin.tinId())).isNotEqualTo(etag);
+        quyetDinh(kdv, baoCao, tin.phienBanId(), BAC_BO, LY_DO, etag, "bo")
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, etag))
+                .andExpect(content().json(banDau));
+        quyetDinh(kdv, baoCao, tin.phienBanId(), XAC_NHAN, LY_DO, etag, "bo")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.maLoi").value("XUNG_DOT_MA_Y_DINH"));
+        quyetDinh(kdv, UUID.randomUUID(), tin.phienBanId(), BAC_BO, LY_DO, etag, "bo")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.maLoi").value("XUNG_DOT_MA_Y_DINH"));
+        quyetDinh(kdv, UUID.randomUUID(), tin.phienBanId(), BAC_BO, LY_DO, etag, "moi")
+                .andExpect(status().isNotFound());
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.thong_bao WHERE bao_cao_id = ?", baoCao)).isEqualTo(1);
+    }
+
+    @Test
+    void chuXoaTruocPhatLaiMocDongVaLuuYeuCauGhi() throws Exception {
+        TinCho tin = ht.taoTinDaDuyet(chu, kdv);
+        UUID baoCao = baoCao(tin);
+        String etagCu = ht.etag(tin.tinId());
+        ht.xoaTin(chu, tin.tinId());
+        Instant dongLuc = db.queryForObject("SELECT dong_luc FROM se214.bao_cao_vi_pham WHERE id = ?",
+                Timestamp.class, baoCao).toInstant();
+        assertThat(db.queryForObject("SELECT xu_ly_luc FROM se214.bao_cao_vi_pham WHERE id = ?",
+                Timestamp.class, baoCao)).isNull();
+
+        for (String key : List.of("da-dong", "da-dong", "da-dong-khac")) {
+            quyetDinh(kdv, baoCao, tin.phienBanId(), XAC_NHAN, LY_DO, etagCu, key)
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.ETAG, ht.etag(tin.tinId())))
+                    .andExpect(jsonPath("$.trangThaiBaoCao").value("da_dong"))
+                    .andExpect(jsonPath("$.lyDoDong").value("tin_da_xoa"))
+                    .andExpect(jsonPath("$.ketLuan").value(nullValue()))
+                    .andExpect(jsonPath("$.coTheDeXuatKhoa").value(false))
+                    .andExpect(jsonPath("$.xuLyLuc").value(dongLuc.toString()));
+        }
+        quyetDinh(kdv, baoCao, tin.phienBanId(), BAC_BO, LY_DO, etagCu, "da-dong")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.maLoi").value("XUNG_DOT_MA_Y_DINH"));
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_vi_pham WHERE tin_id = ?", tin.tinId())).isZero();
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.thong_bao WHERE bao_cao_id = ?", baoCao)).isEqualTo(1);
+        assertThat(ht.dem("""
+                SELECT COUNT(*) FROM se214.yeu_cau_ghi
+                WHERE tai_khoan_id = ? AND loai_thao_tac = 'xu_ly_bao_cao' AND ket_qua_json->'body'->>'baoCaoId' = ?
+                """, kdv.taiKhoan().getId(), baoCao.toString())).isEqualTo(2);
+    }
+
+    @Test
+    void tinDaXoaConBaoCaoChoThiDongBaoCaoVaGhiAudit() throws Exception {
+        TinCho tin = ht.taoTinDaDuyet(chu, kdv);
+        UUID baoCao = baoCao(tin);
+        String etagCu = ht.etag(tin.tinId());
+        db.update("""
+                UPDATE se214.tin_bat_dong_san
+                SET trang_thai = 'da_xoa', phien_ban_cap_nhat = phien_ban_cap_nhat + 1
+                WHERE id = ?
+                """, tin.tinId());
+
+        quyetDinh(kdv, baoCao, tin.phienBanId(), XAC_NHAN, LY_DO, etagCu, "dong-bao-cao")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trangThaiBaoCao").value("da_dong"))
+                .andExpect(jsonPath("$.lyDoDong").value("tin_da_xoa"));
+        assertThat(ht.dem("""
+                SELECT COUNT(*) FROM se214.nhat_ky_kiem_toan
+                WHERE tin_id = ? AND hanh_dong = 'dong_bao_cao_tin_xoa'
+                  AND du_lieu_truoc_sau->'truoc'->>'trangThaiBaoCao' = 'cho_xu_ly'
+                  AND du_lieu_truoc_sau->'truoc'->>'trangThaiTin' = 'da_xoa'
+                  AND du_lieu_truoc_sau->'sau'->>'trangThaiBaoCao' = 'da_dong'
+                """, tin.tinId())).isEqualTo(1);
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_vi_pham WHERE tin_id = ?", tin.tinId())).isZero();
+    }
+
+    @Test
+    void haiKiemDuyetVienCungXuLyChiMotNguoiThanhCong() throws Exception {
+        TinCho tin = ht.taoTinDaDuyet(chu, kdv);
+        UUID baoCao = baoCao(tin);
+        TaiKhoanSession kdvKhac = ht.taoTaiKhoan(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        String etag = ht.etag(tin.tinId());
+        List<MvcResult> ketQua = ht.chayDongThoi(List.of(
+                () -> quyetDinh(kdv, baoCao, tin.phienBanId(), XAC_NHAN, LY_DO, etag, "kdv-1").andReturn(),
+                () -> quyetDinh(kdvKhac, baoCao, tin.phienBanId(), XAC_NHAN, LY_DO, etag, "kdv-2").andReturn()
+        ));
+        assertThat(ketQua).extracting(kq -> kq.getResponse().getStatus()).containsExactlyInAnyOrder(200, 409);
+        for (var kq : ketQua) {
+            if (kq.getResponse().getStatus() == 409) {
+                assertThat(json.readTree(kq.getResponse().getContentAsByteArray()).get("maLoi").asString())
+                        .isEqualTo("BAO_CAO_DA_XU_LY");
+            }
+        }
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_vi_pham WHERE tin_id = ?", tin.tinId())).isEqualTo(1);
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.thong_bao WHERE bao_cao_id = ?", baoCao)).isEqualTo(1);
+    }
+
+    private UUID baoCao(TinCho tin) {
+        UUID id = UUID.randomUUID();
+        db.update("""
+                INSERT INTO se214.bao_cao_vi_pham (id, tin_id, nguoi_gui_id, phien_ban_tham_chieu_id, ly_do, gui_luc)
+                VALUES (?, ?, ?, ?, 'Nội dung cần kiểm tra', TIMESTAMPTZ '2024-01-01 00:00:00Z')
+                """, id, tin.tinId(), nguoiGui.taiKhoan().getId(), tin.phienBanId());
+        return id;
+    }
+
+    private UUID anhCuaBan(UUID phienBanId) {
+        return db.queryForObject("SELECT id FROM se214.anh_tin WHERE phien_ban_tin_id = ?", UUID.class, phienBanId);
+    }
+
+    private void kiemTraChiTiet(TinCho tin, UUID baoCao, String trangThaiTin) throws Exception {
+        mvc.perform(get(REPORTS + "/{id}", baoCao).cookie(cookie(kdv)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, ht.etag(tin.tinId())))
+                .andExpect(jsonPath("$.trangThaiTin").value(trangThaiTin))
+                .andExpect(jsonPath("$.phienBanDaDuyetId").value(tin.phienBanId().toString()))
+                .andExpect(jsonPath("$.phienBanDaDuyetGanNhat.id").value(tin.phienBanId().toString()));
+    }
+
+    private void xacNhan(TinCho tin, UUID baoCao, String key, boolean coTheDeXuatKhoa) throws Exception {
+        quyetDinh(kdv, baoCao, tin.phienBanId(), XAC_NHAN, LY_DO, ht.etag(tin.tinId()), key)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ketLuan").value(XAC_NHAN))
+                .andExpect(jsonPath("$.phienBanKetLuanId").value(tin.phienBanId().toString()))
+                .andExpect(jsonPath("$.trangThaiTin").value("bi_go_vi_pham"))
+                .andExpect(jsonPath("$.coTheDeXuatKhoa").value(coTheDeXuatKhoa));
+    }
+
+    private void kiemTraGoiDaKetThuc(UUID goi, Instant hetHan) {
+        assertThat(ht.dem("""
+                SELECT COUNT(*) FROM se214.goi_day_tin
+                WHERE id = ? AND trang_thai = 'ket_thuc_do_go_tin'
+                  AND thoi_luong_con_lai = interval '0 seconds' AND het_han_luc IS NULL
+                """, goi)).isEqualTo(1);
+        assertThat(ht.dem("""
+                SELECT COUNT(*) FROM se214.su_kien_goi
+                WHERE goi_id = ? AND nguoi_thuc_hien_id = ? AND loai = 'ket_thuc_do_go_vi_pham'
+                  AND thoi_luong_sau = interval '0 seconds'
+                  AND thoi_luong_truoc = CASE WHEN CAST(? AS timestamptz) IS NULL THEN interval '1234 seconds'
+                          ELSE CAST(? AS timestamptz) - thoi_diem END
+                """, goi, kdv.taiKhoan().getId(),
+                hetHan == null ? null : Timestamp.from(hetHan),
+                hetHan == null ? null : Timestamp.from(hetHan))).isEqualTo(1);
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_goi WHERE goi_id = ?", goi)).isEqualTo(1);
+    }
+
+    private ResultActions docAnh(TaiKhoanSession tk, Object baoCao, Object anh) throws Exception {
+        return mvc.perform(get(REPORTS + "/{id}/images/{anh}/content", baoCao, anh).cookie(cookie(tk)));
+    }
+
+    private ResultActions quyetDinh(TaiKhoanSession tk, UUID baoCao, UUID ban, String ketLuan, String lyDo,
+            String etag, String key) throws Exception {
+        String csrf = phien.issueSessionCsrfToken(tk.rawCookie());
+        MockHttpServletRequestBuilder req = post(REPORTS + "/{id}/decision", baoCao)
+                .cookie(cookie(tk), new Cookie(cookieConfig.getCsrfCookieName(), csrf))
+                .header(HttpHeaders.ORIGIN, "https://localhost")
+                .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrf)
+                .header("Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("phienBanDaDuyetDaXemId", ban, "ketLuan", ketLuan, "lyDo", lyDo)));
+        if (etag != null) {
+            req.header(HttpHeaders.IF_MATCH, etag);
+        }
+        return mvc.perform(req);
+    }
+
+    private Cookie cookie(TaiKhoanSession tk) {
+        return new Cookie(cookieConfig.getSessionCookieName(), tk.rawCookie());
+    }
+}

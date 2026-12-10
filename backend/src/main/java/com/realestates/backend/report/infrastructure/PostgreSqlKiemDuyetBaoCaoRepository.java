@@ -11,6 +11,7 @@ import com.realestates.backend.report.domain.KiemTraQuyetDinhBaoCao;
 import com.realestates.backend.report.dto.AnhBangChungHienThi;
 import com.realestates.backend.report.dto.BaoCaoChoKdvResponse;
 import com.realestates.backend.report.dto.KetQuaQuyetDinhBaoCaoResponse;
+import com.realestates.backend.report.dto.TomTatBaoCaoChoKdvResponse;
 import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.PreparedStatement;
@@ -19,6 +20,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -101,12 +103,8 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
             UUID nguoiGuiId,
             String trangThai,
             String lyDoDong,
-            UUID phienBanKetLuanId,
-            Instant xuLyLuc
+            Instant dongLuc
     ) {
-    }
-
-    private record GoiChuaKetThucRow(UUID id, String trangThai) {
     }
 
     private record ThongKeViPhamRow(int soTinViPham, Instant mocViPhamMoiNhat) {
@@ -126,14 +124,19 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
             LEFT JOIN se214.phien_ban_tin p ON p.id = t.phien_ban_da_duyet_id AND p.tin_id = t.id
             """;
 
-    private static final String SQL_DEM_HANG_CHO = """
+    private static final String SQL_DEM_BAO_CAO_THEO_TRANG_THAI = """
             SELECT COUNT(*)
             FROM se214.bao_cao_vi_pham
-            WHERE trang_thai = 'cho_xu_ly'
+            WHERE trang_thai = ?
             """;
 
-    private static final String SQL_HANG_CHO = COT_BAO_CAO_VA_BAN_DA_DUYET + """
-            WHERE b.trang_thai = 'cho_xu_ly'
+    private static final String SQL_DANH_SACH_BAO_CAO = """
+            SELECT b.id, b.tin_id, b.nguoi_gui_id, b.ly_do, b.trang_thai, b.gui_luc, b.ly_do_dong,
+                   t.trang_thai AS trang_thai_tin, t.phien_ban_da_duyet_id, p.tieu_de
+            FROM se214.bao_cao_vi_pham b
+            JOIN se214.tin_bat_dong_san t ON t.id = b.tin_id
+            LEFT JOIN se214.phien_ban_tin p ON p.id = t.phien_ban_da_duyet_id AND t.trang_thai <> 'da_xoa'
+            WHERE b.trang_thai = ?
             ORDER BY b.gui_luc ASC, b.id ASC
             LIMIT ? OFFSET ?
             """;
@@ -162,7 +165,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
             SELECT b.tin_id AS tin_id_bao_cao,
                    a.id,
                    a.chu_id,
-                   a.tin_id AS tin_id_anh,
+                   p.tin_id AS tin_id_anh,
                    a.phien_ban_tin_id,
                    a.khoa_tep_goc,
                    a.khoa_anh_hien_thi,
@@ -174,7 +177,8 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                    (chu.trang_thai = 'hoat_dong') AS chu_tin_hoat_dong
             FROM se214.bao_cao_vi_pham b
             JOIN se214.anh_tin a ON a.id = ?
-            LEFT JOIN se214.tin_bat_dong_san t ON t.id = a.tin_id
+            LEFT JOIN se214.phien_ban_tin p ON p.id = a.phien_ban_tin_id
+            LEFT JOIN se214.tin_bat_dong_san t ON t.id = p.tin_id
             LEFT JOIN se214.tai_khoan chu ON chu.id = t.chu_id
             WHERE b.id = ?
             """;
@@ -194,12 +198,11 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
               AND ma_y_dinh = ?
             """;
 
-    private static final String SQL_KHOA_YEU_CAU_KHOA_CUA_CHU = """
-            SELECT trang_thai, quyet_dinh_luc
+    private static final String SQL_DOC_TRANG_THAI_PHIEU_KHOA_CUA_CHU = """
+            SELECT COALESCE(BOOL_OR(trang_thai = 'cho_admin'), false) AS co_phieu_cho_admin,
+                   MAX(quyet_dinh_luc) FILTER (WHERE trang_thai = 'bi_tu_choi') AS moc_tu_choi_gan_nhat
             FROM se214.yeu_cau_khoa_tai_khoan
             WHERE tai_khoan_bi_de_xuat_id = ?
-            ORDER BY id ASC
-            FOR UPDATE
             """;
 
     private static final String SQL_KHOA_TIN = """
@@ -210,7 +213,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
             """;
 
     private static final String SQL_KHOA_GOI_CHUA_KET_THUC = """
-            SELECT id, trang_thai
+            SELECT id
             FROM se214.goi_day_tin
             WHERE tin_id = ?
               AND trang_thai IN ('dang_hoat_dong', 'tam_dung_cho_duyet')
@@ -219,7 +222,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
             """;
 
     private static final String SQL_KHOA_BAO_CAO = """
-            SELECT id, tin_id, nguoi_gui_id, trang_thai, ly_do_dong, phien_ban_ket_luan_id, xu_ly_luc
+            SELECT id, tin_id, nguoi_gui_id, trang_thai, ly_do_dong, dong_luc
             FROM se214.bao_cao_vi_pham
             WHERE id = ?
             FOR UPDATE
@@ -255,9 +258,13 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
 
     private static final String SQL_INSERT_SU_KIEN_GOI_TRUOC_KHI_KET_THUC = """
             INSERT INTO se214.su_kien_goi (
-                id, goi_id, loai, thoi_luong_con_lai_truoc, thoi_luong_con_lai_sau, thoi_diem
+                id, goi_id, nguoi_thuc_hien_id, loai, thoi_luong_truoc, thoi_luong_sau, thoi_diem
             )
-            SELECT ?, id, 'ket_thuc_do_go_vi_pham', thoi_luong_con_lai, interval '0 seconds', ?
+            SELECT ?, id, ?, 'ket_thuc_do_go_vi_pham',
+                   CASE WHEN trang_thai = 'dang_hoat_dong'
+                        THEN GREATEST(het_han_luc - CAST(? AS timestamptz), interval '0 seconds')
+                        ELSE thoi_luong_con_lai END,
+                   interval '0 seconds', ?
             FROM se214.goi_day_tin
             WHERE id = ?
             """;
@@ -310,23 +317,31 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
     }
 
     @Override
-    public long demHangChoBaoCao() {
-        Long total = jdbcTemplate.queryForObject(SQL_DEM_HANG_CHO, Long.class);
+    public long demBaoCaoTheoTrangThai(String trangThai) {
+        Long total = jdbcTemplate.queryForObject(SQL_DEM_BAO_CAO_THEO_TRANG_THAI, Long.class, trangThai);
         return total == null ? 0L : total;
     }
 
     @Override
-    public List<BaoCaoChoKdvResponse> docHangChoBaoCao(int boQua, int gioiHan) {
-        List<BaoCaoTinBanRow> rows = jdbcTemplate.query(
-                SQL_HANG_CHO,
-                (rs, rowNum) -> mapRow(rs),
+    public List<TomTatBaoCaoChoKdvResponse> docDanhSachBaoCao(String trangThai, int boQua, int gioiHan) {
+        return jdbcTemplate.query(
+                SQL_DANH_SACH_BAO_CAO,
+                (rs, rowNum) -> new TomTatBaoCaoChoKdvResponse(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("tin_id", UUID.class),
+                        rs.getObject("nguoi_gui_id", UUID.class),
+                        rs.getString("ly_do"),
+                        rs.getString("trang_thai"),
+                        toInstant(rs.getTimestamp("gui_luc")),
+                        rs.getString("ly_do_dong"),
+                        rs.getString("trang_thai_tin"),
+                        rs.getObject("phien_ban_da_duyet_id", UUID.class),
+                        rs.getString("tieu_de")
+                ),
+                trangThai,
                 gioiHan,
                 boQua
         );
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-        return ganAnhVaChuyenDto(rows);
     }
 
     @Override
@@ -397,11 +412,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
         }
     }
 
-    @Override
-    public Optional<KetQuaYeuCauXuLyBaoCao> timYeuCauXuLyBaoCao(UUID kdvId, String maYDinh) {
-        if (kdvId == null || maYDinh == null) {
-            return Optional.empty();
-        }
+    private Optional<KetQuaYeuCauXuLyBaoCao> timYeuCauXuLyBaoCao(UUID kdvId, String maYDinh) {
         return jdbcTemplate.query(
                 SQL_TIM_YEU_CAU_GHI,
                 (rs, rowNum) -> parseSnapshot(rs.getString("du_lieu_bam"), rs.getString("ket_qua_json")),
@@ -412,10 +423,10 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
     }
 
     @Override
-    public KetQuaQuyetDinhBaoCaoResponse quyetDinhTrongTransaction(DuLieuQuyetDinhBaoCao duLieu, Clock clock) {
+    public KetQuaQuyetDinhBaoCaoResponse quyetDinhTrongTransaction(
+            DuLieuQuyetDinhBaoCao duLieu, Clock clock, ThongTinKhoaSoBo thongTin
+    ) {
         UUID kdvId = duLieu.nguoiXuLy().getTaiKhoanId();
-        Instant mocHienTai = clock.instant();
-        Timestamp thoiDiemTs = Timestamp.from(mocHienTai);
 
         Optional<KetQuaYeuCauXuLyBaoCao> replayOpt = timYeuCauXuLyBaoCao(kdvId, duLieu.maYDinh());
         if (replayOpt.isPresent()) {
@@ -429,31 +440,11 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
             return replay.ketQua();
         }
 
-        ThongTinKhoaSoBo thongTin = docThongTinKhoaSoBo(duLieu.baoCaoId())
-                .orElseThrow(() -> new LoiNghiepVuXuLyBaoCaoException(
-                        LoaiLoiXuLyBaoCao.BAO_CAO_KHONG_TON_TAI,
-                        "Không tìm thấy báo cáo."
-                ));
-
-        List<Map<String, Object>> phieuKhoaRows = jdbcTemplate.queryForList(
-                SQL_KHOA_YEU_CAU_KHOA_CUA_CHU,
-                thongTin.chuTinId()
-        );
-        boolean coPhieuChoAdmin = false;
-        Instant mocTuChoiGanNhat = null;
-        for (Map<String, Object> row : phieuKhoaRows) {
-            String trangThaiPhieu = (String) row.get("trang_thai");
-            if ("cho_admin".equals(trangThaiPhieu)) {
-                coPhieuChoAdmin = true;
-            } else if ("bi_tu_choi".equals(trangThaiPhieu)) {
-                Timestamp qdLuc = (Timestamp) row.get("quyet_dinh_luc");
-                if (qdLuc != null) {
-                    Instant moc = qdLuc.toInstant();
-                    if (mocTuChoiGanNhat == null || moc.isAfter(mocTuChoiGanNhat)) {
-                        mocTuChoiGanNhat = moc;
-                    }
-                }
-            }
+        if (thongTin == null) {
+            throw new LoiNghiepVuXuLyBaoCaoException(
+                    LoaiLoiXuLyBaoCao.BAO_CAO_KHONG_TON_TAI,
+                    "Không tìm thấy báo cáo."
+            );
         }
 
         TinKhoaDayDuRow tin = jdbcTemplate.query(
@@ -472,14 +463,12 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                 "Không tìm thấy tin liên quan tới báo cáo."
         ));
 
-        List<GoiChuaKetThucRow> goiChuaKetThuc = jdbcTemplate.query(
-                SQL_KHOA_GOI_CHUA_KET_THUC,
-                (rs, rowNum) -> new GoiChuaKetThucRow(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("trang_thai")
-                ),
-                tin.id()
-        );
+        List<UUID> goiChuaKetThuc = KiemTraQuyetDinhBaoCao.KET_LUAN_XAC_NHAN.equals(duLieu.ketLuan())
+                && !TRANG_THAI_TIN_DA_XOA.equals(tin.trangThai())
+                && !TRANG_THAI_TIN_BI_GO.equals(tin.trangThai())
+                ? jdbcTemplate.query(SQL_KHOA_GOI_CHUA_KET_THUC,
+                        (rs, rowNum) -> rs.getObject("id", UUID.class), tin.id())
+                : List.of();
 
         BaoCaoKhoaRow baoCao = jdbcTemplate.query(
                 SQL_KHOA_BAO_CAO,
@@ -489,8 +478,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                         rs.getObject("nguoi_gui_id", UUID.class),
                         rs.getString("trang_thai"),
                         rs.getString("ly_do_dong"),
-                        rs.getObject("phien_ban_ket_luan_id", UUID.class),
-                        toInstant(rs.getTimestamp("xu_ly_luc"))
+                        toInstant(rs.getTimestamp("dong_luc"))
                 ),
                 duLieu.baoCaoId()
         ).stream().findFirst().orElseThrow(() -> new LoiNghiepVuXuLyBaoCaoException(
@@ -498,6 +486,8 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                 "Không tìm thấy báo cáo."
         ));
 
+        Instant mocHienTai = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Timestamp thoiDiemTs = Timestamp.from(mocHienTai);
         if (TRANG_THAI_DA_DONG.equals(baoCao.trangThai()) && LY_DO_DONG_TIN_DA_XOA.equals(baoCao.lyDoDong())) {
             ghiThongBaoAnToan(
                     baoCao.nguoiGuiId(),
@@ -507,7 +497,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                     "Tin đăng bạn báo cáo đã được chủ tin xóa trước khi kiểm duyệt viên xử lý.",
                     thoiDiemTs
             );
-            return new KetQuaQuyetDinhBaoCaoResponse(
+            KetQuaQuyetDinhBaoCaoResponse ketQua = new KetQuaQuyetDinhBaoCaoResponse(
                     baoCao.id(),
                     tin.id(),
                     TRANG_THAI_DA_DONG,
@@ -516,8 +506,10 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                     tin.trangThai(),
                     tin.phienBanCapNhat(),
                     false,
-                    baoCao.xuLyLuc() != null ? baoCao.xuLyLuc() : mocHienTai
+                    baoCao.dongLuc()
             );
+            luuYeuCauGhi(kdvId, duLieu, ketQua, thoiDiemTs);
+            return ketQua;
         }
 
         if (TRANG_THAI_TIN_DA_XOA.equals(tin.trangThai()) && TRANG_THAI_CHO_XU_LY.equals(baoCao.trangThai())) {
@@ -541,7 +533,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                     false,
                     mocHienTai
             );
-            luuYeuCauGhiVaAudit(kdvId, tin.id(), null, "dong_bao_cao_tin_xoa", null, duLieu, ketQua, thoiDiemTs);
+            luuYeuCauGhiVaAudit(tin, baoCao, "dong_bao_cao_tin_xoa", null, duLieu, ketQua, thoiDiemTs);
             return ketQua;
         }
 
@@ -591,7 +583,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                     false,
                     mocHienTai
             );
-            luuYeuCauGhiVaAudit(kdvId, tin.id(), phienBanKetLuanId, "bac_bo_bao_cao", duLieu.lyDo(), duLieu, ketQua, thoiDiemTs);
+            luuYeuCauGhiVaAudit(tin, baoCao, "bac_bo_bao_cao", duLieu.lyDo(), duLieu, ketQua, thoiDiemTs);
             return ketQua;
         }
 
@@ -616,14 +608,16 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                     phienBanCapNhatSau,
                     tin.id()
             );
-            for (GoiChuaKetThucRow goi : goiChuaKetThuc) {
+            for (UUID goiId : goiChuaKetThuc) {
                 jdbcTemplate.update(
                         SQL_INSERT_SU_KIEN_GOI_TRUOC_KHI_KET_THUC,
                         UUID.randomUUID(),
+                        kdvId,
                         thoiDiemTs,
-                        goi.id()
+                        thoiDiemTs,
+                        goiId
                 );
-                jdbcTemplate.update(SQL_KET_THUC_GOI_DO_GO_TIN, goi.id());
+                jdbcTemplate.update(SQL_KET_THUC_GOI_DO_GO_TIN, goiId);
             }
         }
 
@@ -644,12 +638,17 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                 ),
                 tin.chuId()
         );
-        boolean coTheDeXuatKhoa = thongKe != null && MaTranQuyenSprint2.duDieuKienDeXuatKhoa(
-                thongKe.soTinViPham(),
-                coPhieuChoAdmin,
-                mocTuChoiGanNhat,
-                thongKe.mocViPhamMoiNhat()
-        );
+        // Phiếu khóa được tạo và quyết định dưới cùng khóa tài khoản chủ tin.
+        boolean coTheDeXuatKhoa = Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                SQL_DOC_TRANG_THAI_PHIEU_KHOA_CUA_CHU,
+                (rs, rowNum) -> MaTranQuyenSprint2.duDieuKienDeXuatKhoa(
+                        thongKe.soTinViPham(),
+                        rs.getBoolean("co_phieu_cho_admin"),
+                        toInstant(rs.getTimestamp("moc_tu_choi_gan_nhat")),
+                        thongKe.mocViPhamMoiNhat()
+                ),
+                tin.chuId()
+        ));
 
         ghiThongBaoAnToan(
                 baoCao.nguoiGuiId(),
@@ -671,7 +670,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                 coTheDeXuatKhoa,
                 mocHienTai
         );
-        luuYeuCauGhiVaAudit(kdvId, tin.id(), phienBanKetLuanId, "xac_nhan_vi_pham", duLieu.lyDo(), duLieu, ketQua, thoiDiemTs);
+        luuYeuCauGhiVaAudit(tin, baoCao, "xac_nhan_vi_pham", duLieu.lyDo(), duLieu, ketQua, thoiDiemTs);
         return ketQua;
     }
 
@@ -695,17 +694,12 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
         );
     }
 
-    private void luuYeuCauGhiVaAudit(
+    private void luuYeuCauGhi(
             UUID kdvId,
-            UUID tinId,
-            UUID phienBanKetLuanId,
-            String hanhDongAudit,
-            String lyDoAudit,
             DuLieuQuyetDinhBaoCao duLieu,
             KetQuaQuyetDinhBaoCaoResponse ketQua,
             Timestamp thoiDiemTs
     ) {
-        String snapshotJson = taoSnapshotJson(ketQua);
         jdbcTemplate.update(
                 SQL_INSERT_YEU_CAU_GHI_S2,
                 UUID.randomUUID(),
@@ -713,29 +707,47 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                 LOAI_THAO_TAC_XU_LY_BAO_CAO,
                 duLieu.maYDinh(),
                 duLieu.duLieuBam(),
-                snapshotJson,
+                taoSnapshotJson(ketQua),
                 thoiDiemTs
         );
+    }
 
-        Map<String, Object> auditSau = new LinkedHashMap<>();
-        auditSau.put("baoCaoId", ketQua.baoCaoId().toString());
-        auditSau.put("trangThaiBaoCao", ketQua.trangThaiBaoCao());
-        auditSau.put("trangThaiTin", ketQua.trangThaiTin());
-        auditSau.put("phienBanCapNhat", ketQua.phienBanCapNhat());
-        Map<String, Object> audit = new LinkedHashMap<>();
-        audit.put("truoc", null);
-        audit.put("sau", auditSau);
-
+    private void luuYeuCauGhiVaAudit(
+            TinKhoaDayDuRow tin,
+            BaoCaoKhoaRow baoCao,
+            String hanhDongAudit,
+            String lyDoAudit,
+            DuLieuQuyetDinhBaoCao duLieu,
+            KetQuaQuyetDinhBaoCaoResponse ketQua,
+            Timestamp thoiDiemTs
+    ) {
+        UUID kdvId = duLieu.nguoiXuLy().getTaiKhoanId();
+        luuYeuCauGhi(kdvId, duLieu, ketQua, thoiDiemTs);
+        Map<String, Object> audit = Map.of(
+                "truoc", trangThaiAudit(baoCao.id(), baoCao.trangThai(), tin.trangThai(), tin.phienBanCapNhat()),
+                "sau", trangThaiAudit(baoCao.id(), ketQua.trangThaiBaoCao(), ketQua.trangThaiTin(), ketQua.phienBanCapNhat())
+        );
         jdbcTemplate.update(
                 SQL_INSERT_AUDIT,
                 UUID.randomUUID(),
                 kdvId,
-                tinId,
-                phienBanKetLuanId,
+                tin.id(),
+                ketQua.phienBanKetLuanId(),
                 hanhDongAudit,
                 ChuanHoaJson.toJsonString(audit),
                 lyDoAudit,
                 thoiDiemTs
+        );
+    }
+
+    private static Map<String, Object> trangThaiAudit(
+            UUID baoCaoId, String trangThaiBaoCao, String trangThaiTin, long phienBanCapNhat
+    ) {
+        return Map.of(
+                "baoCaoId", baoCaoId.toString(),
+                "trangThaiBaoCao", trangThaiBaoCao,
+                "trangThaiTin", trangThaiTin,
+                "phienBanCapNhat", phienBanCapNhat
         );
     }
 
@@ -744,6 +756,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
         body.put("baoCaoId", ketQua.baoCaoId().toString());
         body.put("tinId", ketQua.tinId().toString());
         body.put("trangThaiBaoCao", ketQua.trangThaiBaoCao());
+        body.put("ketLuan", ketQua.ketLuan());
         body.put("lyDoDong", ketQua.lyDoDong());
         body.put("phienBanKetLuanId", ketQua.phienBanKetLuanId() == null ? null : ketQua.phienBanKetLuanId().toString());
         body.put("trangThaiTin", ketQua.trangThaiTin());
@@ -858,6 +871,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                     row.lyDoQuyetDinh(),
                     row.trangThaiTin(),
                     row.phienBanCapNhatTin(),
+                    row.phienBanDaDuyetId(),
                     banDaDuyet,
                     dsAnhBangChung
             ));

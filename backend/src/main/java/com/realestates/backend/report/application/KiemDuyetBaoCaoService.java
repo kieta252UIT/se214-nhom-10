@@ -19,12 +19,12 @@ import com.realestates.backend.listing.exception.ListingPreconditionException;
 import com.realestates.backend.report.domain.KiemDuyetBaoCaoRepository;
 import com.realestates.backend.report.domain.KiemDuyetBaoCaoRepository.AnhTinTrongBaoCao;
 import com.realestates.backend.report.domain.KiemDuyetBaoCaoRepository.DuLieuQuyetDinhBaoCao;
-import com.realestates.backend.report.domain.KiemDuyetBaoCaoRepository.KetQuaYeuCauXuLyBaoCao;
 import com.realestates.backend.report.domain.KiemDuyetBaoCaoRepository.LoiNghiepVuXuLyBaoCaoException;
 import com.realestates.backend.report.domain.KiemDuyetBaoCaoRepository.ThongTinKhoaSoBo;
 import com.realestates.backend.report.domain.KiemTraQuyetDinhBaoCao;
 import com.realestates.backend.report.dto.BaoCaoChoKdvResponse;
 import com.realestates.backend.report.dto.KetQuaQuyetDinhBaoCaoResponse;
+import com.realestates.backend.report.dto.TomTatBaoCaoChoKdvResponse;
 import com.realestates.backend.report.dto.TrangBaoCaoChoKdvResponse;
 import com.realestates.backend.report.exception.ReportConflictException;
 import com.realestates.backend.report.exception.ReportNotFoundException;
@@ -36,11 +36,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -51,6 +51,7 @@ public class KiemDuyetBaoCaoService {
     public static final int MAX_IDEMPOTENCY_KEY_LENGTH = 128;
     public static final String THAM_SO_TRANG = "trang";
     public static final String THAM_SO_KICH_THUOC = "kichThuoc";
+    public static final String THAM_SO_TRANG_THAI = "trangThai";
     public static final int TRANG_TOI_DA = 100_000;
     public static final int KICH_THUOC_MAC_DINH = 20;
     public static final int KICH_THUOC_TOI_DA = 50;
@@ -59,6 +60,8 @@ public class KiemDuyetBaoCaoService {
     private static final String THONG_DIEP_GIAN_DOAN =
             "Hệ thống xử lý báo cáo đang tạm gián đoạn. Vui lòng thử lại sau.";
     private static final Pattern SO_NGUYEN_KHONG_AM = Pattern.compile("^[0-9]{1,9}$");
+    private static final String TRANG_THAI_MAC_DINH = "cho_xu_ly";
+    private static final Set<String> TRANG_THAI_BAO_CAO = Set.of(TRANG_THAI_MAC_DINH, "da_xac_nhan", "da_bac_bo", "da_dong");
 
     private final CurrentPermissionAndCsrfService permissionAndCsrfService;
     private final KiemDuyetBaoCaoRepository kiemDuyetBaoCaoRepository;
@@ -86,20 +89,26 @@ public class KiemDuyetBaoCaoService {
         this.clock = Objects.requireNonNull(clock, "clock không được null");
     }
 
-    public TrangBaoCaoChoKdvResponse layHangChoBaoCao(String rawSessionCookie, String rawTrang, String rawKichThuoc) {
+    public TrangBaoCaoChoKdvResponse layHangChoBaoCao(
+            String rawSessionCookie, String rawTrang, String rawKichThuoc, String rawTrangThai
+    ) {
         kiemTraQuyenKdv(rawSessionCookie);
         List<FieldErrorItem> loi = new ArrayList<>();
         int trang = docSoTrongKhoang(rawTrang, THAM_SO_TRANG, 0, 0, TRANG_TOI_DA, loi);
         int kichThuoc = docSoTrongKhoang(rawKichThuoc, THAM_SO_KICH_THUOC, KICH_THUOC_MAC_DINH, 1, KICH_THUOC_TOI_DA, loi);
+        String trangThai = rawTrangThai == null || rawTrangThai.isBlank() ? TRANG_THAI_MAC_DINH : rawTrangThai.trim();
+        if (!TRANG_THAI_BAO_CAO.contains(trangThai)) {
+            loi.add(new FieldErrorItem(THAM_SO_TRANG_THAI, MA_LOI_DU_LIEU_KHONG_HOP_LE, "Trạng thái báo cáo không hợp lệ."));
+        }
         if (!loi.isEmpty()) {
             throw new AuthValidationException(MA_LOI_DU_LIEU_KHONG_HOP_LE, "Dữ liệu gửi lên không hợp lệ.", loi);
         }
         try {
-            long tongSo = kiemDuyetBaoCaoRepository.demHangChoBaoCao();
+            long tongSo = kiemDuyetBaoCaoRepository.demBaoCaoTheoTrangThai(trangThai);
             long boQua = (long) trang * kichThuoc;
-            List<BaoCaoChoKdvResponse> noiDung = boQua >= tongSo
+            List<TomTatBaoCaoChoKdvResponse> noiDung = boQua >= tongSo
                     ? List.of()
-                    : kiemDuyetBaoCaoRepository.docHangChoBaoCao((int) boQua, kichThuoc);
+                    : kiemDuyetBaoCaoRepository.docDanhSachBaoCao(trangThai, (int) boQua, kichThuoc);
             return new TrangBaoCaoChoKdvResponse(noiDung, trang, kichThuoc, tongSo);
         } catch (RuntimeException ex) {
             throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
@@ -128,7 +137,12 @@ public class KiemDuyetBaoCaoService {
         if (nguoiDoc == null || reportId == null || imageId == null) {
             return Optional.empty();
         }
-        Optional<AnhTinTrongBaoCao> thongTin = kiemDuyetBaoCaoRepository.docAnhTinTrongNguCanhBaoCao(reportId, imageId);
+        Optional<AnhTinTrongBaoCao> thongTin;
+        try {
+            thongTin = kiemDuyetBaoCaoRepository.docAnhTinTrongNguCanhBaoCao(reportId, imageId);
+        } catch (RuntimeException ex) {
+            throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
+        }
         if (thongTin.isEmpty()) {
             return Optional.empty();
         }
@@ -142,7 +156,14 @@ public class KiemDuyetBaoCaoService {
             return Optional.empty();
         }
         String khoaCanDoc = data.anh().khoaDoiTuongCanDoc();
-        byte[] noiDung = anhStoragePort.doc(khoaCanDoc);
+        byte[] noiDung;
+        try {
+            noiDung = anhStoragePort.doc(khoaCanDoc);
+        } catch (AuthProviderUnavailableException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
+        }
         String mimeType = data.anh().mimeType();
         if (mimeType == null || mimeType.isBlank()) {
             mimeType = "image/jpeg";
@@ -158,7 +179,7 @@ public class KiemDuyetBaoCaoService {
             Supplier<Map<String, Object>> docPayload
     ) {
         Objects.requireNonNull(reportId, "reportId không được null");
-        PrincipalPhienHienTai kdvSoBo = kiemTraQuyenKdv(rawSessionCookie);
+        kiemTraQuyenKdv(rawSessionCookie);
 
         Map<String, Object> rawPayload = docPayload.get();
         permissionAndCsrfService.kiemTraKhongCoTruongTuKhaiBiCam(rawPayload);
@@ -178,17 +199,10 @@ public class KiemDuyetBaoCaoService {
         KiemTraQuyetDinhBaoCao.DauVaoHopLe dauVao = ketQuaDauVao.dauVao();
         String duLieuBam = taoDuLieuBam(reportId, dauVao);
 
-        Optional<ThongTinKhoaSoBo> thongTinSoBo = docThongTinKhoaSoBo(reportId);
-        if (thongTinSoBo.isEmpty()) {
-            Optional<KetQuaYeuCauXuLyBaoCao> replay = traCuuReplay(kdvSoBo.getTaiKhoanId(), maYDinh);
-            if (replay.isPresent()) {
-                return phatLai(replay.get(), duLieuBam);
-            }
-            throw new ReportNotFoundException(MA_LOI_KHONG_TIM_THAY, "Không tìm thấy báo cáo.");
-        }
-
-        ThongTinKhoaSoBo khoaSoBo = thongTinSoBo.get();
-        List<UUID> taiKhoanLienQuanIds = List.of(khoaSoBo.chuTinId(), khoaSoBo.nguoiGuiId());
+        ThongTinKhoaSoBo khoaSoBo = docThongTinKhoaSoBo(reportId).orElse(null);
+        List<UUID> taiKhoanLienQuanIds = khoaSoBo == null
+                ? List.of()
+                : List.of(khoaSoBo.chuTinId(), khoaSoBo.nguoiGuiId());
 
         try {
             return permissionAndCsrfService.thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
@@ -196,7 +210,7 @@ public class KiemDuyetBaoCaoService {
                     ThaoTacNghiepVu.XEM_VA_XU_LY_BAO_CAO_VI_PHAM,
                     taiKhoanLienQuanIds,
                     null,
-                    khoaSoBo.tinId(),
+                    khoaSoBo == null ? null : khoaSoBo.tinId(),
                     null,
                     rawPayload,
                     (freshPrincipal, lockedAccounts) -> kiemDuyetBaoCaoRepository.quyetDinhTrongTransaction(
@@ -210,17 +224,12 @@ public class KiemDuyetBaoCaoService {
                                     maYDinh,
                                     duLieuBam
                             ),
-                            clock
+                            clock,
+                            khoaSoBo
                     )
             );
         } catch (LoiNghiepVuXuLyBaoCaoException ex) {
             throw chuyenLoiNghiepVu(ex);
-        } catch (DuplicateKeyException ex) {
-            Optional<KetQuaYeuCauXuLyBaoCao> replay = traCuuReplay(kdvSoBo.getTaiKhoanId(), maYDinh);
-            if (replay.isPresent()) {
-                return phatLai(replay.get(), duLieuBam);
-            }
-            throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
         } catch (AuthValidationException | UnauthenticatedSessionException | InsufficientPermissionException
                 | AccountLockedException | EmailNotVerifiedException | InvalidCsrfException
                 | AuthProviderUnavailableException | ReportNotFoundException
@@ -325,24 +334,6 @@ public class KiemDuyetBaoCaoService {
         } catch (RuntimeException ex) {
             throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
         }
-    }
-
-    private Optional<KetQuaYeuCauXuLyBaoCao> traCuuReplay(UUID kdvId, String maYDinh) {
-        try {
-            return kiemDuyetBaoCaoRepository.timYeuCauXuLyBaoCao(kdvId, maYDinh);
-        } catch (RuntimeException ex) {
-            throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
-        }
-    }
-
-    private static KetQuaQuyetDinhBaoCaoResponse phatLai(KetQuaYeuCauXuLyBaoCao replay, String duLieuBam) {
-        if (!replay.duLieuBam().equals(duLieuBam)) {
-            throw new ReportConflictException(
-                    "XUNG_DOT_MA_Y_DINH",
-                    "Mã Idempotency-Key đã được sử dụng cho một nội dung quyết định khác."
-            );
-        }
-        return replay.ketQua();
     }
 
     private static RuntimeException chuyenLoiNghiepVu(LoiNghiepVuXuLyBaoCaoException ex) {

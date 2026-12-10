@@ -56,12 +56,14 @@ public class KiemDuyetBaoCaoController {
     public ResponseEntity<TrangBaoCaoChoKdvResponse> layHangChoBaoCao(
             HttpServletRequest request,
             @RequestParam(value = KiemDuyetBaoCaoService.THAM_SO_TRANG, required = false) String trang,
-            @RequestParam(value = KiemDuyetBaoCaoService.THAM_SO_KICH_THUOC, required = false) String kichThuoc
+            @RequestParam(value = KiemDuyetBaoCaoService.THAM_SO_KICH_THUOC, required = false) String kichThuoc,
+            @RequestParam(value = KiemDuyetBaoCaoService.THAM_SO_TRANG_THAI, required = false) String trangThai
     ) {
         TrangBaoCaoChoKdvResponse ketQua = kiemDuyetBaoCaoService.layHangChoBaoCao(
                 docCookiePhien(request),
                 trang,
-                kichThuoc
+                kichThuoc,
+                trangThai
         );
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -85,14 +87,14 @@ public class KiemDuyetBaoCaoController {
     @GetMapping("/{reportId}/images/{imageId}/content")
     public ResponseEntity<?> docAnhTinTrongNguCanhBaoCao(
             HttpServletRequest request,
-            @PathVariable("reportId") UUID reportId,
-            @PathVariable("imageId") UUID imageId
+            @PathVariable("reportId") String reportId,
+            @PathVariable("imageId") String imageId
     ) {
-        Optional<AnhDoc> anh = kiemDuyetBaoCaoService.docAnhTinTrongNguCanhBaoCao(
-                reportId,
-                imageId,
-                docCookiePhien(request)
-        );
+        UUID baoCaoId = docUuid(reportId);
+        UUID anhId = docUuid(imageId);
+        Optional<AnhDoc> anh = baoCaoId == null || anhId == null
+                ? Optional.empty()
+                : kiemDuyetBaoCaoService.docAnhTinTrongNguCanhBaoCao(baoCaoId, anhId, docCookiePhien(request));
         if (anh.isEmpty()) {
             return AuthExceptionHandler.buildErrorResponse(
                     HttpStatus.NOT_FOUND,
@@ -108,6 +110,15 @@ public class KiemDuyetBaoCaoController {
                 .header(HttpHeaders.VARY, HttpHeaders.COOKIE)
                 .header("X-Content-Type-Options", "nosniff")
                 .body(anh.get().noiDung());
+    }
+
+    private static UUID docUuid(String rawId) {
+        try {
+            UUID id = UUID.fromString(rawId);
+            return id.toString().equalsIgnoreCase(rawId) ? id : null;
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     @PostMapping(
