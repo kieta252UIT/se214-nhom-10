@@ -1,6 +1,8 @@
 package com.realestates.backend.report.infrastructure;
 
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
+import com.realestates.backend.auth.domain.TaiKhoan;
+import com.realestates.backend.auth.domain.TaiKhoanRepository;
 import com.realestates.backend.listing.domain.AnhTinTruyCap;
 import com.realestates.backend.listing.domain.ChuanHoaJson;
 import com.realestates.backend.listing.domain.NoiDungTinDauVao;
@@ -63,6 +65,7 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
     private final InMemoryTinDangRepository tinDangRepository;
     private final InMemoryAnhTinRepository anhTinRepository;
     private final InMemoryGoiDayTinRepository goiDayTinRepository;
+    private final TaiKhoanRepository taiKhoanRepository;
 
     private final ConcurrentMap<String, KetQuaYeuCauXuLyBaoCao> yeuCauXuLyTheoKhoa = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, SuKienViPhamLuuTru> suKienViPhamTheoTinId = new ConcurrentHashMap<>();
@@ -72,13 +75,15 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
             InMemoryBaoCaoViPhamRepository baoCaoViPhamRepository,
             InMemoryTinDangRepository tinDangRepository,
             InMemoryAnhTinRepository anhTinRepository,
-            ObjectProvider<InMemoryGoiDayTinRepository> goiDayTinRepositoryProvider
+            ObjectProvider<InMemoryGoiDayTinRepository> goiDayTinRepositoryProvider,
+            ObjectProvider<TaiKhoanRepository> taiKhoanRepositoryProvider
     ) {
         this(
                 baoCaoViPhamRepository,
                 tinDangRepository,
                 anhTinRepository,
-                goiDayTinRepositoryProvider != null ? goiDayTinRepositoryProvider.getIfAvailable() : null
+                goiDayTinRepositoryProvider != null ? goiDayTinRepositoryProvider.getIfAvailable() : null,
+                taiKhoanRepositoryProvider != null ? taiKhoanRepositoryProvider.getIfAvailable() : null
         );
     }
 
@@ -87,6 +92,16 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
             InMemoryTinDangRepository tinDangRepository,
             InMemoryAnhTinRepository anhTinRepository,
             InMemoryGoiDayTinRepository goiDayTinRepository
+    ) {
+        this(baoCaoViPhamRepository, tinDangRepository, anhTinRepository, goiDayTinRepository, null);
+    }
+
+    public InMemoryKiemDuyetBaoCaoRepository(
+            InMemoryBaoCaoViPhamRepository baoCaoViPhamRepository,
+            InMemoryTinDangRepository tinDangRepository,
+            InMemoryAnhTinRepository anhTinRepository,
+            InMemoryGoiDayTinRepository goiDayTinRepository,
+            TaiKhoanRepository taiKhoanRepository
     ) {
         this.baoCaoViPhamRepository = Objects.requireNonNull(
                 baoCaoViPhamRepository, "baoCaoViPhamRepository không được null"
@@ -98,6 +113,7 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
                 anhTinRepository, "anhTinRepository không được null"
         );
         this.goiDayTinRepository = goiDayTinRepository;
+        this.taiKhoanRepository = taiKhoanRepository;
     }
 
     @Override
@@ -363,12 +379,17 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
                 .map(SuKienViPhamLuuTru::thoiDiem)
                 .max(Instant::compareTo)
                 .orElse(null);
-        boolean coTheDeXuatKhoa = MaTranQuyenSprint2.duDieuKienDeXuatKhoa(
-                viPhamCuaChu.size(),
-                false,
-                null,
-                mocViPhamMoiNhat
-        );
+        TaiKhoan chuTin = duLieu.taiKhoanDaKhoa().get(tin.chuId());
+        if (chuTin == null && taiKhoanRepository != null) {
+            chuTin = taiKhoanRepository.findById(tin.chuId()).orElse(null);
+        }
+        boolean coTheDeXuatKhoa = KiemDuyetBaoCaoRepository.chuTinDuDieuKienDeXuatKhoa(chuTin)
+                && MaTranQuyenSprint2.duDieuKienDeXuatKhoa(
+                        viPhamCuaChu.size(),
+                        false,
+                        null,
+                        mocViPhamMoiNhat
+                );
 
         KetQuaQuyetDinhBaoCaoResponse ketQua = new KetQuaQuyetDinhBaoCaoResponse(
                 baoCao.id(),

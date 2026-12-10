@@ -222,7 +222,8 @@ public class KiemDuyetBaoCaoService {
                                     dauVao.ketLuan(),
                                     dauVao.lyDo(),
                                     maYDinh,
-                                    duLieuBam
+                                    duLieuBam,
+                                    lockedAccounts
                             ),
                             clock,
                             khoaSoBo
