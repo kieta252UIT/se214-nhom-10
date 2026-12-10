@@ -1,5 +1,6 @@
 import axios, { type AxiosError } from "axios";
 import type { ApiErrorResponse } from "@/types/api";
+import { withAuthCookieLock } from "@/services/authCookieLock";
 import { useAuthStore } from "@/stores/useAuthStore";
 
 export const API_BASE_URL =
@@ -18,11 +19,10 @@ export const getCsrfToken = (): string | null => {
 };
 
 /**
- * Đảm bảo luôn có CSRF token hợp lệ trước khi gửi các request thay đổi trạng thái (POST/PUT/DELETE/PATCH).
- * Nếu chưa có trong bộ nhớ, gọi GET /api/csrf để backend cấp token và set cookie __Host-se214_csrf.
- * Tái sử dụng cùng một Promise nếu có nhiều request cùng gọi đồng thời để chống gọi trùng lặp.
+ * Hàm gọi nội bộ lấy CSRF token khi caller đã giữ khóa `withAuthCookieLock`,
+ * tránh deadlock do Web Locks API không hỗ trợ re-entrant.
  */
-export const ensureCsrfToken = async (): Promise<string> => {
+export const fetchCsrfTokenUnlocked = async (): Promise<string> => {
   if (inMemoryCsrfToken) {
     return inMemoryCsrfToken;
   }
@@ -40,6 +40,17 @@ export const ensureCsrfToken = async (): Promise<string> => {
       });
   }
   return csrfPromise;
+};
+
+/**
+ * Đảm bảo luôn có CSRF token hợp lệ trước khi gửi các request thay đổi trạng thái (POST/PUT/DELETE/PATCH).
+ * Nếu chưa có trong bộ nhớ, lấy token qua `withAuthCookieLock` để đồng bộ với các thao tác đổi cookie phiên giữa nhiều tab.
+ */
+export const ensureCsrfToken = async (): Promise<string> => {
+  if (inMemoryCsrfToken) {
+    return inMemoryCsrfToken;
+  }
+  return withAuthCookieLock(() => fetchCsrfTokenUnlocked());
 };
 
 /**
@@ -62,9 +73,14 @@ api.interceptors.request.use(
     const method = config.method?.toUpperCase();
     const isStateChanging = method && ["POST", "PUT", "DELETE", "PATCH"].includes(method);
 
-    // Bỏ qua nếu chính là request lấy token /csrf
+    // Bỏ qua nếu chính là request lấy token /csrf hoặc caller (đã giữ khóa) đã đính kèm X-CSRF-Token
     const isCsrfEndpoint = config.url?.endsWith("/csrf") || config.url?.includes("/csrf?");
-    if (isStateChanging && !isCsrfEndpoint) {
+    const hasExplicitCsrfHeader =
+      (config.headers &&
+        typeof config.headers.get === "function" &&
+        Boolean(config.headers.get("X-CSRF-Token"))) ||
+      Boolean(config.headers?.["X-CSRF-Token"]);
+    if (isStateChanging && !isCsrfEndpoint && !hasExplicitCsrfHeader) {
       try {
         const token = await ensureCsrfToken();
         if (token) {

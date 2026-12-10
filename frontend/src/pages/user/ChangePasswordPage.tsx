@@ -128,21 +128,32 @@ export function ChangePasswordPage() {
     try {
       setIsLoading(true);
       setFeedback(null);
-      const res = await authService.resetPassword({
+      const { result, logoutCompleted } = await authService.resetPasswordAndLogout({
         email: targetEmail,
         otp: trimmedOtp,
         matKhauMoi: newPassword,
       });
 
-      // Theo hợp đồng bảo mật phiên: đặt lại mật khẩu thu hồi toàn bộ phiên hiện có (moc_thu_hoi + 1)
-      useAuthStore.getState().clearAuth();
-      setCsrfToken(null);
-      toast.success(
-        res.thongDiep ||
-          "Đổi mật khẩu thành công! Vui lòng đăng nhập lại bằng mật khẩu mới.",
-        "Đổi mật khẩu thành công"
-      );
-      navigate("/dang-nhap", { replace: true });
+      if (logoutCompleted) {
+        // Theo hợp đồng bảo mật phiên: đặt lại mật khẩu thu hồi toàn bộ phiên hiện có và đăng xuất cookie trình duyệt
+        useAuthStore.getState().clearAuth();
+        setCsrfToken(null);
+        toast.success(
+          result.thongDiep ||
+            "Đổi mật khẩu thành công! Vui lòng đăng nhập lại bằng mật khẩu mới.",
+          "Đổi mật khẩu thành công"
+        );
+        navigate("/dang-nhap", { replace: true });
+      } else {
+        setFeedback({
+          type: "success",
+          text: "Đổi mật khẩu thành công và các phiên cũ đã bị thu hồi. Chưa hoàn tất đăng xuất ở trình duyệt này; hãy kiểm tra tài khoản hiện tại rồi chủ động đăng xuất nếu cần.",
+        });
+        toast.success(
+          "Đổi mật khẩu thành công nhưng chưa hoàn tất đăng xuất trên trình duyệt này. Vui lòng chủ động đăng xuất rồi đăng nhập lại.",
+          "Đổi mật khẩu thành công"
+        );
+      }
     } catch (err: unknown) {
       setFeedback({
         type: "error",
