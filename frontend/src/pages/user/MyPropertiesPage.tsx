@@ -273,6 +273,11 @@ function ListingCard({
             <strong>!</strong> Lý do từ chối: {listing.rejectionReason}
           </p>
         )}
+        {listing.removalReason && listing.status === "violation" && (
+          <p className="mp-rejection-reason">
+            <strong>!</strong> Lý do gỡ vi phạm: {listing.removalReason}
+          </p>
+        )}
       </div>
 
       <span className={`mp-status ${listing.status}`}>

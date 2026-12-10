@@ -72,6 +72,7 @@ export interface MyListingItem {
   image: string;
   status: ListingStatus;
   rejectionReason?: string;
+  removalReason?: string;
   phienBanHienTaiId?: string; // UUID phiên bản hiện tại
   phienBanCapNhat?: number; // Số phiên bản (phục vụ If-Match)
   rawPayload?: Partial<CreateListingPayload>;
@@ -95,6 +96,7 @@ export interface ServerListingResponse {
   kinhDo?: string | number;
   trangThai?: string;
   lyDoTuChoi?: string;
+  lyDoNgungHienThi?: string | null;
   phienBanHienTaiId?: string;
   soPhienBan?: number;
   phienBanCapNhat?: number;

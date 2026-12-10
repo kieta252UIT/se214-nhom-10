@@ -1,180 +1,230 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/stores/useToastStore";
+import type { ApiErrorResponse } from "@/types/api";
+import {
+  getModerationReportDetail,
+  getModerationReports,
+  moderationReportImageContentUrl,
+  reportImageContentUrl,
+  submitReportDecision,
+} from "@/services/reportService";
+import type {
+  BaoCaoChoKdvResponse,
+  KetLuanBaoCao,
+  TomTatBaoCaoChoKdvResponse,
+  TrangThaiBaoCaoKdv,
+} from "@/types/report";
 
-interface ViolationReportItem {
-  id: string;
-  listingId: string;
-  listingTitle: string;
-  ownerName: string;
-  ownerEmail: string;
-  priorViolationCount: number;
-  reporterEmail: string;
-  category: string;
-  evidenceNote: string;
-  createdAt: string;
-  status: "cho_xu_ly" | "da_go_tin" | "da_bac_bo";
-  lockProposalStatus: "khong" | "cho_admin";
-  lockProposalNote?: string;
+const statusLabels: Record<TrangThaiBaoCaoKdv, { text: string; badgeClass: string }> = {
+  cho_xu_ly: { text: "Chờ xử lý", badgeClass: "amber" },
+  da_xac_nhan: { text: "Đã gỡ do vi phạm", badgeClass: "red" },
+  da_bac_bo: { text: "Đã bác bỏ", badgeClass: "slate" },
+  da_dong: { text: "Đã đóng", badgeClass: "slate" },
+};
+
+function formatDateTime(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
 }
 
-const initialReports: ViolationReportItem[] = [
-  {
-    id: "BC-8821",
-    listingId: "TIN-2026-0912",
-    listingTitle: "Bán gấp nhà mặt tiền Quận 1 chỉ 1,9 tỷ sổ hồng công chứng ngay",
-    ownerName: "Đặng Quốc Hưng",
-    ownerEmail: "bds.giare.sg@gmail.com",
-    priorViolationCount: 3,
-    reporterEmail: "hoang.vu92@gmail.com",
-    category: "Giá rao ảo / Lừa đảo đặt cọc",
-    evidenceNote:
-      "Khi liên hệ qua số điện thoại thì môi giới báo nhà Quận 1 đã bán và dẫn khách xuống dự án ở Long An, yêu cầu chuyển khoản giữ chỗ trước.",
-    createdAt: "18/11/2026 08:45",
-    status: "cho_xu_ly",
-    lockProposalStatus: "khong",
-  },
-  {
-    id: "BC-8819",
-    listingId: "TIN-2026-0894",
-    listingTitle: "Đất nền thổ cư 100% trung tâm Thủ Đức 80m² giá 1,5 tỷ",
-    ownerName: "Võ Văn Phát",
-    ownerEmail: "nhadat.phatloc@gmail.com",
-    priorViolationCount: 2,
-    reporterEmail: "thanh.nguyen@gmail.com",
-    category: "Giấy tờ pháp lý giả mạo / Cắt ghép",
-    evidenceNote:
-      "Ảnh chụp sổ hồng trong bài đăng bị chỉnh sửa số thửa và tờ bản đồ, thực tế khu đất này thuộc hành lang quy hoạch cây xanh.",
-    createdAt: "18/11/2026 07:20",
-    status: "cho_xu_ly",
-    lockProposalStatus: "khong",
-  },
-  {
-    id: "BC-8810",
-    listingId: "TIN-2026-0840",
-    listingTitle: "Căn hộ Sunrise City Quận 7 2PN nội thất cao cấp giá tốt",
-    ownerName: "Trương Hoàng Long",
-    ownerEmail: "canho.dongnam@gmail.com",
-    priorViolationCount: 4,
-    reporterEmail: "minhchau.le@gmail.com",
-    category: "Spam / Đăng trùng lặp nhiều lần",
-    evidenceNote:
-      "Tài khoản này dùng cùng một bộ ảnh đăng lặp lại 5 tin liên tiếp để chiếm trang đầu tìm kiếm.",
-    createdAt: "17/11/2026 21:10",
-    status: "da_go_tin",
-    lockProposalStatus: "cho_admin",
-    lockProposalNote: "Tài khoản tái phạm đăng trùng lặp và tin ảo lần thứ 4 trong tháng. Đề xuất Quản trị viên khóa tài khoản.",
-  },
-];
+function getApiErrorMessage(err: unknown, fallback: string): string {
+  return (err as Partial<ApiErrorResponse> | null)?.message || fallback;
+}
 
 export function ReportHandlingPage() {
-  const [reports, setReports] = useState<ViolationReportItem[]>(initialReports);
-  const [selectedId, setSelectedId] = useState<string>(initialReports[0].id);
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "cho_xu_ly" | "da_go_tin" | "da_bac_bo" | "cho_admin">("ALL");
+  const [statusFilter, setStatusFilter] = useState<TrangThaiBaoCaoKdv>("cho_xu_ly");
+  const [reports, setReports] = useState<TomTatBaoCaoChoKdvResponse[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loadingList, setLoadingList] = useState(true);
 
-  // Modal đề xuất khóa tài khoản
-  const [proposalModalOpen, setProposalModalOpen] = useState(false);
-  const [proposalNote, setProposalNote] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<BaoCaoChoKdvResponse | null>(null);
+  const [detailEtag, setDetailEtag] = useState<string>("");
+  const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const filteredReports = reports.filter((r) => {
-    if (statusFilter === "cho_admin") return r.lockProposalStatus === "cho_admin";
-    if (statusFilter !== "ALL" && r.status !== statusFilter) return false;
-    return true;
-  });
+  const [decisionReason, setDecisionReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [lockEligibleReportId, setLockEligibleReportId] = useState<string | null>(null);
+  const [listRefresh, setListRefresh] = useState(0);
+  const [detailRefresh, setDetailRefresh] = useState(0);
 
-  const selectedReport = reports.find((r) => r.id === selectedId) || filteredReports[0] || null;
+  const fetchReports = useCallback(async (status: TrangThaiBaoCaoKdv, signal: AbortSignal) => {
+    setLoadingList(true);
+    try {
+      const page = await getModerationReports(status, 0, 50, signal);
+      if (signal.aborted) return;
+      setReports(page.noiDung);
+      setTotalCount(page.tongSo);
+      setSelectedId((prev) => {
+        if (prev && page.noiDung.some((item) => item.id === prev)) {
+          return prev;
+        }
+        return page.noiDung[0]?.id ?? null;
+      });
+    } catch (err) {
+      if (signal.aborted) return;
+      toast.error(
+        getApiErrorMessage(err, "Không thể tải danh sách báo cáo vi phạm."),
+        "Lỗi tải hàng chờ",
+      );
+      setReports([]);
+      setTotalCount(0);
+      setSelectedId(null);
+    } finally {
+      if (!signal.aborted) setLoadingList(false);
+    }
+  }, []);
 
-  const handleRemoveViolatingPost = (report: ViolationReportItem) => {
-    setReports((prev) =>
-      prev.map((item) => (item.id === report.id ? { ...item, status: "da_go_tin" } : item))
-    );
-    toast.success(
-      `Đã gỡ tin ${report.listingId} khỏi trang công khai và hoàn tất xử lý báo cáo ${report.id}.`,
-      "Đã gỡ tin vi phạm"
-    );
-  };
+  const fetchDetail = useCallback(async (reportId: string, signal: AbortSignal) => {
+    setLoadingDetail(true);
+    try {
+      const { data, etag } = await getModerationReportDetail(reportId, signal);
+      if (signal.aborted) return;
+      setDetail(data);
+      setDetailEtag(etag);
+      setDecisionReason(data.lyDoQuyetDinh ?? "");
+    } catch (err) {
+      if (signal.aborted) return;
+      toast.error(
+        getApiErrorMessage(err, "Không thể tải chi tiết báo cáo vi phạm."),
+        "Lỗi tải chi tiết",
+      );
+      setDetail(null);
+      setDetailEtag("");
+    } finally {
+      if (!signal.aborted) setLoadingDetail(false);
+    }
+  }, []);
 
-  const handleDismissReport = (report: ViolationReportItem) => {
-    setReports((prev) =>
-      prev.map((item) => (item.id === report.id ? { ...item, status: "da_bac_bo" } : item))
-    );
-    toast.info(
-      `Đã bác bỏ báo cáo ${report.id}. Tin đăng ${report.listingId} được giữ nguyên hiển thị.`,
-      "Đã bác bỏ báo cáo"
-    );
-  };
+  useEffect(() => {
+    const request = new AbortController();
+    void fetchReports(statusFilter, request.signal);
+    return () => request.abort();
+  }, [fetchReports, statusFilter, listRefresh]);
 
-  const handleConfirmLockProposal = () => {
-    if (!selectedReport) return;
-    if (!proposalNote.trim()) {
-      toast.error("Vui lòng nhập căn cứ vi phạm để Quản trị viên xét duyệt khóa tài khoản.", "Thiếu căn cứ đề xuất");
+  useEffect(() => {
+    if (!selectedId) {
+      setDetail(null);
+      setDetailEtag("");
+      setLoadingDetail(false);
+      return;
+    }
+    const request = new AbortController();
+    void fetchDetail(selectedId, request.signal);
+    return () => request.abort();
+  }, [fetchDetail, selectedId, detailRefresh]);
+
+  const handleDecision = async (ketLuan: KetLuanBaoCao) => {
+    if (submitting || !detail || detail.id !== selectedId) return;
+    const trimmedReason = decisionReason.trim();
+    if (!trimmedReason) {
+      toast.error("Vui lòng nhập lý do kết luận báo cáo.", "Thiếu lý do quyết định");
+      return;
+    }
+    const phienBanId = detail.phienBanDaDuyetId || detail.phienBanThamChieuId;
+    if (!phienBanId) {
+      toast.error("Thiếu mã phiên bản đã duyệt của tin để đối chiếu.", "Dữ liệu không hợp lệ");
       return;
     }
 
-    setReports((prev) =>
-      prev.map((item) =>
-        item.id === selectedReport.id
-          ? {
-              ...item,
-              status: "da_go_tin",
-              lockProposalStatus: "cho_admin",
-              lockProposalNote: proposalNote.trim(),
-            }
-          : item
-      )
-    );
-    toast.warning(
-      `Đã gửi đề xuất khóa tài khoản ${selectedReport.ownerEmail} sang Quản trị viên xét duyệt.`,
-      "Đã gửi đề xuất khóa"
-    );
-    setProposalModalOpen(false);
-    setProposalNote("");
+    setSubmitting(true);
+    try {
+      const result = await submitReportDecision(
+        detail.id,
+        {
+          phienBanDaDuyetDaXemId: phienBanId,
+          ketLuan,
+          lyDo: trimmedReason,
+        },
+        { ifMatch: detailEtag || detail.phienBanCapNhatTin },
+      );
+
+      setLockEligibleReportId(result.coTheDeXuatKhoa ? result.baoCaoId : null);
+
+      if (result.trangThaiBaoCao === "da_dong") {
+        toast.info(
+          "Tin đăng đã được chủ tin xóa trước đó. Báo cáo đã tự động đóng.",
+          "Báo cáo đã đóng",
+        );
+      } else if (result.trangThaiBaoCao === "da_xac_nhan") {
+        toast.success(
+          result.coTheDeXuatKhoa
+            ? "Đã gỡ tin vi phạm. Chủ tin đã đủ điều kiện để đề xuất khóa tài khoản."
+            : "Đã xác nhận vi phạm và gỡ tin khỏi trang công khai.",
+          "Đã gỡ tin vi phạm",
+        );
+      } else {
+        toast.info("Đã bác bỏ báo cáo. Tin đăng được giữ nguyên hiển thị.", "Đã bác bỏ báo cáo");
+      }
+
+      setListRefresh((value) => value + 1);
+      setDetailRefresh((value) => value + 1);
+    } catch (err) {
+      const maLoi = (err as Partial<ApiErrorResponse> | null)?.code;
+      if (maLoi === "PHIEN_BAN_CU") {
+        toast.warning(
+          "Tin đăng vừa có phiên bản duyệt mới. Hệ thống đang tải lại hồ sơ mới nhất.",
+          "Phiên bản tin đã thay đổi",
+        );
+        setDetailRefresh((value) => value + 1);
+      } else if (maLoi === "BAO_CAO_DA_XU_LY") {
+        toast.warning(
+          "Báo cáo này đã được kiểm duyệt viên khác xử lý trước đó.",
+          "Báo cáo đã xử lý",
+        );
+        setListRefresh((value) => value + 1);
+        setDetailRefresh((value) => value + 1);
+      } else {
+        toast.error(
+          getApiErrorMessage(err, "Không thể gửi quyết định xử lý báo cáo."),
+          "Lỗi xử lý báo cáo",
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div>
       <div className="staff-page-header">
         <div className="staff-page-title-group">
-          <h1>Xử lý báo cáo vi phạm & Đề xuất khóa</h1>
+          <h1>Xử lý báo cáo vi phạm</h1>
           <p>
-            Xác minh báo cáo phản ánh từ người dùng, gỡ tin vi phạm quy chuẩn và gửi đề xuất khóa tài khoản tái phạm lên Quản trị viên.
+            Xác minh báo cáo phản ánh từ người dùng theo đúng phiên bản đã duyệt gần nhất và gỡ tin vi phạm quy chuẩn.
           </p>
         </div>
       </div>
 
-      {/* Sub-tabs lọc nhanh */}
       <div className="staff-subtabs">
-        <button
-          type="button"
-          className={`staff-subtab-btn ${statusFilter === "ALL" ? "active" : ""}`}
-          onClick={() => setStatusFilter("ALL")}
-        >
-          Tất cả báo cáo ({reports.length})
-        </button>
-        <button
-          type="button"
-          className={`staff-subtab-btn ${statusFilter === "cho_xu_ly" ? "active" : ""}`}
-          onClick={() => setStatusFilter("cho_xu_ly")}
-        >
-          Chờ xử lý ({reports.filter((r) => r.status === "cho_xu_ly").length})
-        </button>
-        <button
-          type="button"
-          className={`staff-subtab-btn ${statusFilter === "da_go_tin" ? "active" : ""}`}
-          onClick={() => setStatusFilter("da_go_tin")}
-        >
-          Đã gỡ tin vi phạm ({reports.filter((r) => r.status === "da_go_tin").length})
-        </button>
-        <button
-          type="button"
-          className={`staff-subtab-btn ${statusFilter === "cho_admin" ? "active" : ""}`}
-          onClick={() => setStatusFilter("cho_admin")}
-        >
-          Đã đề xuất khóa gửi Quản trị viên ({reports.filter((r) => r.lockProposalStatus === "cho_admin").length})
-        </button>
+        {(["cho_xu_ly", "da_xac_nhan", "da_bac_bo", "da_dong"] as TrangThaiBaoCaoKdv[]).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            className={`staff-subtab-btn ${statusFilter === tab ? "active" : ""}`}
+            disabled={submitting}
+            onClick={() => {
+              if (tab === statusFilter) return;
+              setSelectedId(null);
+              setLoadingList(true);
+              setStatusFilter(tab);
+            }}
+          >
+            {statusLabels[tab].text}
+            {statusFilter === tab && !loadingList ? ` (${totalCount})` : ""}
+          </button>
+        ))}
       </div>
 
       <div className="staff-split-grid">
-        {/* Cột trái: Danh sách báo cáo */}
         <div className="staff-card">
           <div className="staff-card-header">
             <div>
@@ -184,63 +234,73 @@ export function ReportHandlingPage() {
           </div>
 
           <div className="staff-table-wrap">
-            <table className="staff-table">
-              <thead>
-                <tr>
-                  <th>Mã BC / Tin</th>
-                  <th>Nhóm vi phạm & Chủ tin</th>
-                  <th>Trạng thái xử lý</th>
-                  <th>Đề xuất khóa</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredReports.map((r) => (
-                  <tr
-                    key={r.id}
-                    className={selectedReport?.id === r.id ? "selected-row" : ""}
-                    onClick={() => setSelectedId(r.id)}
-                    style={{ cursor: "pointer" }}
-                  >
-                    <td>
-                      <div style={{ fontWeight: 700 }}>{r.id}</div>
-                      <div style={{ fontSize: "0.75rem", color: "#0f3d32", fontWeight: 600 }}>{r.listingId}</div>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600, color: "#0f172a" }}>{r.category}</div>
-                      <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                        Chủ tin: {r.ownerEmail} ({r.priorViolationCount} lần vi phạm)
-                      </div>
-                    </td>
-                    <td>
-                      {r.status === "cho_xu_ly" && <span className="staff-badge amber">Chờ xử lý</span>}
-                      {r.status === "da_go_tin" && <span className="staff-badge red">Đã gỡ do vi phạm</span>}
-                      {r.status === "da_bac_bo" && <span className="staff-badge slate">Đã bác bỏ</span>}
-                    </td>
-                    <td>
-                      {r.lockProposalStatus === "cho_admin" ? (
-                        <span className="staff-badge purple">Chờ Quản trị viên duyệt</span>
-                      ) : (
-                        <span style={{ fontSize: "0.78rem", color: "#94a3b8" }}>Chưa đề xuất</span>
-                      )}
-                    </td>
+            {loadingList ? (
+              <div style={{ padding: "1.25rem", color: "#64748b", fontSize: "0.9rem" }}>
+                Đang tải danh sách báo cáo...
+              </div>
+            ) : reports.length === 0 ? (
+              <div style={{ padding: "1.25rem", color: "#64748b", fontSize: "0.9rem" }}>
+                Không có báo cáo nào ở trạng thái {statusLabels[statusFilter].text.toLowerCase()}.
+              </div>
+            ) : (
+              <table className="staff-table">
+                <thead>
+                  <tr>
+                    <th>Mã BC / Tin</th>
+                    <th>Lý do & Thời điểm</th>
+                    <th>Trạng thái</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {reports.map((r) => {
+                    const badge = statusLabels[r.trangThai] ?? statusLabels.cho_xu_ly;
+                    return (
+                      <tr
+                        key={r.id}
+                        className={selectedId === r.id ? "selected-row" : ""}
+                        onClick={() => {
+                          if (!submitting) setSelectedId(r.id);
+                        }}
+                        style={{ cursor: "pointer" }}
+                      >
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{r.id.slice(0, 8)}</div>
+                          <div style={{ fontSize: "0.78rem", color: "#0f3d32", fontWeight: 600 }}>
+                            {r.tieuDeTin || r.tinId.slice(0, 8)}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600, color: "#0f172a" }}>{r.lyDo}</div>
+                          <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                            Gửi lúc: {formatDateTime(r.guiLuc)}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`staff-badge ${badge.badgeClass}`}>{badge.text}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
 
-        {/* Cột phải: Chi tiết báo cáo & Quyết định của KDV */}
         <div className="staff-card">
-          {selectedReport ? (
+          {selectedId && (loadingDetail || (detail && detail.id !== selectedId)) ? (
+            <div style={{ padding: "1.25rem", color: "#64748b", fontSize: "0.9rem" }}>
+              Đang tải chi tiết báo cáo...
+            </div>
+          ) : selectedId && detail ? (
             <>
               <div className="staff-card-header">
                 <div>
                   <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#dc2626" }}>
-                    HỒ SƠ BÁO CÁO VI PHẠM • {selectedReport.id}
+                    HỒ SƠ BÁO CÁO VI PHẠM • {detail.id}
                   </span>
                   <h3 className="staff-card-title" style={{ marginTop: "4px" }}>
-                    {selectedReport.listingTitle}
+                    {detail.phienBanDaDuyetGanNhat?.tieuDe || `Tin ${detail.tinId}`}
                   </h3>
                 </div>
               </div>
@@ -260,28 +320,27 @@ export function ReportHandlingPage() {
                 >
                   <div>
                     <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Mã tin bị báo cáo</div>
-                    <div style={{ fontWeight: 700, color: "#0f3d32" }}>{selectedReport.listingId}</div>
+                    <div style={{ fontWeight: 700, color: "#0f3d32" }}>{detail.tinId}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Trạng thái tin hiện tại</div>
+                    <div style={{ fontWeight: 600 }}>{detail.trangThaiTin}</div>
                   </div>
                   <div>
                     <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Thời điểm gửi báo cáo</div>
-                    <div style={{ fontWeight: 600 }}>{selectedReport.createdAt}</div>
+                    <div style={{ fontWeight: 600 }}>{formatDateTime(detail.guiLuc)}</div>
                   </div>
                   <div>
-                    <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Tài khoản người đăng tin</div>
-                    <div style={{ fontWeight: 700 }}>{selectedReport.ownerName}</div>
-                    <div style={{ fontSize: "0.78rem", color: "#475569" }}>{selectedReport.ownerEmail}</div>
-                  </div>
-                  <div>
-                    <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Lịch sử vi phạm của chủ tin</div>
-                    <div style={{ fontWeight: 700, color: "#dc2626" }}>
-                      {selectedReport.priorViolationCount} lần vi phạm đã xác nhận
+                    <div style={{ color: "#64748b", fontSize: "0.75rem" }}>Phiên bản đã duyệt tham chiếu</div>
+                    <div style={{ fontWeight: 600 }}>
+                      {detail.phienBanDaDuyetId ? detail.phienBanDaDuyetId.slice(0, 8) : "Không có"}
                     </div>
                   </div>
                 </div>
 
                 <div>
                   <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#334155", marginBottom: "4px" }}>
-                    Bằng chứng & Mô tả từ người báo cáo ({selectedReport.reporterEmail})
+                    Nội dung phản ánh từ người báo cáo
                   </div>
                   <div
                     style={{
@@ -294,11 +353,74 @@ export function ReportHandlingPage() {
                       lineHeight: 1.5,
                     }}
                   >
-                    <strong>[{selectedReport.category}]:</strong> {selectedReport.evidenceNote}
+                    <strong>[{detail.lyDo}]:</strong> {detail.moTa || "Không có mô tả bổ sung."}
                   </div>
                 </div>
 
-                {selectedReport.lockProposalStatus === "cho_admin" && (
+                {detail.anhBangChung.length > 0 && (
+                  <div>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#334155", marginBottom: "6px" }}>
+                      Ảnh bằng chứng ({detail.anhBangChung.length})
+                    </div>
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      {detail.anhBangChung.map((img) => (
+                        <img
+                          key={img.id}
+                          src={reportImageContentUrl(img.id)}
+                          alt={`Bằng chứng ${img.thuTu}`}
+                          style={{
+                            width: "96px",
+                            height: "72px",
+                            objectFit: "cover",
+                            borderRadius: "6px",
+                            border: "1px solid #cbd5e1",
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {detail.phienBanDaDuyetGanNhat && (
+                  <div>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#334155", marginBottom: "6px" }}>
+                      Phiên bản đã duyệt gần nhất của tin
+                    </div>
+                    <div
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: "8px",
+                        padding: "0.85rem",
+                        fontSize: "0.84rem",
+                        color: "#334155",
+                      }}
+                    >
+                      <div><strong>Địa chỉ:</strong> {detail.phienBanDaDuyetGanNhat.diaChi}</div>
+                      <div style={{ marginTop: "4px" }}>{detail.phienBanDaDuyetGanNhat.moTa}</div>
+                      {detail.phienBanDaDuyetGanNhat.anh.length > 0 && (
+                        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "8px" }}>
+                          {detail.phienBanDaDuyetGanNhat.anh.map((img) => (
+                            <img
+                              key={img.id}
+                              src={moderationReportImageContentUrl(detail.id, img.id)}
+                              alt={`Ảnh tin đã duyệt ${img.thuTu}`}
+                              style={{
+                                width: "96px",
+                                height: "72px",
+                                objectFit: "cover",
+                                borderRadius: "6px",
+                                border: "1px solid #cbd5e1",
+                              }}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {lockEligibleReportId === detail.id && (
                   <div
                     style={{
                       backgroundColor: "#f5f3ff",
@@ -309,115 +431,73 @@ export function ReportHandlingPage() {
                       color: "#5b21b6",
                     }}
                   >
-                    <strong>Đã chuyển đề xuất khóa tài khoản lên Quản trị viên:</strong>
-                    <div style={{ marginTop: "4px" }}>{selectedReport.lockProposalNote}</div>
+                    Chủ tin đã đủ điều kiện đề xuất khóa tài khoản theo chính sách vi phạm.
                   </div>
                 )}
 
-                <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", marginTop: "0.25rem" }}>
-                  <button
-                    type="button"
-                    className="staff-btn staff-btn-danger"
-                    onClick={() => handleRemoveViolatingPost(selectedReport)}
-                  >
-                    Gỡ tin vi phạm
-                  </button>
+                {detail.trangThai === "cho_xu_ly" ? (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="report-decision-reason"
+                        style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "6px" }}
+                      >
+                        Lý do kết luận (bắt buộc) *
+                      </label>
+                      <textarea
+                        id="report-decision-reason"
+                        rows={3}
+                        className="staff-textarea"
+                        value={decisionReason}
+                        onChange={(e) => setDecisionReason(e.target.value)}
+                        placeholder="Nhập lý do gỡ tin vi phạm hoặc lý do bác bỏ báo cáo..."
+                      />
+                    </div>
 
-                  <button
-                    type="button"
-                    className="staff-btn staff-btn-outline"
-                    onClick={() => handleDismissReport(selectedReport)}
-                  >
-                    Bác bỏ báo cáo
-                  </button>
+                    <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="staff-btn staff-btn-danger"
+                        disabled={submitting}
+                        onClick={() => void handleDecision("xac_nhan_vi_pham")}
+                      >
+                        Gỡ tin vi phạm
+                      </button>
 
-                  <button
-                    type="button"
-                    className="staff-btn staff-btn-warning"
-                    onClick={() => {
-                      setProposalNote(
-                        selectedReport.lockProposalNote ||
-                          `Tài khoản ${selectedReport.ownerEmail} đăng tin vi phạm (${selectedReport.category}), đã tái phạm ${selectedReport.priorViolationCount} lần. Đề xuất Quản trị viên khóa tài khoản.`
-                      );
-                      setProposalModalOpen(true);
+                      <button
+                        type="button"
+                        className="staff-btn staff-btn-outline"
+                        disabled={submitting}
+                        onClick={() => void handleDecision("bac_bo")}
+                      >
+                        Bác bỏ báo cáo
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div
+                    style={{
+                      backgroundColor: "#f1f5f9",
+                      borderRadius: "8px",
+                      padding: "0.85rem",
+                      fontSize: "0.84rem",
+                      color: "#334155",
                     }}
                   >
-                    Đề xuất khóa tài khoản
-                  </button>
-                </div>
+                    <strong>Kết quả xử lý:</strong> {statusLabels[detail.trangThai]?.text}
+                    {detail.lyDoQuyetDinh ? ` — ${detail.lyDoQuyetDinh}` : ""}
+                    {detail.lyDoDong ? ` (${detail.lyDoDong})` : ""}
+                  </div>
+                )}
               </div>
             </>
-          ) : null}
+          ) : (
+            <div style={{ padding: "1.25rem", color: "#64748b", fontSize: "0.9rem" }}>
+              Chọn một báo cáo ở cột bên trái để xem chi tiết.
+            </div>
+          )}
         </div>
       </div>
-
-      {/* Modal gửi đề xuất khóa tài khoản sang Quản trị viên */}
-      {proposalModalOpen && selectedReport && (
-        <div className="staff-modal-backdrop" role="dialog" aria-modal="true">
-          <div className="staff-modal">
-            <div className="staff-modal-header">
-              <h3>Đề xuất Quản trị viên khóa tài khoản</h3>
-              <button
-                type="button"
-                className="staff-btn staff-btn-outline staff-btn-sm"
-                onClick={() => setProposalModalOpen(false)}
-              >
-                Đóng
-              </button>
-            </div>
-            <div className="staff-modal-body">
-              <div style={{ fontSize: "0.85rem", color: "#334155", lineHeight: 1.5 }}>
-                Kiểm duyệt viên lập tờ trình đề xuất khóa đối với tài khoản vi phạm nhiều lần để chuyển sang danh sách chờ Quản trị viên phê duyệt.
-              </div>
-              <div
-                style={{
-                  backgroundColor: "#f8fafc",
-                  padding: "0.75rem",
-                  borderRadius: "8px",
-                  border: "1px solid #e2e8f0",
-                  fontSize: "0.84rem",
-                }}
-              >
-                <div>
-                  Tài khoản bị đề xuất khóa: <strong>{selectedReport.ownerName}</strong> ({selectedReport.ownerEmail})
-                </div>
-                <div>Số lần vi phạm ghi nhận: {selectedReport.priorViolationCount} lần</div>
-              </div>
-              <div>
-                <label
-                  htmlFor="lock-proposal-note"
-                  style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "6px" }}
-                >
-                  Tờ trình / Lý do đề xuất khóa gửi Quản trị viên *
-                </label>
-                <textarea
-                  id="lock-proposal-note"
-                  rows={4}
-                  className="staff-textarea"
-                  value={proposalNote}
-                  onChange={(e) => setProposalNote(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="staff-modal-footer">
-              <button
-                type="button"
-                className="staff-btn staff-btn-outline"
-                onClick={() => setProposalModalOpen(false)}
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                className="staff-btn staff-btn-warning"
-                onClick={handleConfirmLockProposal}
-              >
-                Gửi đề xuất khóa
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
