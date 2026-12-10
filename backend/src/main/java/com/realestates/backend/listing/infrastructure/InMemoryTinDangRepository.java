@@ -5,6 +5,7 @@ import com.realestates.backend.listing.domain.NoiDungTinDauVao;
 import com.realestates.backend.listing.domain.QuyTacQuanLyTin;
 import com.realestates.backend.listing.domain.TinDangRepository;
 import com.realestates.backend.listing.dto.TinGhiKetQua;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -398,41 +399,58 @@ public class InMemoryTinDangRepository implements TinDangRepository {
         return tinTheoId.values().stream()
                 .filter(t -> chuId.equals(t.chuId()) && !TRANG_THAI_DA_XOA.equals(t.trangThai()))
                 .sorted((a, b) -> b.ngayDang().compareTo(a.ngayDang()))
-                .map(t -> {
-                    PhienBanLuuTru pb = phienBanTheoId.get(t.phienBanHienTaiId());
-                    if (pb == null) return null;
-                    java.math.BigDecimal viDo = null;
-                    java.math.BigDecimal kinhDo = null;
-                    try {
-                        viDo = new java.math.BigDecimal(pb.noiDung().viDo());
-                        kinhDo = new java.math.BigDecimal(pb.noiDung().kinhDo());
-                    } catch (Exception ignored) {
-                    }
-                    return new DuLieuTinCuaToi(
-                            t.id(),
-                            t.phienBanHienTaiId(),
-                            t.trangThai(),
-                            t.phienBanCapNhat(),
-                            t.ngayDang(),
-                            pb.soPhienBan(),
-                            pb.noiDung().tieuDe(),
-                            pb.noiDung().moTa(),
-                            pb.noiDung().loaiGiaoDich().getGiaTri(),
-                            pb.noiDung().loaiBds().getGiaTri(),
-                            pb.noiDung().giaGoc(),
-                            pb.noiDung().donViGia().getGiaTri(),
-                            pb.noiDung().dienTichM2(),
-                            pb.noiDung().diaChi(),
-                            pb.noiDung().khuVuc(),
-                            viDo,
-                            kinhDo,
-                            pb.ketQuaKiemDuyet(),
-                            null,
-                            pb.anhIds()
-                    );
-                })
+                .map(this::anhXaTinCuaToi)
                 .filter(Objects::nonNull)
                 .toList();
+    }
+
+    @Override
+    public synchronized Optional<DuLieuTinCuaToi> docTinCuaChuTheoId(UUID chuId, UUID tinId) {
+        if (chuId == null || tinId == null) {
+            return Optional.empty();
+        }
+        TinLuuTru tin = tinTheoId.get(tinId);
+        if (tin == null || !chuId.equals(tin.chuId())) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(anhXaTinCuaToi(tin));
+    }
+
+    private DuLieuTinCuaToi anhXaTinCuaToi(TinLuuTru tin) {
+        PhienBanLuuTru pb = phienBanTheoId.get(tin.phienBanHienTaiId());
+        if (pb == null) {
+            return null;
+        }
+        BigDecimal viDo = null;
+        BigDecimal kinhDo = null;
+        try {
+            viDo = new BigDecimal(pb.noiDung().viDo());
+            kinhDo = new BigDecimal(pb.noiDung().kinhDo());
+        } catch (NumberFormatException | NullPointerException ignored) {
+        }
+        return new DuLieuTinCuaToi(
+                tin.id(),
+                tin.phienBanHienTaiId(),
+                tin.trangThai(),
+                tin.phienBanCapNhat(),
+                tin.ngayDang(),
+                pb.soPhienBan(),
+                pb.noiDung().tieuDe(),
+                pb.noiDung().moTa(),
+                pb.noiDung().loaiGiaoDich().getGiaTri(),
+                pb.noiDung().loaiBds().getGiaTri(),
+                pb.noiDung().giaGoc(),
+                pb.noiDung().donViGia().getGiaTri(),
+                pb.noiDung().dienTichM2(),
+                pb.noiDung().diaChi(),
+                pb.noiDung().khuVuc(),
+                viDo,
+                kinhDo,
+                pb.ketQuaKiemDuyet(),
+                null,
+                pb.anhIds(),
+                null
+        );
     }
 
     public synchronized List<TinLuuTru> docTatCaTin() {

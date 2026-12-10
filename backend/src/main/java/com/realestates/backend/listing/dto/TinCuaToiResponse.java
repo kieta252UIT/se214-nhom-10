@@ -26,7 +26,8 @@ public record TinCuaToiResponse(
         long phienBanCapNhat,
         Instant ngayDang,
         List<UUID> anhIds,
-        String anhDaiDienUrl
+        String anhDaiDienUrl,
+        String lyDoNgungHienThi
 ) {
     public static TinCuaToiResponse fromDuLieu(DuLieuTinCuaToi duLieu) {
         List<UUID> anhIds = duLieu.anhIds() != null ? duLieu.anhIds() : List.of();
@@ -51,7 +52,8 @@ public record TinCuaToiResponse(
                 duLieu.phienBanCapNhat(),
                 duLieu.ngayDang(),
                 anhIds,
-                anhDaiDien
+                anhDaiDien,
+                duLieu.lyDoNgungHienThi()
         );
     }
 }

@@ -97,7 +97,8 @@ public interface TinDangRepository {
             java.math.BigDecimal kinhDo,
             String ketQuaKiemDuyet,
             String lyDoTuChoi,
-            List<UUID> anhIds
+            List<UUID> anhIds,
+            String lyDoNgungHienThi
     ) {
     }
 
@@ -136,4 +137,6 @@ public interface TinDangRepository {
     TinGhiKetQua xoaTinTrongTransaction(DuLieuXoaTin duLieu);
 
     List<DuLieuTinCuaToi> docDanhSachTinCuaChu(UUID chuId);
+
+    Optional<DuLieuTinCuaToi> docTinCuaChuTheoId(UUID chuId, UUID tinId);
 }
