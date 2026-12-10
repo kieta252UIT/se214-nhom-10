@@ -56,6 +56,46 @@
       "name": "app.security.csrf-cookie-name",
       "type": "java.lang.String",
       "description": "Tên cookie CSRF."
+    },
+    {
+      "name": "app.payment.mode",
+      "type": "java.lang.String",
+      "description": "Chế độ cổng thanh toán (mo_phong cho giả lập có nhãn [MÔ PHỎNG] khi OPEN-01 chưa chốt, hoặc unconfigured cho fail-closed).",
+      "defaultValue": "mo_phong"
+    },
+    {
+      "name": "app.payment.provider-code",
+      "type": "java.lang.String",
+      "description": "Mã định danh nhà cung cấp cổng thanh toán.",
+      "defaultValue": "cong_mo_phong_se214"
+    },
+    {
+      "name": "app.payment.webhook-secret",
+      "type": "java.lang.String",
+      "description": "Khóa bí mật HMAC-SHA256 dùng để ký và xác minh chữ ký thông báo callback từ cổng thanh toán."
+    },
+    {
+      "name": "app.payment.previous-webhook-secret",
+      "type": "java.lang.String",
+      "description": "Khóa bí mật HMAC-SHA256 cũ tùy chọn phục vụ xoay khóa (secret rotation) không gián đoạn."
+    },
+    {
+      "name": "app.payment.simulator-base-url",
+      "type": "java.lang.String",
+      "description": "URL gốc gắn nhãn mô phỏng dùng tạo đường dẫn phiên thanh toán giả lập.",
+      "defaultValue": "https://localhost/mo-phong-cong-thanh-toan"
+    },
+    {
+      "name": "app.payment.signature-max-future-skew-seconds",
+      "type": "java.lang.Long",
+      "description": "Giới hạn lệch đồng hồ tương lai tối đa (giây) khi kiểm tra X-Payment-Timestamp.",
+      "defaultValue": 300
+    },
+    {
+      "name": "app.payment.signature-max-age-seconds",
+      "type": "java.lang.Long",
+      "description": "Tuổi tối đa của chữ ký callback (giây); 0 để không chặn webhook đến muộn/retry theo AC-11.3.",
+      "defaultValue": 0
     }
   ]
 }
