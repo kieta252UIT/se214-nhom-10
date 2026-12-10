@@ -1,12 +1,16 @@
 package com.realestates.backend.report.domain;
 
 import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
+import com.realestates.backend.auth.domain.TaiKhoan;
+import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
+import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
 import com.realestates.backend.listing.domain.AnhTinTruyCap;
 import com.realestates.backend.report.dto.BaoCaoChoKdvResponse;
 import com.realestates.backend.report.dto.KetQuaQuyetDinhBaoCaoResponse;
 import com.realestates.backend.report.dto.TomTatBaoCaoChoKdvResponse;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,8 +35,31 @@ public interface KiemDuyetBaoCaoRepository {
             String ketLuan,
             String lyDo,
             String maYDinh,
-            String duLieuBam
+            String duLieuBam,
+            Map<UUID, TaiKhoan> taiKhoanDaKhoa
     ) {
+        public DuLieuQuyetDinhBaoCao {
+            taiKhoanDaKhoa = taiKhoanDaKhoa == null ? Map.of() : Map.copyOf(taiKhoanDaKhoa);
+        }
+
+        public DuLieuQuyetDinhBaoCao(
+                PrincipalPhienHienTai nguoiXuLy,
+                UUID baoCaoId,
+                UUID phienBanDaDuyetDaXemId,
+                long phienBanCapNhatDaXem,
+                String ketLuan,
+                String lyDo,
+                String maYDinh,
+                String duLieuBam
+        ) {
+            this(nguoiXuLy, baoCaoId, phienBanDaDuyetDaXemId, phienBanCapNhatDaXem, ketLuan, lyDo, maYDinh, duLieuBam, Map.of());
+        }
+    }
+
+    static boolean chuTinDuDieuKienDeXuatKhoa(TaiKhoan chuTin) {
+        return chuTin != null
+                && chuTin.getTrangThai() == TrangThaiTaiKhoan.HOAT_DONG
+                && chuTin.getVaiTro() != VaiTroTaiKhoan.QUAN_TRI_VIEN;
     }
 
     enum LoaiLoiXuLyBaoCao {

@@ -329,6 +329,44 @@ class PostgreSqlKiemDuyetBaoCaoTests {
         assertThat(ht.dem("SELECT COUNT(*) FROM se214.thong_bao WHERE bao_cao_id = ?", baoCao)).isEqualTo(1);
     }
 
+    @Test
+    void chuTinBiKhoaHoacQuanTriVienTraCoTheDeXuatKhoaFalse() throws Exception {
+        TinCho tin1 = ht.taoTinDaDuyet(chu, kdv);
+        TinCho tin2 = ht.taoTinDaDuyet(chu, kdv);
+        TinCho tin3 = ht.taoTinDaDuyet(chu, kdv);
+        UUID bc1 = baoCao(tin1);
+        UUID bc2 = baoCao(tin2);
+        UUID bc3 = baoCao(tin3);
+
+        xacNhan(tin1, bc1, "locked-1", false);
+        xacNhan(tin2, bc2, "locked-2", false);
+        db.update("UPDATE se214.tai_khoan SET trang_thai = 'bi_khoa' WHERE id = ?", chu.taiKhoan().getId());
+        xacNhan(tin3, bc3, "locked-3", false);
+
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.bao_cao_vi_pham WHERE id = ? AND trang_thai = 'da_xac_nhan'",
+                bc3)).isEqualTo(1);
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_vi_pham WHERE chu_tin_id = ?",
+                chu.taiKhoan().getId())).isEqualTo(3);
+
+        TaiKhoanSession chuAdmin = ht.taoTaiKhoan(VaiTroTaiKhoan.NGUOI_DUNG);
+        TinCho adminTin1 = ht.taoTinDaDuyet(chuAdmin, kdv);
+        TinCho adminTin2 = ht.taoTinDaDuyet(chuAdmin, kdv);
+        TinCho adminTin3 = ht.taoTinDaDuyet(chuAdmin, kdv);
+        UUID adminBc1 = baoCao(adminTin1);
+        UUID adminBc2 = baoCao(adminTin2);
+        UUID adminBc3 = baoCao(adminTin3);
+
+        xacNhan(adminTin1, adminBc1, "admin-1", false);
+        xacNhan(adminTin2, adminBc2, "admin-2", false);
+        db.update("UPDATE se214.tai_khoan SET vai_tro = 'quan_tri_vien' WHERE id = ?", chuAdmin.taiKhoan().getId());
+        xacNhan(adminTin3, adminBc3, "admin-3", false);
+
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.bao_cao_vi_pham WHERE id = ? AND trang_thai = 'da_xac_nhan'",
+                adminBc3)).isEqualTo(1);
+        assertThat(ht.dem("SELECT COUNT(*) FROM se214.su_kien_vi_pham WHERE chu_tin_id = ?",
+                chuAdmin.taiKhoan().getId())).isEqualTo(3);
+    }
+
     private UUID baoCao(TinCho tin) {
         UUID id = UUID.randomUUID();
         db.update("""

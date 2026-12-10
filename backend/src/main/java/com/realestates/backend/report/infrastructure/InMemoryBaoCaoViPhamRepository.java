@@ -13,6 +13,7 @@ import com.realestates.backend.report.dto.BaoCaoGhiKetQua;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,7 +42,11 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository {
             String trangThai,
             Instant guiLuc,
             String lyDoDong,
-            Instant dongLuc
+            Instant dongLuc,
+            UUID phienBanKetLuanId,
+            UUID nguoiXuLyId,
+            Instant xuLyLuc,
+            String lyDoQuyetDinh
     ) {
         public BaoCaoLuuTru(
                 UUID id,
@@ -53,7 +58,22 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository {
                 String trangThai,
                 Instant guiLuc
         ) {
-            this(id, tinId, nguoiGuiId, phienBanThamChieuId, lyDo, moTa, trangThai, guiLuc, null, null);
+            this(id, tinId, nguoiGuiId, phienBanThamChieuId, lyDo, moTa, trangThai, guiLuc, null, null, null, null, null, null);
+        }
+
+        public BaoCaoLuuTru(
+                UUID id,
+                UUID tinId,
+                UUID nguoiGuiId,
+                UUID phienBanThamChieuId,
+                String lyDo,
+                String moTa,
+                String trangThai,
+                Instant guiLuc,
+                String lyDoDong,
+                Instant dongLuc
+        ) {
+            this(id, tinId, nguoiGuiId, phienBanThamChieuId, lyDo, moTa, trangThai, guiLuc, lyDoDong, dongLuc, null, null, null, null);
         }
     }
 
@@ -300,7 +320,35 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository {
         return soLuongDong;
     }
 
-    // Các phương thức hỗ trợ fixture kiểm thử in-memory
+    // Các phương thức dùng chung với InMemoryKiemDuyetBaoCaoRepository và fixture kiểm thử
+    public synchronized List<BaoCaoLuuTru> layTatCaBaoCao() {
+        return List.copyOf(baoCaoTheoId.values());
+    }
+
+    public synchronized Optional<BaoCaoLuuTru> timBaoCaoTheoId(UUID baoCaoId) {
+        return baoCaoId == null ? Optional.empty() : Optional.ofNullable(baoCaoTheoId.get(baoCaoId));
+    }
+
+    public synchronized void capNhatBaoCao(BaoCaoLuuTru baoCao) {
+        Objects.requireNonNull(baoCao, "baoCao không được null");
+        baoCaoTheoId.put(baoCao.id(), baoCao);
+    }
+
+    public synchronized List<AnhBangChungLuuTru> layAnhBangChungTheoBaoCao(UUID baoCaoId) {
+        if (baoCaoId == null) {
+            return List.of();
+        }
+        return anhBangChungTheoId.values().stream()
+                .filter(a -> baoCaoId.equals(a.baoCaoId()) && MaTranQuyenSprint2.ANH_DA_GAN.equals(a.trangThai()))
+                .sorted(Comparator.comparing(AnhBangChungLuuTru::thuTu, Comparator.nullsLast(Integer::compareTo)))
+                .toList();
+    }
+
+    public synchronized void ghiAuditBaoCao(AuditBaoCaoLuuTru audit) {
+        Objects.requireNonNull(audit, "audit không được null");
+        auditTheoId.put(audit.id(), audit);
+    }
+
     public synchronized UUID luuAnhBangChungTamChoTest(UUID nguoiTaiId) {
         UUID anhId = UUID.randomUUID();
         anhBangChungTheoId.put(anhId, new AnhBangChungLuuTru(
