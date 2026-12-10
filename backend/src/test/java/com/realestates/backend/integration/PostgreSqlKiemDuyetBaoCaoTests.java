@@ -342,13 +342,66 @@ class PostgreSqlKiemDuyetBaoCaoTests {
         return db.queryForObject("SELECT id FROM se214.anh_tin WHERE phien_ban_tin_id = ?", UUID.class, phienBanId);
     }
 
+    @Test
+    void chinhChuXemLyDoGoViPhamVaChanNguoiKhac() throws Exception {
+        TinCho tin = ht.taoTinDaDuyet(chu, kdv);
+        UUID baoCao = baoCao(tin);
+        String lyDoGo = "Tin rao sai gia thuc te sau khi doi chieu";
+
+        quyetDinh(kdv, baoCao, tin.phienBanId(), XAC_NHAN, lyDoGo, ht.etag(tin.tinId()), "go-xem-ly-do")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trangThaiTin").value("bi_go_vi_pham"));
+
+        mvc.perform(get("/api/me/listings").cookie(cookie(chu)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(tin.tinId().toString()))
+                .andExpect(jsonPath("$[0].trangThai").value("bi_go_vi_pham"))
+                .andExpect(jsonPath("$[0].lyDoNgungHienThi").value(lyDoGo));
+
+        mvc.perform(get("/api/me/listings/{id}", tin.tinId()).cookie(cookie(chu)))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(kq -> assertThat(kq.getResponse().getHeaders(HttpHeaders.VARY)).contains(HttpHeaders.COOKIE))
+                .andExpect(jsonPath("$.id").value(tin.tinId().toString()))
+                .andExpect(jsonPath("$.trangThai").value("bi_go_vi_pham"))
+                .andExpect(jsonPath("$.lyDoNgungHienThi").value(lyDoGo));
+
+        mvc.perform(get("/api/me/listings/{id}", tin.tinId()).cookie(cookie(nguoiGui)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_TIM_THAY"));
+
+        mvc.perform(get("/api/me/listings/{id}", tin.tinId()).cookie(cookie(kdv)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+
+        mvc.perform(get("/api/me/listings/{id}", tin.tinId()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.maLoi").value("CHUA_DANG_NHAP"));
+
+        mvc.perform(get("/api/me/listings/{id}", UUID.randomUUID()).cookie(cookie(chu)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_TIM_THAY"));
+
+        TinCho tinDaXoa = ht.taoTinDaDuyet(chu, kdv);
+        ht.xoaTin(chu, tinDaXoa.tinId());
+        mvc.perform(get("/api/me/listings/{id}", tinDaXoa.tinId()).cookie(cookie(chu)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(tinDaXoa.tinId().toString()))
+                .andExpect(jsonPath("$.trangThai").value("da_xoa"));
+        mvc.perform(get("/api/me/listings").cookie(cookie(chu)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(tin.tinId().toString()));
+    }
+
     private void kiemTraChiTiet(TinCho tin, UUID baoCao, String trangThaiTin) throws Exception {
         mvc.perform(get(REPORTS + "/{id}", baoCao).cookie(cookie(kdv)))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ETAG, ht.etag(tin.tinId())))
                 .andExpect(jsonPath("$.trangThaiTin").value(trangThaiTin))
                 .andExpect(jsonPath("$.phienBanDaDuyetId").value(tin.phienBanId().toString()))
-                .andExpect(jsonPath("$.phienBanDaDuyetGanNhat.id").value(tin.phienBanId().toString()));
+                .andExpect(jsonPath("$.phienBanDaDuyetGanNhat.id").value(tin.phienBanId().toString()))
+                .andExpect(jsonPath("$.phienBanDaDuyetGanNhat.anh[0].id").value(tin.anhId().toString()));
     }
 
     private void xacNhan(TinCho tin, UUID baoCao, String key, boolean coTheDeXuatKhoa) throws Exception {
