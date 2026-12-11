@@ -55,6 +55,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -172,7 +173,7 @@ class KiemDuyetBaoCaoInMemoryApiTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tongSo").value(2))
                 .andExpect(jsonPath("$.noiDung.length()").value(2))
-                .andExpect(jsonPath("$.noiDung[0].id").value(baoCaoId))
+                .andExpect(jsonPath("$.noiDung[*].id").value(Matchers.containsInAnyOrder(baoCaoId, baoCao2Id)))
                 .andExpect(jsonPath("$.noiDung[0].tinId").value(tin.tinId().toString()))
                 .andExpect(jsonPath("$.noiDung[0].trangThai").value("cho_xu_ly"));
 
