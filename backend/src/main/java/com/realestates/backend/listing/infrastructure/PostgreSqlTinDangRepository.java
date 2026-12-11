@@ -7,6 +7,8 @@ import com.realestates.backend.listing.domain.TinDangRepository;
 import com.realestates.backend.listing.dto.TinGhiKetQua;
 import java.math.BigDecimal;
 import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -804,18 +806,14 @@ public class PostgreSqlTinDangRepository implements TinDangRepository {
         }
     }
 
-    @Override
-    public List<DuLieuTinCuaToi> docDanhSachTinCuaChu(UUID chuId) {
-        if (chuId == null) {
-            return List.of();
-        }
-        String sql = """
+    private static final String SELECT_TIN_CUA_CHU = """
                 SELECT
                     t.id AS tin_id,
                     t.phien_ban_hien_tai_id,
                     t.trang_thai,
                     t.phien_ban_cap_nhat,
                     t.ngay_dang,
+                    t.ly_do_ngung_hien_thi,
                     p.so_phien_ban,
                     p.tieu_de,
                     p.mo_ta,
@@ -833,37 +831,57 @@ public class PostgreSqlTinDangRepository implements TinDangRepository {
                 FROM se214.tin_bat_dong_san t
                 JOIN se214.phien_ban_tin p ON t.id = p.tin_id AND t.phien_ban_hien_tai_id = p.id
                 WHERE t.chu_id = ?
+                """;
+
+    @Override
+    public List<DuLieuTinCuaToi> docDanhSachTinCuaChu(UUID chuId) {
+        if (chuId == null) {
+            return List.of();
+        }
+        String sql = SELECT_TIN_CUA_CHU + """
                   AND t.trang_thai <> 'da_xoa'
                 ORDER BY t.ngay_dang DESC, t.id DESC
                 """;
-        return jdbcTemplate.query(sql, (rs, rowNum) -> {
-            UUID phienBanId = rs.getObject("phien_ban_hien_tai_id", UUID.class);
-            List<UUID> anhIds = docAnhIdsCuaPhienBan(phienBanId);
-            Timestamp ngayDangSql = rs.getTimestamp("ngay_dang");
-            Instant ngayDang = ngayDangSql != null ? ngayDangSql.toInstant() : Instant.now();
-            return new DuLieuTinCuaToi(
-                    rs.getObject("tin_id", UUID.class),
-                    phienBanId,
-                    rs.getString("trang_thai"),
-                    rs.getLong("phien_ban_cap_nhat"),
-                    ngayDang,
-                    rs.getInt("so_phien_ban"),
-                    rs.getString("tieu_de"),
-                    rs.getString("mo_ta"),
-                    rs.getString("loai_giao_dich"),
-                    rs.getString("loai_bds"),
-                    rs.getBigDecimal("gia_goc"),
-                    rs.getString("don_vi_gia"),
-                    rs.getBigDecimal("dien_tich_m2"),
-                    rs.getString("dia_chi"),
-                    rs.getString("khu_vuc"),
-                    rs.getBigDecimal("vi_do"),
-                    rs.getBigDecimal("kinh_do"),
-                    rs.getString("ket_qua_kiem_duyet"),
-                    rs.getString("ly_do_tu_choi"),
-                    anhIds
-            );
-        }, chuId);
+        return jdbcTemplate.query(sql, this::anhXaTinCuaToi, chuId);
+    }
+
+    @Override
+    public Optional<DuLieuTinCuaToi> docTinCuaChuTheoId(UUID chuId, UUID tinId) {
+        if (chuId == null || tinId == null) {
+            return Optional.empty();
+        }
+        String sql = SELECT_TIN_CUA_CHU + " AND t.id = ?";
+        return jdbcTemplate.query(sql, this::anhXaTinCuaToi, chuId, tinId).stream().findFirst();
+    }
+
+    private DuLieuTinCuaToi anhXaTinCuaToi(ResultSet rs, int rowNum) throws SQLException {
+        UUID phienBanId = rs.getObject("phien_ban_hien_tai_id", UUID.class);
+        List<UUID> anhIds = docAnhIdsCuaPhienBan(phienBanId);
+        Timestamp ngayDangSql = rs.getTimestamp("ngay_dang");
+        Instant ngayDang = ngayDangSql != null ? ngayDangSql.toInstant() : Instant.now();
+        return new DuLieuTinCuaToi(
+                rs.getObject("tin_id", UUID.class),
+                phienBanId,
+                rs.getString("trang_thai"),
+                rs.getLong("phien_ban_cap_nhat"),
+                ngayDang,
+                rs.getInt("so_phien_ban"),
+                rs.getString("tieu_de"),
+                rs.getString("mo_ta"),
+                rs.getString("loai_giao_dich"),
+                rs.getString("loai_bds"),
+                rs.getBigDecimal("gia_goc"),
+                rs.getString("don_vi_gia"),
+                rs.getBigDecimal("dien_tich_m2"),
+                rs.getString("dia_chi"),
+                rs.getString("khu_vuc"),
+                rs.getBigDecimal("vi_do"),
+                rs.getBigDecimal("kinh_do"),
+                rs.getString("ket_qua_kiem_duyet"),
+                rs.getString("ly_do_tu_choi"),
+                anhIds,
+                rs.getString("ly_do_ngung_hien_thi")
+        );
     }
 
     private List<UUID> docAnhIdsCuaPhienBan(UUID phienBanId) {

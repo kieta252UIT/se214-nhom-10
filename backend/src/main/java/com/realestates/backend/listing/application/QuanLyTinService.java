@@ -3,6 +3,7 @@ package com.realestates.backend.listing.application;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.auth.domain.ThaoTacNghiepVu;
+import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
 import com.realestates.backend.auth.dto.FieldErrorItem;
 import com.realestates.backend.auth.exception.AccountLockedException;
 import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
@@ -86,6 +87,16 @@ public class QuanLyTinService {
         return tinDangRepository.docDanhSachTinCuaChu(nguoiDoc.getTaiKhoanId()).stream()
                 .map(TinCuaToiResponse::fromDuLieu)
                 .toList();
+    }
+
+    public TinCuaToiResponse layTinCuaToiTheoId(String rawSessionCookie, UUID tinId) {
+        PrincipalPhienHienTai nguoiDoc = permissionAndCsrfService.kiemTraPhienVaQuyenHienTai(rawSessionCookie);
+        if (nguoiDoc.getVaiTro() != VaiTroTaiKhoan.NGUOI_DUNG) {
+            throw new InsufficientPermissionException("Chỉ tài khoản Người dùng mới có thể xem tin cá nhân.");
+        }
+        return tinDangRepository.docTinCuaChuTheoId(nguoiDoc.getTaiKhoanId(), tinId)
+                .map(TinCuaToiResponse::fromDuLieu)
+                .orElseThrow(ListingNotFoundException::new);
     }
 
     public TinGhiKetQua suaTin(

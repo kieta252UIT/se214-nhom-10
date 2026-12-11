@@ -277,6 +277,10 @@ public final class KiemDuyetPgTestSupport {
             jdbcTemplate.execute("SET LOCAL session_replication_role = replica");
             jdbcTemplate.update("DELETE FROM se214.su_kien_goi WHERE goi_id IN (SELECT id FROM se214.goi_day_tin WHERE tin_id IN (" + tinCuaCacChu + "))", args);
             jdbcTemplate.update("DELETE FROM se214.goi_day_tin WHERE tin_id IN (" + tinCuaCacChu + ")", args);
+            String baoCaoCuaCacTin = "SELECT id FROM se214.bao_cao_vi_pham WHERE tin_id IN (" + tinCuaCacChu + ")";
+            jdbcTemplate.update("DELETE FROM se214.thong_bao WHERE bao_cao_id IN (" + baoCaoCuaCacTin + ")", args);
+            jdbcTemplate.update("DELETE FROM se214.anh_bang_chung WHERE bao_cao_id IN (" + baoCaoCuaCacTin + ")", args);
+            jdbcTemplate.update("DELETE FROM se214.su_kien_vi_pham WHERE tin_id IN (" + tinCuaCacChu + ")", args);
             jdbcTemplate.update("DELETE FROM se214.bao_cao_vi_pham WHERE tin_id IN (" + tinCuaCacChu + ")", args);
             jdbcTemplate.update("DELETE FROM se214.nhat_ky_kiem_toan WHERE tin_id IN (" + tinCuaCacChu + ")", args);
             jdbcTemplate.update("DELETE FROM se214.nhat_ky_kiem_toan WHERE nguoi_thuc_hien_id IN (" + placeholders + ")", args);

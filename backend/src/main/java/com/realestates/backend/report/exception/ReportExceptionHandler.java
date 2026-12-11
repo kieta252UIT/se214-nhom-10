@@ -42,4 +42,18 @@ public class ReportExceptionHandler {
                 request
         );
     }
+
+    @ExceptionHandler(ReportNotFoundException.class)
+    public ResponseEntity<LoiApiResponse> handleReportNotFound(
+            ReportNotFoundException ex,
+            HttpServletRequest request
+    ) {
+        return AuthExceptionHandler.buildErrorResponse(
+                HttpStatus.NOT_FOUND,
+                ex.getMaLoi(),
+                ex.getMessage(),
+                List.of(),
+                request
+        );
+    }
 }

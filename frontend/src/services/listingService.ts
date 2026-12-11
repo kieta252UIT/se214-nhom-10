@@ -263,6 +263,7 @@ export const listingService = {
             image: imageUrl,
             status,
             rejectionReason: item.lyDoTuChoi || undefined,
+            removalReason: item.lyDoNgungHienThi || undefined,
             phienBanHienTaiId: item.phienBanHienTaiId,
             phienBanCapNhat: item.phienBanCapNhat ?? 0,
             rawPayload: {
