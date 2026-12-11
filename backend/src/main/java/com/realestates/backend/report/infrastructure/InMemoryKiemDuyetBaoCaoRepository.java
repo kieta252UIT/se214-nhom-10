@@ -1,5 +1,9 @@
 package com.realestates.backend.report.infrastructure;
 
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.SuKienViPhamRow;
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.YeuCauKhoaRow;
+import com.realestates.backend.admin.infrastructure.InMemoryQuanTriTaiKhoanRepository;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
 import com.realestates.backend.auth.domain.TaiKhoan;
 import com.realestates.backend.auth.domain.TaiKhoanRepository;
@@ -66,6 +70,7 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
     private final InMemoryAnhTinRepository anhTinRepository;
     private final InMemoryGoiDayTinRepository goiDayTinRepository;
     private final TaiKhoanRepository taiKhoanRepository;
+    private final InMemoryQuanTriTaiKhoanRepository quanTriTaiKhoanRepository;
 
     private final ConcurrentMap<String, KetQuaYeuCauXuLyBaoCao> yeuCauXuLyTheoKhoa = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, SuKienViPhamLuuTru> suKienViPhamTheoTinId = new ConcurrentHashMap<>();
@@ -76,14 +81,16 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
             InMemoryTinDangRepository tinDangRepository,
             InMemoryAnhTinRepository anhTinRepository,
             ObjectProvider<InMemoryGoiDayTinRepository> goiDayTinRepositoryProvider,
-            ObjectProvider<TaiKhoanRepository> taiKhoanRepositoryProvider
+            ObjectProvider<TaiKhoanRepository> taiKhoanRepositoryProvider,
+            ObjectProvider<InMemoryQuanTriTaiKhoanRepository> quanTriTaiKhoanRepositoryProvider
     ) {
         this(
                 baoCaoViPhamRepository,
                 tinDangRepository,
                 anhTinRepository,
                 goiDayTinRepositoryProvider != null ? goiDayTinRepositoryProvider.getIfAvailable() : null,
-                taiKhoanRepositoryProvider != null ? taiKhoanRepositoryProvider.getIfAvailable() : null
+                taiKhoanRepositoryProvider != null ? taiKhoanRepositoryProvider.getIfAvailable() : null,
+                quanTriTaiKhoanRepositoryProvider != null ? quanTriTaiKhoanRepositoryProvider.getIfAvailable() : null
         );
     }
 
@@ -93,7 +100,7 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
             InMemoryAnhTinRepository anhTinRepository,
             InMemoryGoiDayTinRepository goiDayTinRepository
     ) {
-        this(baoCaoViPhamRepository, tinDangRepository, anhTinRepository, goiDayTinRepository, null);
+        this(baoCaoViPhamRepository, tinDangRepository, anhTinRepository, goiDayTinRepository, null, null);
     }
 
     public InMemoryKiemDuyetBaoCaoRepository(
@@ -102,6 +109,17 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
             InMemoryAnhTinRepository anhTinRepository,
             InMemoryGoiDayTinRepository goiDayTinRepository,
             TaiKhoanRepository taiKhoanRepository
+    ) {
+        this(baoCaoViPhamRepository, tinDangRepository, anhTinRepository, goiDayTinRepository, taiKhoanRepository, null);
+    }
+
+    public InMemoryKiemDuyetBaoCaoRepository(
+            InMemoryBaoCaoViPhamRepository baoCaoViPhamRepository,
+            InMemoryTinDangRepository tinDangRepository,
+            InMemoryAnhTinRepository anhTinRepository,
+            InMemoryGoiDayTinRepository goiDayTinRepository,
+            TaiKhoanRepository taiKhoanRepository,
+            InMemoryQuanTriTaiKhoanRepository quanTriTaiKhoanRepository
     ) {
         this.baoCaoViPhamRepository = Objects.requireNonNull(
                 baoCaoViPhamRepository, "baoCaoViPhamRepository không được null"
@@ -114,6 +132,7 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
         );
         this.goiDayTinRepository = goiDayTinRepository;
         this.taiKhoanRepository = taiKhoanRepository;
+        this.quanTriTaiKhoanRepository = quanTriTaiKhoanRepository;
     }
 
     @Override
@@ -246,6 +265,14 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
 
         Instant mocHienTai = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (TRANG_THAI_DA_DONG.equals(baoCao.trangThai()) && LY_DO_DONG_TIN_DA_XOA.equals(baoCao.lyDoDong())) {
+            baoCaoViPhamRepository.ghiThongBaoAnToan(
+                    baoCao.nguoiGuiId(),
+                    baoCao.id(),
+                    "bao_cao_dong_tin_xoa",
+                    "Báo cáo đã được đóng",
+                    "Tin đăng bạn báo cáo đã được chủ tin xóa trước khi kiểm duyệt viên xử lý.",
+                    mocHienTai
+            );
             KetQuaQuyetDinhBaoCaoResponse ketQua = new KetQuaQuyetDinhBaoCaoResponse(
                     baoCao.id(),
                     tin.id(),
@@ -279,6 +306,14 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
                     null
             );
             baoCaoViPhamRepository.capNhatBaoCao(baoCaoDong);
+            baoCaoViPhamRepository.ghiThongBaoAnToan(
+                    baoCao.nguoiGuiId(),
+                    baoCao.id(),
+                    "bao_cao_dong_tin_xoa",
+                    "Báo cáo đã được đóng",
+                    "Tin đăng bạn báo cáo đã được chủ tin xóa trước khi kiểm duyệt viên xử lý.",
+                    mocHienTai
+            );
             KetQuaQuyetDinhBaoCaoResponse ketQua = new KetQuaQuyetDinhBaoCaoResponse(
                     baoCao.id(),
                     tin.id(),
@@ -329,6 +364,14 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
                     mocHienTai,
                     duLieu.lyDo()
             ));
+            baoCaoViPhamRepository.ghiThongBaoAnToan(
+                    baoCao.nguoiGuiId(),
+                    baoCao.id(),
+                    "bao_cao_bac_bo",
+                    "Báo cáo vi phạm đã bị bác bỏ",
+                    "Kiểm duyệt viên đã xem xét và bác bỏ báo cáo của bạn. Lý do: " + duLieu.lyDo(),
+                    mocHienTai
+            );
             KetQuaQuyetDinhBaoCaoResponse ketQua = new KetQuaQuyetDinhBaoCaoResponse(
                     baoCao.id(),
                     tin.id(),
@@ -365,31 +408,75 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
         TinLuuTru tinSauXuLy = tin;
         if (!TRANG_THAI_TIN_BI_GO.equals(tin.trangThai())) {
             tinSauXuLy = tinDangRepository.goTinDoViPham(tin.id(), duLieu.lyDo());
-            ketThucGoiNeuCo(tin.id());
+            ketThucGoiNeuCo(tin.id(), kdvId, mocHienTai);
         }
 
         suKienViPhamTheoTinId.putIfAbsent(
                 tin.id(),
                 new SuKienViPhamLuuTru(UUID.randomUUID(), tin.id(), tin.chuId(), phienBanKetLuanId, mocHienTai)
         );
-        List<SuKienViPhamLuuTru> viPhamCuaChu = suKienViPhamTheoTinId.values().stream()
-                .filter(sk -> tin.chuId().equals(sk.chuTinId()))
-                .toList();
-        Instant mocViPhamMoiNhat = viPhamCuaChu.stream()
-                .map(SuKienViPhamLuuTru::thoiDiem)
-                .max(Instant::compareTo)
-                .orElse(null);
+        int soTinViPham;
+        Instant mocViPhamMoiNhat;
+        boolean coPhieuChoAdmin;
+        Instant mocTuChoiGanNhat;
+        if (quanTriTaiKhoanRepository != null) {
+            quanTriTaiKhoanRepository.ghiNhanSuKienViPhamNeuChuaCo(
+                    tin.chuId(),
+                    tin.id(),
+                    phienBanKetLuanId,
+                    mocHienTai,
+                    baoCao.id()
+            );
+            List<SuKienViPhamRow> viPhamCuaChu = quanTriTaiKhoanRepository
+                    .docSuKienViPhamCuaChuTinTrongGiaoDich(tin.chuId());
+            soTinViPham = viPhamCuaChu.size();
+            mocViPhamMoiNhat = viPhamCuaChu.stream()
+                    .map(SuKienViPhamRow::thoiDiem)
+                    .filter(Objects::nonNull)
+                    .max(Instant::compareTo)
+                    .orElse(null);
+            List<YeuCauKhoaRow> cacPhieuKhoa = quanTriTaiKhoanRepository
+                    .khoaCacYeuCauKhoaCuaTaiKhoanTrongGiaoDich(tin.chuId());
+            coPhieuChoAdmin = cacPhieuKhoa.stream()
+                    .anyMatch(y -> QuanTriTaiKhoanRepository.YEU_CAU_CHO_ADMIN.equals(y.trangThai()));
+            mocTuChoiGanNhat = cacPhieuKhoa.stream()
+                    .filter(y -> QuanTriTaiKhoanRepository.YEU_CAU_BI_TU_CHOI.equals(y.trangThai()))
+                    .map(YeuCauKhoaRow::quyetDinhLuc)
+                    .filter(Objects::nonNull)
+                    .max(Instant::compareTo)
+                    .orElse(null);
+        } else {
+            List<SuKienViPhamLuuTru> viPhamCuaChu = suKienViPhamTheoTinId.values().stream()
+                    .filter(sk -> tin.chuId().equals(sk.chuTinId()))
+                    .toList();
+            soTinViPham = viPhamCuaChu.size();
+            mocViPhamMoiNhat = viPhamCuaChu.stream()
+                    .map(SuKienViPhamLuuTru::thoiDiem)
+                    .max(Instant::compareTo)
+                    .orElse(null);
+            coPhieuChoAdmin = false;
+            mocTuChoiGanNhat = null;
+        }
         TaiKhoan chuTin = duLieu.taiKhoanDaKhoa().get(tin.chuId());
         if (chuTin == null && taiKhoanRepository != null) {
             chuTin = taiKhoanRepository.findById(tin.chuId()).orElse(null);
         }
         boolean coTheDeXuatKhoa = KiemDuyetBaoCaoRepository.chuTinDuDieuKienDeXuatKhoa(chuTin)
                 && MaTranQuyenSprint2.duDieuKienDeXuatKhoa(
-                        viPhamCuaChu.size(),
-                        false,
-                        null,
+                        soTinViPham,
+                        coPhieuChoAdmin,
+                        mocTuChoiGanNhat,
                         mocViPhamMoiNhat
                 );
+
+        baoCaoViPhamRepository.ghiThongBaoAnToan(
+                baoCao.nguoiGuiId(),
+                baoCao.id(),
+                "bao_cao_xac_nhan",
+                "Báo cáo vi phạm đã được xác nhận",
+                "Tin đăng vi phạm đã được gỡ khỏi hệ thống. Lý do: " + duLieu.lyDo(),
+                mocHienTai
+        );
 
         KetQuaQuyetDinhBaoCaoResponse ketQua = new KetQuaQuyetDinhBaoCaoResponse(
                 baoCao.id(),
@@ -504,19 +591,37 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
         );
     }
 
-    private void ketThucGoiNeuCo(UUID tinId) {
+    private void ketThucGoiNeuCo(UUID tinId, UUID kdvId, Instant mocHienTai) {
         if (goiDayTinRepository == null) {
             return;
         }
         Optional<GoiDayTin> goiOpt = goiDayTinRepository.findGoiChuaKetThuc(tinId);
         if (goiOpt.isPresent()) {
             GoiDayTin cu = goiOpt.get();
+            Duration thoiLuongTruoc;
+            if (("dang_hoat_dong".equals(cu.trangThai()) || "dang_hieu_luc".equals(cu.trangThai()))
+                    && cu.hetHanLuc() != null) {
+                Duration conLai = Duration.between(mocHienTai, cu.hetHanLuc());
+                thoiLuongTruoc = conLai.isNegative() ? Duration.ZERO : conLai;
+            } else {
+                thoiLuongTruoc = cu.thoiLuongConLai() != null && !cu.thoiLuongConLai().isNegative()
+                        ? cu.thoiLuongConLai()
+                        : Duration.ZERO;
+            }
+            goiDayTinRepository.ghiSuKienGoi(
+                    cu.id(),
+                    kdvId,
+                    "ket_thuc_do_go_vi_pham",
+                    thoiLuongTruoc,
+                    Duration.ZERO,
+                    mocHienTai
+            );
             goiDayTinRepository.save(new GoiDayTin(
                     cu.id(),
                     cu.tinId(),
                     "ket_thuc_do_go_tin",
                     Duration.ZERO,
-                    cu.hetHanLuc()
+                    null
             ));
         }
     }

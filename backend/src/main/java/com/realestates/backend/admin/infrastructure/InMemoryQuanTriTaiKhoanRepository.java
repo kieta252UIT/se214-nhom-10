@@ -49,6 +49,45 @@ public class InMemoryQuanTriTaiKhoanRepository implements QuanTriTaiKhoanReposit
         chuTinTheoSuKien.put(suKien.id(), chuTinId);
     }
 
+    /**
+     * Ghi nhận sự kiện vi phạm duy nhất theo {@code tin_id} (khớp {@code ON CONFLICT (tin_id) DO NOTHING}),
+     * dùng chung giữa luồng xử lý báo cáo {@code in-memory} và luồng đề xuất khóa tài khoản.
+     */
+    public synchronized void ghiNhanSuKienViPhamNeuChuaCo(
+            UUID chuTinId,
+            UUID tinId,
+            UUID phienBanKetLuanId,
+            Instant thoiDiem,
+            UUID baoCaoId
+    ) {
+        for (int i = 0; i < suKienViPham.size(); i++) {
+            SuKienViPhamRow cu = suKienViPham.get(i);
+            if (tinId.equals(cu.tinId())) {
+                if (baoCaoId != null && !cu.baoCaoDaXacNhanIds().contains(baoCaoId)) {
+                    List<UUID> baoCaoMoi = new ArrayList<>(cu.baoCaoDaXacNhanIds());
+                    baoCaoMoi.add(baoCaoId);
+                    suKienViPham.set(i, new SuKienViPhamRow(
+                            cu.id(),
+                            cu.tinId(),
+                            cu.phienBanKetLuanId(),
+                            cu.thoiDiem(),
+                            baoCaoMoi
+                    ));
+                }
+                return;
+            }
+        }
+        SuKienViPhamRow moi = new SuKienViPhamRow(
+                UUID.randomUUID(),
+                tinId,
+                phienBanKetLuanId,
+                thoiDiem,
+                baoCaoId == null ? List.of() : List.of(baoCaoId)
+        );
+        suKienViPham.add(moi);
+        chuTinTheoSuKien.put(moi.id(), chuTinId);
+    }
+
     public synchronized List<String> cacHanhDongNhatKy() {
         return nhatKy.stream().map(AuditRow::hanhDong).toList();
     }

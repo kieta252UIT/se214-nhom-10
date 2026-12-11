@@ -4,12 +4,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.realestates.backend.wallet.domain.GoiDayTin;
 import com.realestates.backend.wallet.domain.GoiDayTinRepository;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
@@ -18,9 +21,21 @@ import org.springframework.stereotype.Repository;
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "in-memory", matchIfMissing = true)
 public class InMemoryGoiDayTinRepository implements GoiDayTinRepository {
 
+    public record SuKienGoiLuuTru(
+            UUID id,
+            UUID goiId,
+            UUID nguoiThucHienId,
+            String loai,
+            Duration thoiLuongTruoc,
+            Duration thoiLuongSau,
+            Instant thoiDiem
+    ) {
+    }
+
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private final ConcurrentMap<UUID, GoiDayTin> storeById = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, ThongTinKiemToanGoi> auditByGiaoDichId = new ConcurrentHashMap<>();
+    private final List<SuKienGoiLuuTru> suKienGoiList = new CopyOnWriteArrayList<>();
 
     private static boolean laGoiChuaKetThuc(String trangThai) {
         return "dang_hoat_dong".equals(trangThai)
@@ -67,6 +82,36 @@ public class InMemoryGoiDayTinRepository implements GoiDayTinRepository {
         }
         storeById.put(goi.id(), goi);
         return goi;
+    }
+
+    @Override
+    public synchronized void ghiSuKienGoi(
+            UUID goiId,
+            UUID nguoiThucHienId,
+            String loai,
+            Duration thoiLuongTruoc,
+            Duration thoiLuongSau,
+            Instant thoiDiem
+    ) {
+        Objects.requireNonNull(goiId, "goiId không được null");
+        suKienGoiList.add(new SuKienGoiLuuTru(
+                UUID.randomUUID(),
+                goiId,
+                nguoiThucHienId,
+                loai,
+                thoiLuongTruoc,
+                thoiLuongSau,
+                thoiDiem
+        ));
+    }
+
+    public synchronized List<SuKienGoiLuuTru> laySuKienGoiTheoGoiId(UUID goiId) {
+        if (goiId == null) {
+            return List.of();
+        }
+        return suKienGoiList.stream()
+                .filter(sk -> goiId.equals(sk.goiId()))
+                .toList();
     }
 
     @Override
@@ -127,5 +172,6 @@ public class InMemoryGoiDayTinRepository implements GoiDayTinRepository {
     public synchronized void clear() {
         storeById.clear();
         auditByGiaoDichId.clear();
+        suKienGoiList.clear();
     }
 }
