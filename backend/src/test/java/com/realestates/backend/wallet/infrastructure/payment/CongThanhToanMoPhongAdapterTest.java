@@ -824,4 +824,56 @@ class CongThanhToanMoPhongAdapterTest {
                 adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-EMPTY-B", "INT-EMPTY-B", "200000")));
         assertEquals("null", Files.readString(storePath, StandardCharsets.UTF_8));
     }
+
+    @Test
+    @DisplayName("Review4 #1 (Minor): Sổ thiếu hoặc null phienList/khoanThuList trả THIEU_NGUON, chặn ghi đè từng byte và khôi phục được A")
+    void soThieuDanhSachKhoanThuTraThieuNguonChanGhiDeVaKhoiPhucDuocA() throws IOException {
+        Path storePath = properties.resolveSimulatorStorePath();
+        Instant tuLuc = T0.minusSeconds(300);
+        Instant denLuc = T0.plusSeconds(300);
+
+        adapter.xacNhanDuLieuDayDuTuMoc(tuLuc);
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-MISS-A", "INT-MISS-A", "180000"));
+        BangChungThuTienCong chungA = adapter.ghiNhanThuTienDocLapKhongGuiCallback(
+                "NAP-MISS-A", T0.minusSeconds(20), "Khoản A đầy đủ");
+
+        // Sao lưu JSON đầy đủ, sau đó tạo bản JSON bị thiếu trường khoanThuList nhưng vẫn giữ nguyên mocBatDauDuLieuDayDu
+        String validJson = Files.readString(storePath, StandardCharsets.UTF_8);
+        tools.jackson.databind.node.ObjectNode obj =
+                (tools.jackson.databind.node.ObjectNode) OBJECT_MAPPER.readTree(validJson);
+        obj.remove("khoanThuList");
+        String missingFieldJson = OBJECT_MAPPER.writeValueAsString(obj);
+        Files.writeString(storePath, missingFieldJson, StandardCharsets.UTF_8);
+        byte[] missingFieldBytes = Files.readAllBytes(storePath);
+
+        // Mở lại sổ -> phải trả THIEU_NGUON và chặn tạo phiên B mới (giữ nguyên từng byte tệp)
+        CongThanhToanMoPhongAdapter reopened = new CongThanhToanMoPhongAdapter(
+                properties, Clock.fixed(T0, ZoneOffset.UTC));
+        NguonDoiSoatDocLap thieuNguon = reopened.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON, thieuNguon.trangThaiNguon());
+        assertEquals(0, thieuNguon.tongSoKhoanThuThanhCong());
+
+        assertThrows(IllegalStateException.class, () ->
+                reopened.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-MISS-B", "INT-MISS-B", "200000")));
+        assertArrayEquals(missingFieldBytes, Files.readAllBytes(storePath),
+                "Tệp thiếu khoanThuList phải được giữ nguyên từng byte để phục hồi");
+
+        // Kiểm tra thêm trường hợp phienList = null
+        obj.putNull("phienList");
+        obj.putArray("khoanThuList");
+        Files.writeString(storePath, OBJECT_MAPPER.writeValueAsString(obj), StandardCharsets.UTF_8);
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON,
+                reopened.layNguonThuTienDocLapTheoKy(tuLuc, denLuc).trangThaiNguon());
+
+        // Phục hồi lại JSON gốc -> tra cứu được A và đối soát trả SAN_SANG
+        Files.writeString(storePath, validJson, StandardCharsets.UTF_8);
+        Optional<BangChungThuTienCong> traCuuA = reopened.traCuuBangChungThuTien("NAP-MISS-A", null);
+        assertTrue(traCuuA.isPresent());
+        assertEquals(chungA.maThuTienCong(), traCuuA.get().maThuTienCong());
+
+        NguonDoiSoatDocLap sauPhucHoi = reopened.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.SAN_SANG, sauPhucHoi.trangThaiNguon());
+        assertEquals(1, sauPhucHoi.tongSoKhoanThuThanhCong());
+        assertEquals("NAP-MISS-A", sauPhucHoi.danhSachKhoanThu().getFirst().maYeuCauNap());
+    }
 }

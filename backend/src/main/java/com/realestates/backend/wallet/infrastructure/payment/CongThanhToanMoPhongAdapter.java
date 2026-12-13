@@ -1170,9 +1170,9 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
                 return;
             }
             KhoLuuTruMoPhong snapshot = OBJECT_MAPPER.readValue(raw, KhoLuuTruMoPhong.class);
-            if (snapshot == null) {
+            if (snapshot == null || snapshot.phienList() == null || snapshot.khoanThuList() == null) {
                 danhDauSoBiHong(
-                        NHAN_MO_PHONG + " Tệp sổ thu tiền độc lập chứa JSON null không hợp lệ; chặn ghi đè để bảo toàn điều tra/khôi phục."
+                        NHAN_MO_PHONG + " Tệp sổ thu tiền độc lập thiếu cấu trúc phienList/khoanThuList hoặc chứa JSON null; chặn ghi đè để bảo toàn điều tra/khôi phục."
                 );
                 return;
             }
@@ -1181,18 +1181,14 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
             soThuTienDocLapTheoMaThu.clear();
             maThuThanhCongTheoMaYeuCau.clear();
 
-            if (snapshot.phienList() != null) {
-                for (PhienCongNoiBo phien : snapshot.phienList()) {
-                    phienTheoMaYeuCau.put(phien.maYeuCauNap(), phien);
-                    maYeuCauTheoMaYDinh.put(phien.maYDinh(), phien.maYeuCauNap());
-                }
+            for (PhienCongNoiBo phien : snapshot.phienList()) {
+                phienTheoMaYeuCau.put(phien.maYeuCauNap(), phien);
+                maYeuCauTheoMaYDinh.put(phien.maYDinh(), phien.maYeuCauNap());
             }
-            if (snapshot.khoanThuList() != null) {
-                for (KhoanThuNoiBo khoanThu : snapshot.khoanThuList()) {
-                    soThuTienDocLapTheoMaThu.put(khoanThu.maThuTienCong(), khoanThu);
-                    if (khoanThu.trangThaiTaiCong() == TrangThaiKetQuaCong.THANH_CONG) {
-                        maThuThanhCongTheoMaYeuCau.put(khoanThu.maYeuCauNap(), khoanThu.maThuTienCong());
-                    }
+            for (KhoanThuNoiBo khoanThu : snapshot.khoanThuList()) {
+                soThuTienDocLapTheoMaThu.put(khoanThu.maThuTienCong(), khoanThu);
+                if (khoanThu.trangThaiTaiCong() == TrangThaiKetQuaCong.THANH_CONG) {
+                    maThuThanhCongTheoMaYeuCau.put(khoanThu.maYeuCauNap(), khoanThu.maThuTienCong());
                 }
             }
             soBiHong.set(false);
