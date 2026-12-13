@@ -257,6 +257,7 @@ class CongThanhToanMoPhongAdapterTest {
         CongThanhToanMoPhongAdapter reconAdapter = new CongThanhToanMoPhongAdapter(
                 properties, Clock.fixed(mocChot, ZoneOffset.UTC));
         reconAdapter.xoaDuLieuMoPhong();
+        reconAdapter.xacNhanDuLieuDayDuTuMoc(dauNgayVn);
 
         reconAdapter.taoHoacTraCuuPhienThanhToan(new YeuCauTaoPhienThanhToan(
                 "NAP-R1", "INT-R1", UUID.randomUUID(), new BigDecimal("100000"), "VND",
@@ -406,6 +407,7 @@ class CongThanhToanMoPhongAdapterTest {
             }
         }
 
+        adapter.xacNhanDuLieuDayDuTuMoc(T0.minusSeconds(60));
         CongThanhToanMoPhongAdapter adapterSauThanhToan = new CongThanhToanMoPhongAdapter(
                 properties, Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC));
         NguonDoiSoatDocLap nguon = adapterSauThanhToan.layNguonThuTienDocLapTheoKy(T0.minusSeconds(60), T0.plusSeconds(3600));
@@ -465,6 +467,7 @@ class CongThanhToanMoPhongAdapterTest {
         assertTrue(chuaXacNhan.laThieuNguonHoacLoi());
 
         // Ghi một khoản thu chưa gửi callback rồi tạo instance adapter mới với cùng cấu hình
+        freshAdapter.xacNhanDuLieuDayDuTuMoc(tuLuc);
         freshAdapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-PERSIST-1", "INT-PERSIST-1", "300000"));
         BangChungThuTienCong expected = freshAdapter.ghiNhanThuTienDocLapKhongGuiCallback(
                 "NAP-PERSIST-1", T0.minusSeconds(60), "Mất webhook trước restart");
@@ -516,6 +519,7 @@ class CongThanhToanMoPhongAdapterTest {
         assertEquals("NAP-OWN-1", traCuu1.get().maYeuCauNap());
         assertTrue(adapter.traCuuBangChungThuTien("NAP-OWN-2", null).isEmpty());
 
+        adapter.xacNhanDuLieuDayDuTuMoc(T0.minusSeconds(300));
         NguonDoiSoatDocLap nguon = adapter.layNguonThuTienDocLapTheoKy(T0.minusSeconds(300), T0.plusSeconds(300));
         assertEquals(1, nguon.tongSoKhoanThuThanhCong());
         assertEquals(0, new BigDecimal("100000").compareTo(nguon.tongSoTienVnd()));
@@ -528,6 +532,7 @@ class CongThanhToanMoPhongAdapterTest {
         Instant tuLuc = T0.minusSeconds(1800);
         Instant denLuc = T0.plusSeconds(1800);
         Instant mocChot = T0; // Đồng hồ cố định tại T0
+        adapter.xacNhanDuLieuDayDuTuMoc(tuLuc);
 
         adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-MC-TRUOC", "INT-MC-1", "120000"));
         adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-MC-TRUOC", mocChot.minusSeconds(10), "Thu trước mốc chốt");
@@ -546,10 +551,12 @@ class CongThanhToanMoPhongAdapterTest {
     @Test
     @DisplayName("Review #5 (Minor): CSV tuân thủ RFC-4180 (bắt đầu bằng header 11 cột, dùng CRLF và escape dấu phẩy/ngoặc kép/xuống dòng)")
     void xuatCsvTuanThuRfc4180VaDocLaiDungCauTruc() {
+        adapter.xacNhanDuLieuDayDuTuMoc(T0.minusSeconds(300));
         adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-CSV-1", "INT-CSV-1", "150000"));
         String ghiChuDacBiet = "Ghi chú có dấu phẩy, \"ngoặc kép\" và\nxuống dòng\r\nnhiều dòng";
         adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-CSV-1", T0.minusSeconds(10), ghiChuDacBiet);
 
+        adapter.xacNhanDuLieuDayDuTuMoc(T0.minusSeconds(300));
         NguonDoiSoatDocLap nguon = adapter.layNguonThuTienDocLapTheoKy(T0.minusSeconds(300), T0.plusSeconds(300));
         String csv = exporter.xuatCsv(nguon);
 
@@ -623,5 +630,119 @@ class CongThanhToanMoPhongAdapterTest {
             records.add(List.copyOf(currentRow));
         }
         return records;
+    }
+
+    @Test
+    @DisplayName("Review2 #1 (Major): Lỗi I/O khi lưu tệp không làm nhiễm RAM; retry sau khôi phục ghi bền vững và tra cứu được sau restart")
+    void loiGhiTepKhongLamNhiemRamVaRetrySauKhoiPhucVanTraCuuDuocSauRestart() throws IOException {
+        Path storePath = properties.resolveSimulatorStorePath();
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-IO-1", "INT-IO-1", "200000"));
+
+        // Đặt tệp sổ sang chế độ chỉ đọc để đọc phiên vẫn qua nhưng ghi đè (luuRaKhoDocLap) gặp lỗi I/O
+        assertTrue(storePath.toFile().setReadOnly(), "Phải đặt được chế độ chỉ đọc cho tệp sổ để mô phỏng lỗi I/O ghi");
+        try {
+            assertThrows(IllegalStateException.class, () ->
+                    adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-IO-1", T0.plusSeconds(10), "Lần thử lỗi I/O"));
+        } finally {
+            assertTrue(storePath.toFile().setWritable(true), "Phải khôi phục lại quyền ghi cho tệp sổ");
+        }
+
+        // Retry cùng yêu cầu -> phải thực thi lưu xuống tệp thành công (không trả kết quả rỗng từ RAM)
+        BangChungThuTienCong retryResult = adapter.ghiNhanThuTienDocLapKhongGuiCallback(
+                "NAP-IO-1", T0.plusSeconds(10), "Lần retry thành công");
+        assertNotNull(retryResult.maThuTienCong());
+
+        // Khởi tạo lại adapter -> vẫn tra được đúng một khoản thu với mã đã trả
+        CongThanhToanMoPhongAdapter restarted = new CongThanhToanMoPhongAdapter(
+                properties, Clock.fixed(T0.plusSeconds(20), ZoneOffset.UTC));
+        Optional<BangChungThuTienCong> afterRestart = restarted.traCuuBangChungThuTien("NAP-IO-1", null);
+        assertTrue(afterRestart.isPresent(), "Khoản thu phải còn sau khi restart");
+        assertEquals(retryResult.maThuTienCong(), afterRestart.get().maThuTienCong());
+    }
+
+    @Test
+    @DisplayName("Review2 #2 (Major): Mất sổ chứa A rồi phát sinh B trong cùng kỳ vẫn giữ THIEU_NGUON đến khi khôi phục hoặc xác nhận")
+    void matSoVaPhatSinhKhoanBMoiVanGiuThieuNguonChoKyChuaADenKhiKhoiPhuc() throws IOException {
+        CongThanhToanProperties props = new CongThanhToanProperties();
+        props.setMode("mo_phong");
+        props.setProviderCode("cong_mo_phong_se214");
+        props.setWebhookSecret(properties.getWebhookSecret());
+        Path storePath = tempDir.resolve("loss-history-store.json");
+        props.setSimulatorStorePath(storePath.toString());
+
+        Instant tuLuc = T0.minusSeconds(3600);
+        Instant denLuc = T0.plusSeconds(3600);
+
+        // Ghi khoản A trong kỳ [tuLuc, denLuc)
+        CongThanhToanMoPhongAdapter adapter1 = new CongThanhToanMoPhongAdapter(
+                props, Clock.fixed(T0.minusSeconds(1800), ZoneOffset.UTC));
+        adapter1.xacNhanDuLieuDayDuTuMoc(tuLuc);
+        adapter1.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-HIST-A", "INT-HIST-A", "100000"));
+        adapter1.ghiNhanThuTienDocLapKhongGuiCallback("NAP-HIST-A", T0.minusSeconds(600), "Khoản A");
+
+        // Chuyển tệp sổ ra ngoài (mô phỏng mất sổ) rồi khởi tạo lại adapter2
+        Path backupPath = tempDir.resolve("loss-history-backup.json");
+        Files.move(storePath, backupPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+
+        CongThanhToanMoPhongAdapter adapter2 = new CongThanhToanMoPhongAdapter(
+                props, Clock.fixed(T0, ZoneOffset.UTC));
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON,
+                adapter2.layNguonThuTienDocLapTheoKy(tuLuc, denLuc).trangThaiNguon());
+
+        // Phát sinh khoản B mới trong cùng kỳ -> kỳ chứa A và B VẪN phải giữ THIEU_NGUON
+        adapter2.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-HIST-B", "INT-HIST-B", "200000"));
+        adapter2.ghiNhanThuTienDocLapKhongGuiCallback("NAP-HIST-B", T0.plusSeconds(60), "Khoản B sau khi mất sổ");
+
+        NguonDoiSoatDocLap sauKhiPhatSinhB = adapter2.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON, sauKhiPhatSinhB.trangThaiNguon());
+        assertTrue(sauKhiPhatSinhB.laThieuNguonHoacLoi());
+
+        // Chỉ khi khôi phục tệp gốc hoặc xác nhận đủ dữ liệu từ đầu kỳ mới trở lại SAN_SANG
+        adapter2.xacNhanDuLieuDayDuTuMoc(tuLuc);
+        CongThanhToanMoPhongAdapter adapterSauMoc = new CongThanhToanMoPhongAdapter(
+                props, Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC));
+        NguonDoiSoatDocLap sauXacNhan = adapterSauMoc.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.SAN_SANG, sauXacNhan.trangThaiNguon());
+        assertEquals(1, sauXacNhan.tongSoKhoanThuThanhCong());
+    }
+
+    @Test
+    @DisplayName("Review2 #3 (Minor): Hai adapter mở cùng tệp trước khi có giao dịch không ghi đè khoản thu của nhau")
+    void haiInstanceMoCungTepKhongGhiDeKhoanThuCuaNhau() {
+        CongThanhToanProperties sharedProps = new CongThanhToanProperties();
+        sharedProps.setMode("mo_phong");
+        sharedProps.setProviderCode("cong_mo_phong_se214");
+        sharedProps.setWebhookSecret(properties.getWebhookSecret());
+        sharedProps.setSimulatorStorePath(tempDir.resolve("shared-multi-instance.json").toString());
+
+        CongThanhToanMoPhongAdapter instance1 = new CongThanhToanMoPhongAdapter(
+                sharedProps, Clock.fixed(T0, ZoneOffset.UTC));
+        CongThanhToanMoPhongAdapter instance2 = new CongThanhToanMoPhongAdapter(
+                sharedProps, Clock.fixed(T0, ZoneOffset.UTC));
+
+        // Instance 1 ghi A, Instance 2 ghi B
+        instance1.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-SH-A", "INT-SH-A", "100000"));
+        BangChungThuTienCong chungA = instance1.ghiNhanThuTienDocLapKhongGuiCallback(
+                "NAP-SH-A", T0.plusSeconds(10), "Giao dịch A từ instance 1");
+
+        instance2.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-SH-B", "INT-SH-B", "250000"));
+        BangChungThuTienCong chungB = instance2.ghiNhanThuTienDocLapKhongGuiCallback(
+                "NAP-SH-B", T0.plusSeconds(20), "Giao dịch B từ instance 2");
+
+        // Mở lại instance thứ 3 -> cả A và B đều phải còn nguyên vẹn
+        CongThanhToanMoPhongAdapter instance3 = new CongThanhToanMoPhongAdapter(
+                sharedProps, Clock.fixed(T0.plusSeconds(30), ZoneOffset.UTC));
+        Optional<BangChungThuTienCong> traCuuA = instance3.traCuuBangChungThuTien("NAP-SH-A", null);
+        Optional<BangChungThuTienCong> traCuuB = instance3.traCuuBangChungThuTien("NAP-SH-B", null);
+        assertTrue(traCuuA.isPresent(), "Khoản thu A phải còn sau khi instance 2 ghi B");
+        assertTrue(traCuuB.isPresent(), "Khoản thu B phải còn");
+        assertEquals(chungA.maThuTienCong(), traCuuA.get().maThuTienCong());
+        assertEquals(chungB.maThuTienCong(), traCuuB.get().maThuTienCong());
+
+        instance3.xacNhanDuLieuDayDuTuMoc(T0.minusSeconds(60));
+        NguonDoiSoatDocLap nguon = instance3.layNguonThuTienDocLapTheoKy(T0.minusSeconds(60), T0.plusSeconds(600));
+        assertEquals(TrangThaiNguonDoiSoat.SAN_SANG, nguon.trangThaiNguon());
+        assertEquals(2, nguon.tongSoKhoanThuThanhCong());
+        assertEquals(0, new BigDecimal("350000").compareTo(nguon.tongSoTienVnd()));
     }
 }
