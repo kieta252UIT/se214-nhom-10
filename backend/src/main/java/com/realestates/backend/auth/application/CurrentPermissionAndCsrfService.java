@@ -134,9 +134,9 @@ public class CurrentPermissionAndCsrfService {
             TaiKhoanRepository taiKhoanRepository,
             PhienXacThucRepository phienXacThucRepository
     ) {
-        DataSource dataSource = phienXacThucRepository.getDataSource() != null
-                ? phienXacThucRepository.getDataSource()
-                : taiKhoanRepository.getDataSource();
+        DataSource dataSource = KhoCoGiaoDich.nguonDuLieuCua(phienXacThucRepository) != null
+                ? KhoCoGiaoDich.nguonDuLieuCua(phienXacThucRepository)
+                : KhoCoGiaoDich.nguonDuLieuCua(taiKhoanRepository);
         return dataSource != null
                 ? new TransactionTemplate(new DataSourceTransactionManager(dataSource))
                 : null;

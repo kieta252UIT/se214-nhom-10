@@ -6,7 +6,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import javax.sql.DataSource;
 
 
 public interface TaiKhoanRepository {
@@ -35,10 +34,6 @@ public interface TaiKhoanRepository {
             findByIdForUpdate(id).ifPresent(results::add);
         }
         return List.copyOf(results);
-    }
-
-    default DataSource getDataSource() {
-        return null;
     }
 
     Optional<TaiKhoan> findByEmail(String normalizedEmail);
