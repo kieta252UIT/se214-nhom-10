@@ -1,10 +1,16 @@
 import type { TrangThaiKhieuNai } from "./complaint";
 
-export interface QuyetDinhKhieuNaiRequest {
-  quyetDinh: "da_chap_thuan" | "da_tu_choi";
-  soTienBuVnd?: number | null;
-  lyDo: string;
-}
+export type QuyetDinhKhieuNaiRequest =
+  | {
+      quyetDinh: "da_chap_thuan";
+      soTienBuVnd: number;
+      lyDo: string;
+    }
+  | {
+      quyetDinh: "da_tu_choi";
+      soTienBuVnd?: null;
+      lyDo: string;
+    };
 
 export interface KetQuaQuyetDinhKhieuNaiResponse {
   phieuId: string;
@@ -17,13 +23,21 @@ export interface KetQuaQuyetDinhKhieuNaiResponse {
   quyetDinhLuc: string;
 }
 
-export interface DieuChinhViRequest {
-  chieuBienDong: "cong" | "tru";
-  soTienVnd: number;
-  lyDo: string;
-  laBuThietHai?: boolean;
-  giaoDichGocId?: string | null;
-}
+export type DieuChinhViRequest =
+  | {
+      chieuBienDong: "cong" | "tru";
+      soTienVnd: number;
+      lyDo: string;
+      laBuThietHai: true;
+      giaoDichGocId: string;
+    }
+  | {
+      chieuBienDong: "cong" | "tru";
+      soTienVnd: number;
+      lyDo: string;
+      laBuThietHai?: false;
+      giaoDichGocId?: string | null;
+    };
 
 export interface DieuChinhViResponse {
   giaoDichId: string;
@@ -170,10 +184,42 @@ export interface ThongKeTinVaViPhamResponse {
 export interface GiamSatHeThongResponse {
   trangThaiDichVu: string;
   tyLeLoiApiPhanTram: number;
-  p95TimKiemMs?: number | null;
-  p95GoiYMs?: number | null;
-  tuoiDiemGoiYPhut?: number | null;
+  p95TimKiemMs: number | null;
+  p95GoiYMs: number | null;
+  tuoiDiemGoiYPhut: number | null;
   soJobThatBai24h: number;
-  phienDoiSoatGanNhat?: PhienDoiSoatTomTatResponse | null;
+  phienDoiSoatGanNhat: PhienDoiSoatTomTatResponse | null;
   capNhatLuc: string;
+}
+
+export interface KhoanThuXuatDoiSoatDto {
+  maThuTienCong: string;
+  maYeuCauNap: string;
+  maPhienCong: string;
+  soTienVnd: string;
+  donViTienTe: "VND";
+  trangThaiTaiCong: "thanh_cong" | "that_bai" | "da_huy" | "cho_thanh_toan" | string;
+  thoiDiemThanhToanTaiCong: string;
+  daGuiCallback: boolean;
+  laMoPhong: boolean;
+  nhanNguon: string;
+  ghiChu?: string | null;
+}
+
+export interface NguonDoiSoatXuatJson {
+  maNguon: string;
+  tenNguon: string;
+  maNhaCungCap: string;
+  cheDo: "mo_phong" | "sandbox_that" | "san_xuat_that" | string;
+  laMoPhong: boolean;
+  nhanMoPhong?: string | null;
+  tuLuc: string;
+  denLuc: string;
+  mocChot: string;
+  trangThaiNguon: "san_sang" | "thieu_nguon" | "loi_ket_noi_cong" | string;
+  lyDoThieuNguon?: string | null;
+  tongSoKhoanThuThanhCong: number;
+  tongSoTienVnd: string;
+  checksumSha256: string;
+  danhSachKhoanThu: KhoanThuXuatDoiSoatDto[];
 }

@@ -41,7 +41,8 @@ Gói `S3-01` chỉ khóa hợp đồng OpenAPI, tài liệu bàn giao, các DTO 
 ### 3.2. Mã lỗi nghiệp vụ bổ sung cho Sprint 3 (trả về theo `LoiApiResponse`)
 - `400 DU_LIEU_KHONG_HOP_LE`: Số tiền nạp ngoài `[10.000, 10.000.000]` hoặc không chia hết `10.000`; thiếu `Idempotency-Key`; thiếu `lyDo`; số lượng ảnh khiếu nại không nằm trong `1..5`; sai định dạng ảnh (không phải JPG/PNG/WebP); thiếu `phieuTruocId`/`canCuBoSung` khi gửi lại; `tuNgay > denNgay`.
 - `401 CHU_KY_WEBHOOK_KHONG_HOP_LE`: Sai/thiếu chữ ký HMAC-SHA256 hoặc nguồn callback không đáng tin cậy (`REDIRECT_URL_CLIENT`, `DU_LIEU_CLIENT_TU_KHAI`).
-- `409 XUNG_DOT_MA_Y_DINH`: Gửi lại cùng `Idempotency-Key` nhưng khác payload/số tiền/giao dịch gốc.
+- `409 XUNG_DOT_MA_Y_DINH`: Gửi lại cùng `Idempotency-Key` nhưng khác payload/số tiền/giao dịch gốc hoặc khác nội dung tệp ảnh khiếu nại (`POST /api/complaint-images`).
+- `POST /api/complaint-images` bắt buộc `Idempotency-Key`: retry cùng nội dung tệp trả `200 OK` với ID ảnh cũ; khác nội dung tệp trả `409 XUNG_DOT_MA_Y_DINH`.
 - `409 DA_CO_PHIEU_CHO_GIAI_QUYET`: Giao dịch gốc đang có một phiếu `cho_giai_quyet` (`AC-12.1`).
 - `409 PHIEU_DA_XU_LY`: Admin quyết định lại phiếu đã `da_chap_thuan`/`da_tu_choi` với `Idempotency-Key` khác.
 - `409 VUOT_THIET_HAI_CHUA_BU`: Số tiền bồi hoàn vượt `phanThietHaiChuaBuVnd` (`AC-13.3`, `AC-14.3`).

@@ -12,13 +12,21 @@ export interface AnhBangChungKhieuNaiResponse {
   taoLuc: string;
 }
 
-export interface GuiKhieuNaiRequest {
-  giaoDichGocId: string;
-  lyDo: string;
-  anhBangChungIds: string[];
-  phieuTruocId?: string | null;
-  canCuBoSung?: string | null;
-}
+export type GuiKhieuNaiRequest =
+  | {
+      giaoDichGocId: string;
+      lyDo: string;
+      anhBangChungIds: string[];
+      phieuTruocId?: null;
+      canCuBoSung?: string | null;
+    }
+  | {
+      giaoDichGocId: string;
+      lyDo: string;
+      anhBangChungIds: string[];
+      phieuTruocId: string;
+      canCuBoSung: string;
+    };
 
 export interface KhieuNaiItemResponse {
   id: string;

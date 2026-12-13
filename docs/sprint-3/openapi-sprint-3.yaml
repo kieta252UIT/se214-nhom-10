@@ -230,12 +230,16 @@ paths:
       description: |
         Chỉ nguoi_dung (hoat_dong, email_da_xac_minh). Kiểm tra magic bytes ảnh thật JPG/PNG/WebP,
         kích thước 1..10.000.000 byte (AC-12.3). Ảnh tạo ở trạng thái tam thuộc người tải.
+        Bắt buộc header Idempotency-Key: nếu mất phản hồi sau khi lưu và retry với cùng khóa + cùng nội dung tệp (hash SHA-256)
+        thì trả 200 OK kèm ID/metadata ảnh cũ đã tạo; cùng khóa nhưng khác nội dung tệp trả 409 XUNG_DOT_MA_Y_DINH.
       tags: [Khiếu nại]
       x-fr: [FR-12]
       x-ac: [AC-12.3]
       security:
         - PhienCookie: []
           CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
         content:
@@ -259,12 +263,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AnhBangChungKhieuNaiResponse'
+        '200':
+          description: Phát lại (replay) cùng Idempotency-Key và cùng nội dung tệp trả lại ảnh đã tạo
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnhBangChungKhieuNaiResponse'
         '400':
           $ref: '#/components/responses/DuLieuKhongHopLe'
         '401':
           $ref: '#/components/responses/ChuaDangNhap'
         '403':
           $ref: '#/components/responses/KhongDuQuyen'
+        '409':
+          $ref: '#/components/responses/XungDotNghiepVu'
         '413':
           $ref: '#/components/responses/NoiDungQuaLon'
 
@@ -828,10 +845,11 @@ paths:
           content:
             application/json:
               schema:
-                type: string
+                $ref: '#/components/schemas/NguonDoiSoatXuatJson'
             text/csv:
               schema:
                 type: string
+                description: CSV tuân thủ RFC-4180 (CRLF, 11 cột tiêu đề).
         '401':
           $ref: '#/components/responses/ChuaDangNhap'
         '403':
@@ -1181,30 +1199,64 @@ components:
         taoLuc: { type: string, format: date-time }
 
     GuiKhieuNaiRequest:
-      type: object
-      required: [giaoDichGocId, lyDo, anhBangChungIds]
-      properties:
-        giaoDichGocId: { type: string, format: uuid }
-        lyDo: { type: string, minLength: 10, maxLength: 2000 }
-        anhBangChungIds:
-          type: array
-          minItems: 1
-          maxItems: 5
-          items:
-            type: string
-            format: uuid
-        phieuTruocId:
-          type: [string, 'null']
-          format: uuid
-          description: Bắt buộc khi gửi lại khiếu nại từ một phiếu đã giải quyết (AC-12.2).
-        canCuBoSung:
-          type: [string, 'null']
-          maxLength: 2000
-          description: Căn cứ/bằng chứng mới khi gửi lại phiếu đã giải quyết.
+      oneOf:
+        - type: object
+          title: GuiKhieuNaiLanDau
+          required: [giaoDichGocId, lyDo, anhBangChungIds]
+          properties:
+            giaoDichGocId: { type: string, format: uuid }
+            lyDo: { type: string, minLength: 10, maxLength: 2000 }
+            anhBangChungIds:
+              type: array
+              minItems: 1
+              maxItems: 5
+              items:
+                type: string
+                format: uuid
+            phieuTruocId:
+              type: 'null'
+              description: Bỏ qua hoặc null khi gửi khiếu nại lần đầu.
+            canCuBoSung:
+              type: [string, 'null']
+              maxLength: 2000
+        - type: object
+          title: GuiLaiKhieuNai
+          required: [giaoDichGocId, lyDo, anhBangChungIds, phieuTruocId, canCuBoSung]
+          properties:
+            giaoDichGocId: { type: string, format: uuid }
+            lyDo: { type: string, minLength: 10, maxLength: 2000 }
+            anhBangChungIds:
+              type: array
+              minItems: 1
+              maxItems: 5
+              items:
+                type: string
+                format: uuid
+            phieuTruocId:
+              type: string
+              format: uuid
+              description: Bắt buộc khi gửi lại khiếu nại từ một phiếu đã giải quyết (AC-12.2).
+            canCuBoSung:
+              type: string
+              minLength: 1
+              maxLength: 2000
+              pattern: '\S'
+              description: Căn cứ/bằng chứng mới khác rỗng khi gửi lại phiếu đã giải quyết.
 
     KhieuNaiItemResponse:
       type: object
-      required: [id, giaoDichGocId, trangThai, lyDo, soLuongAnh, taoLuc, tongDaBuGiaoDichGocVnd]
+      required:
+        - id
+        - giaoDichGocId
+        - loaiGiaoDichGoc
+        - soTienGiaoDichGocVnd
+        - nguoiGuiId
+        - trangThai
+        - lyDo
+        - soTienDaBuPhieuNayVnd
+        - tongDaBuGiaoDichGocVnd
+        - soLuongAnh
+        - taoLuc
       properties:
         id: { type: string, format: uuid }
         giaoDichGocId: { type: string, format: uuid }
@@ -1239,6 +1291,7 @@ components:
         - thietHaiXacMinhToiDaVnd
         - tongDaBuGiaoDichGocVnd
         - phanThietHaiChuaBuVnd
+        - soTienDaBuPhieuNayVnd
         - lichSuPhieuLienQuan
         - taoLuc
       properties:
@@ -1286,21 +1339,36 @@ components:
       $ref: '#/components/schemas/TrangKhieuNaiResponse'
 
     QuyetDinhKhieuNaiRequest:
-      type: object
-      required: [quyetDinh, lyDo]
-      properties:
-        quyetDinh:
-          type: string
-          enum: [da_chap_thuan, da_tu_choi]
-        soTienBuVnd:
-          type: [integer, 'null']
-          format: int64
-          minimum: 1
-          description: Bắt buộc > 0 khi quyetDinh=da_chap_thuan; không vượt phanThietHaiChuaBuVnd.
-        lyDo:
-          type: string
-          minLength: 5
-          maxLength: 2000
+      oneOf:
+        - type: object
+          title: ChapThuanBoiHoan
+          required: [quyetDinh, soTienBuVnd, lyDo]
+          properties:
+            quyetDinh:
+              type: string
+              const: da_chap_thuan
+            soTienBuVnd:
+              type: integer
+              format: int64
+              minimum: 1
+              description: Số tiền bồi hoàn nguyên dương (VND), không vượt phanThietHaiChuaBuVnd.
+            lyDo:
+              type: string
+              minLength: 5
+              maxLength: 2000
+        - type: object
+          title: TuChoiKhieuNai
+          required: [quyetDinh, lyDo]
+          properties:
+            quyetDinh:
+              type: string
+              const: da_tu_choi
+            soTienBuVnd:
+              type: 'null'
+            lyDo:
+              type: string
+              minLength: 5
+              maxLength: 2000
 
     KetQuaQuyetDinhKhieuNaiResponse:
       type: object
@@ -1317,27 +1385,50 @@ components:
         quyetDinhLuc: { type: string, format: date-time }
 
     DieuChinhViRequest:
-      type: object
-      required: [chieuBienDong, soTienVnd, lyDo]
-      properties:
-        chieuBienDong:
-          type: string
-          enum: [cong, tru]
-        soTienVnd:
-          type: integer
-          format: int64
-          minimum: 1
-        lyDo:
-          type: string
-          minLength: 5
-          maxLength: 2000
-        laBuThietHai:
-          type: boolean
-          default: false
-          description: Khi true, giaoDichGocId bắt buộc và khoản này được tính vào tổng đã bù của FR-13 (AC-14.3).
-        giaoDichGocId:
-          type: [string, 'null']
-          format: uuid
+      oneOf:
+        - type: object
+          title: DieuChinhBuThietHai
+          required: [chieuBienDong, soTienVnd, lyDo, laBuThietHai, giaoDichGocId]
+          properties:
+            chieuBienDong:
+              type: string
+              enum: [cong, tru]
+            soTienVnd:
+              type: integer
+              format: int64
+              minimum: 1
+            lyDo:
+              type: string
+              minLength: 5
+              maxLength: 2000
+            laBuThietHai:
+              type: boolean
+              const: true
+              description: Bắt buộc truyền giaoDichGocId để liên kết tính vào tổng đã bù của FR-13 (AC-14.3).
+            giaoDichGocId:
+              type: string
+              format: uuid
+        - type: object
+          title: DieuChinhThongThuong
+          required: [chieuBienDong, soTienVnd, lyDo]
+          properties:
+            chieuBienDong:
+              type: string
+              enum: [cong, tru]
+            soTienVnd:
+              type: integer
+              format: int64
+              minimum: 1
+            lyDo:
+              type: string
+              minLength: 5
+              maxLength: 2000
+            laBuThietHai:
+              type: boolean
+              const: false
+            giaoDichGocId:
+              type: [string, 'null']
+              format: uuid
 
     DieuChinhViResponse:
       type: object
@@ -1500,6 +1591,80 @@ components:
         nguoiChayId: { type: [string, 'null'], format: uuid }
         taoLuc: { type: string, format: date-time }
 
+    KhoanThuXuatDoiSoatDto:
+      type: object
+      required:
+        - maThuTienCong
+        - maYeuCauNap
+        - maPhienCong
+        - soTienVnd
+        - donViTienTe
+        - trangThaiTaiCong
+        - thoiDiemThanhToanTaiCong
+        - daGuiCallback
+        - laMoPhong
+        - nhanNguon
+      properties:
+        maThuTienCong: { type: string }
+        maYeuCauNap: { type: string }
+        maPhienCong: { type: string }
+        soTienVnd:
+          type: string
+          pattern: '^\d+$'
+          description: Số tiền nguyên VND dạng chuỗi do XuatNguonDoiSoatDocLapAdapter xuất ra.
+        donViTienTe: { type: string, const: VND }
+        trangThaiTaiCong:
+          type: string
+          enum: [thanh_cong, that_bai, da_huy, cho_thanh_toan]
+        thoiDiemThanhToanTaiCong: { type: string, format: date-time }
+        daGuiCallback: { type: boolean }
+        laMoPhong: { type: boolean }
+        nhanNguon: { type: string }
+        ghiChu: { type: [string, 'null'] }
+
+    NguonDoiSoatXuatJson:
+      type: object
+      required:
+        - maNguon
+        - tenNguon
+        - maNhaCungCap
+        - cheDo
+        - laMoPhong
+        - tuLuc
+        - denLuc
+        - mocChot
+        - trangThaiNguon
+        - tongSoKhoanThuThanhCong
+        - tongSoTienVnd
+        - checksumSha256
+        - danhSachKhoanThu
+      properties:
+        maNguon: { type: string }
+        tenNguon: { type: string }
+        maNhaCungCap: { type: string }
+        cheDo:
+          type: string
+          enum: [mo_phong, sandbox_that, san_xuat_that]
+        laMoPhong: { type: boolean }
+        nhanMoPhong: { type: [string, 'null'] }
+        tuLuc: { type: string, format: date-time }
+        denLuc: { type: string, format: date-time }
+        mocChot: { type: string, format: date-time }
+        trangThaiNguon:
+          type: string
+          enum: [san_sang, thieu_nguon, loi_ket_noi_cong]
+        lyDoThieuNguon: { type: [string, 'null'] }
+        tongSoKhoanThuThanhCong: { type: integer, format: int64 }
+        tongSoTienVnd:
+          type: string
+          pattern: '^\d+$'
+          description: Tổng tiền VND dạng chuỗi do XuatNguonDoiSoatDocLapAdapter xuất ra.
+        checksumSha256: { type: string }
+        danhSachKhoanThu:
+          type: array
+          items:
+            $ref: '#/components/schemas/KhoanThuXuatDoiSoatDto'
+
     TrangPhienDoiSoatResponse:
       type: object
       required: [noiDung, trang, kichThuoc, tongSo]
@@ -1524,7 +1689,13 @@ components:
 
     TruyVetBoiHoanKhacKyDto:
       type: object
-      required: [giaoDichBoiHoanId, lanMuaGocId, thoiDiemMuaGoc, thoiDiemGhiNhanBoiHoan, soTienBoiHoanVnd]
+      required:
+        - giaoDichBoiHoanId
+        - lanMuaGocId
+        - thoiDiemMuaGoc
+        - thoiDiemGhiNhanBoiHoan
+        - soTienBoiHoanVnd
+        - khacKyMuaVaBoiHoan
       properties:
         giaoDichBoiHoanId: { type: string, format: uuid }
         lanMuaGocId: { type: string, format: uuid }
