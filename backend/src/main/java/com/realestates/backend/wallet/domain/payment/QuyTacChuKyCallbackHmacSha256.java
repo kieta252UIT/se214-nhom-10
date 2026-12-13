@@ -4,8 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.HexFormat;
 import java.util.Objects;
 import javax.crypto.Mac;
@@ -197,16 +197,18 @@ public final class QuyTacChuKyCallbackHmacSha256 {
         String trimmed = rawHeader.trim();
         try {
             long epochSeconds = Long.parseLong(trimmed);
-            if (epochSeconds <= 0) {
+            if (epochSeconds <= 0 || epochSeconds > Instant.MAX.getEpochSecond()) {
                 return null;
             }
             return Instant.ofEpochSecond(epochSeconds);
         } catch (NumberFormatException ignored) {
             try {
                 return Instant.parse(trimmed);
-            } catch (DateTimeParseException ex) {
+            } catch (DateTimeException ex) {
                 return null;
             }
+        } catch (DateTimeException ex) {
+            return null;
         }
     }
 

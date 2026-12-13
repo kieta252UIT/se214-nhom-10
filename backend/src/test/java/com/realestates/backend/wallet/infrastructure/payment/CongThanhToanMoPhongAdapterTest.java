@@ -40,6 +40,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -49,6 +50,9 @@ class CongThanhToanMoPhongAdapterTest {
     private static final Instant T0 = Instant.parse("2026-12-01T10:00:00Z");
     private static final Instant HAN_5_PHUT = T0.plusSeconds(300);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    @TempDir
+    Path tempDir;
 
     private CongThanhToanProperties properties;
     private CongThanhToanMoPhongAdapter adapter;
@@ -61,6 +65,7 @@ class CongThanhToanMoPhongAdapterTest {
         properties.setProviderCode("cong_mo_phong_se214");
         properties.setWebhookSecret(String.join("-", "mo", "phong", "kiem", "thu", "local"));
         properties.setSimulatorBaseUrl("https://localhost/mo-phong-cong-thanh-toan");
+        properties.setSimulatorStorePath(tempDir.resolve("sim-store.json").toString());
 
         adapter = new CongThanhToanMoPhongAdapter(properties, Clock.fixed(T0, ZoneOffset.UTC));
         exporter = new XuatNguonDoiSoatDocLapAdapter();
@@ -248,34 +253,39 @@ class CongThanhToanMoPhongAdapterTest {
         Instant dauNgaySauVn = LocalDate.of(2026, 12, 2).atStartOfDay(vnZone).toInstant();
 
         // Giao dịch 1: đúng biên bắt đầu kỳ [dauNgayVn -> ĐƯỢC tính]
-        adapter.taoHoacTraCuuPhienThanhToan(new YeuCauTaoPhienThanhToan(
+        Instant mocChot = dauNgaySauVn.plusSeconds(7200);
+        CongThanhToanMoPhongAdapter reconAdapter = new CongThanhToanMoPhongAdapter(
+                properties, Clock.fixed(mocChot, ZoneOffset.UTC));
+        reconAdapter.xoaDuLieuMoPhong();
+
+        reconAdapter.taoHoacTraCuuPhienThanhToan(new YeuCauTaoPhienThanhToan(
                 "NAP-R1", "INT-R1", UUID.randomUUID(), new BigDecimal("100000"), "VND",
                 dauNgayVn.minusSeconds(60), dauNgayVn.plusSeconds(240), "R1", null
         ));
-        ThongBaoCallbackTho cb1 = adapter.taoCallbackGiaLap("NAP-R1", KichBanGiaLapCallback.DUNG_HAN,
+        ThongBaoCallbackTho cb1 = reconAdapter.taoCallbackGiaLap("NAP-R1", KichBanGiaLapCallback.DUNG_HAN,
                 new TuyChonGiaLapCallback(dauNgayVn, dauNgayVn.plusSeconds(1), "COL-R1", null, null, null, null, null));
-        assertTrue(adapter.xacMinhNguonVaTraCuuKhoanThu(cb1).hopLe());
+        assertTrue(reconAdapter.xacMinhNguonVaTraCuuKhoanThu(cb1).hopLe());
 
         // Giao dịch 2: cổng đã thu nhưng MẤT CALLBACK (AC-13.2: có trên nguồn cổng với daGuiCallback=false)
-        adapter.taoHoacTraCuuPhienThanhToan(new YeuCauTaoPhienThanhToan(
+        reconAdapter.taoHoacTraCuuPhienThanhToan(new YeuCauTaoPhienThanhToan(
                 "NAP-R2", "INT-R2", UUID.randomUUID(), new BigDecimal("250000"), "VND",
                 dauNgayVn.plusSeconds(3600), dauNgayVn.plusSeconds(3900), "R2", null
         ));
-        BangChungThuTienCong matCallback = adapter.ghiNhanThuTienDocLapKhongGuiCallback(
+        BangChungThuTienCong matCallback = reconAdapter.ghiNhanThuTienDocLapKhongGuiCallback(
                 "NAP-R2", dauNgayVn.plusSeconds(3650), "Sự cố mạng, không gửi được webhook"
         );
-        Optional<BangChungThuTienCong> traCuu = adapter.traCuuBangChungThuTien("NAP-R2", null);
+        Optional<BangChungThuTienCong> traCuu = reconAdapter.traCuuBangChungThuTien("NAP-R2", null);
         assertTrue(traCuu.isPresent());
         assertEquals(matCallback.maThuTienCong(), traCuu.get().maThuTienCong());
 
         // Giao dịch 3: đúng biên kết thúc kỳ (dauNgaySauVn -> KHÔNG tính vì nửa mở [tuLuc, denLuc))
-        adapter.taoHoacTraCuuPhienThanhToan(new YeuCauTaoPhienThanhToan(
+        reconAdapter.taoHoacTraCuuPhienThanhToan(new YeuCauTaoPhienThanhToan(
                 "NAP-R3", "INT-R3", UUID.randomUUID(), new BigDecimal("500000"), "VND",
                 dauNgaySauVn.minusSeconds(60), dauNgaySauVn.plusSeconds(240), "R3", null
         ));
-        adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-R3", dauNgaySauVn, "Thu đúng 00:00 ngày hôm sau");
+        reconAdapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-R3", dauNgaySauVn, "Thu đúng 00:00 ngày hôm sau");
 
-        NguonDoiSoatDocLap nguon = adapter.layNguonThuTienDocLapTheoKy(dauNgayVn, dauNgaySauVn);
+        NguonDoiSoatDocLap nguon = reconAdapter.layNguonThuTienDocLapTheoKy(dauNgayVn, dauNgaySauVn);
         assertFalse(nguon.laThieuNguonHoacLoi());
         assertEquals(TrangThaiNguonDoiSoat.SAN_SANG, nguon.trangThaiNguon());
         assertTrue(nguon.laMoPhong());
@@ -288,7 +298,7 @@ class CongThanhToanMoPhongAdapterTest {
         assertEquals("NAP-R2", nguon.danhSachKhoanThu().get(1).maYeuCauNap());
         assertFalse(nguon.danhSachKhoanThu().get(1).daGuiCallback());
 
-        // Kiểm tra xuất JSON & CSV độc lập
+        // Kiểm tra xuất JSON & CSV (RFC-4180) độc lập
         String json = exporter.xuatJson(nguon);
         JsonNode jsonNode = OBJECT_MAPPER.readTree(json);
         assertTrue(jsonNode.get("laMoPhong").asBoolean());
@@ -298,19 +308,20 @@ class CongThanhToanMoPhongAdapterTest {
         assertEquals(2, jsonNode.get("danhSachKhoanThu").size());
 
         String csv = exporter.xuatCsv(nguon);
-        assertTrue(csv.contains("# nhan_mo_phong: [MÔ PHỎNG]"));
-        assertTrue(csv.contains("# checksum_sha256: " + nguon.checksumSha256()));
+        assertTrue(csv.startsWith("ma_thu_tien_cong,ma_yeu_cau_nap,"));
+        assertTrue(csv.contains("\r\n"));
+        assertTrue(csv.contains("[MÔ PHỎNG]"));
         assertTrue(csv.contains("NAP-R1"));
         assertTrue(csv.contains("NAP-R2"));
         assertFalse(csv.contains("NAP-R3"));
 
         // Kiểm tra kịch bản thiếu nguồn cổng (AC-13.2: không được báo khớp)
-        adapter.datTrangThaiNguonDoiSoat(TrangThaiNguonDoiSoat.THIEU_NGUON, "Cổng tạm mất bảng kê ngày 01/12");
-        NguonDoiSoatDocLap nguonThieu = adapter.layNguonThuTienDocLapTheoKy(dauNgayVn, dauNgaySauVn);
+        reconAdapter.datTrangThaiNguonDoiSoat(TrangThaiNguonDoiSoat.THIEU_NGUON, "Cổng tạm mất bảng kê ngày 01/12");
+        NguonDoiSoatDocLap nguonThieu = reconAdapter.layNguonThuTienDocLapTheoKy(dauNgayVn, dauNgaySauVn);
         assertTrue(nguonThieu.laThieuNguonHoacLoi());
         assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON, nguonThieu.trangThaiNguon());
         assertTrue(nguonThieu.danhSachKhoanThu().isEmpty());
-        assertTrue(exporter.xuatCsv(nguonThieu).contains("# trang_thai_nguon: thieu_nguon"));
+        assertEquals("thieu_nguon", OBJECT_MAPPER.readTree(exporter.xuatJson(nguonThieu)).get("trangThaiNguon").asString());
     }
 
     @Test
@@ -395,7 +406,9 @@ class CongThanhToanMoPhongAdapterTest {
             }
         }
 
-        NguonDoiSoatDocLap nguon = adapter.layNguonThuTienDocLapTheoKy(T0.minusSeconds(60), T0.plusSeconds(3600));
+        CongThanhToanMoPhongAdapter adapterSauThanhToan = new CongThanhToanMoPhongAdapter(
+                properties, Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC));
+        NguonDoiSoatDocLap nguon = adapterSauThanhToan.layNguonThuTienDocLapTheoKy(T0.minusSeconds(60), T0.plusSeconds(3600));
         assertEquals(1, nguon.tongSoKhoanThuThanhCong());
         assertEquals(0, new BigDecimal("500000").compareTo(nguon.tongSoTienVnd()));
     }
@@ -430,5 +443,185 @@ class CongThanhToanMoPhongAdapterTest {
                 }
             }
         }
+    }
+
+    @Test
+    @DisplayName("Review #1 (Major): Khôi phục sổ thu độc lập sau khi khởi tạo lại adapter và trả THIEU_NGUON khi chưa có dữ liệu xác nhận")
+    void khoiPhucSoThuDocLapQuaRestartVaTraThieuNguonKhiChuaXacNhan() throws IOException {
+        CongThanhToanProperties freshProps = new CongThanhToanProperties();
+        freshProps.setMode("mo_phong");
+        freshProps.setProviderCode("cong_mo_phong_se214");
+        freshProps.setWebhookSecret(properties.getWebhookSecret());
+        freshProps.setSimulatorStorePath(tempDir.resolve("restart-store.json").toString());
+
+        Instant tuLuc = T0.minusSeconds(3600);
+        Instant denLuc = T0.plusSeconds(3600);
+
+        // Chưa từng ghi hoặc xác nhận dữ liệu -> bắt buộc trả THIEU_NGUON (không báo khớp rỗng)
+        CongThanhToanMoPhongAdapter freshAdapter = new CongThanhToanMoPhongAdapter(
+                freshProps, Clock.fixed(T0, ZoneOffset.UTC));
+        NguonDoiSoatDocLap chuaXacNhan = freshAdapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON, chuaXacNhan.trangThaiNguon());
+        assertTrue(chuaXacNhan.laThieuNguonHoacLoi());
+
+        // Ghi một khoản thu chưa gửi callback rồi tạo instance adapter mới với cùng cấu hình
+        freshAdapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-PERSIST-1", "INT-PERSIST-1", "300000"));
+        BangChungThuTienCong expected = freshAdapter.ghiNhanThuTienDocLapKhongGuiCallback(
+                "NAP-PERSIST-1", T0.minusSeconds(60), "Mất webhook trước restart");
+
+        CongThanhToanMoPhongAdapter restartedAdapter = new CongThanhToanMoPhongAdapter(
+                freshProps, Clock.fixed(T0, ZoneOffset.UTC));
+        Optional<BangChungThuTienCong> traCuuSauRestart = restartedAdapter.traCuuBangChungThuTien("NAP-PERSIST-1", null);
+        assertTrue(traCuuSauRestart.isPresent(), "Phải khôi phục được khoản thu sau khi khởi tạo lại adapter");
+        assertEquals(expected.maThuTienCong(), traCuuSauRestart.get().maThuTienCong());
+        assertEquals(0, new BigDecimal("300000").compareTo(traCuuSauRestart.get().soTienVnd()));
+
+        NguonDoiSoatDocLap sauRestart = restartedAdapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.SAN_SANG, sauRestart.trangThaiNguon());
+        assertEquals(1, sauRestart.tongSoKhoanThuThanhCong());
+        assertEquals(0, new BigDecimal("300000").compareTo(sauRestart.tongSoTienVnd()));
+        assertEquals("NAP-PERSIST-1", sauRestart.danhSachKhoanThu().getFirst().maYeuCauNap());
+
+        // Nếu tệp sổ bị hỏng -> trả THIEU_NGUON thay vì báo khớp rỗng
+        Files.writeString(freshProps.resolveSimulatorStorePath(), "{invalid-json", StandardCharsets.UTF_8);
+        CongThanhToanMoPhongAdapter corruptedAdapter = new CongThanhToanMoPhongAdapter(
+                freshProps, Clock.fixed(T0, ZoneOffset.UTC));
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON,
+                corruptedAdapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc).trangThaiNguon());
+    }
+
+    @Test
+    @DisplayName("Review #2 (Minor): Chặn trùng mã thu tùy chỉnh giữa hai yêu cầu khác nhau nhưng giữ lũy đẳng khi phát lại cùng yêu cầu")
+    void chanTrungMaThuTuyChinhKhacYeuCauVaGiuLuyDangCungYeuCau() {
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-OWN-1", "INT-OWN-1", "100000"));
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-OWN-2", "INT-OWN-2", "200000"));
+
+        TuyChonGiaLapCallback tuyChonTrungMa = new TuyChonGiaLapCallback(
+                T0.minusSeconds(30), T0.minusSeconds(25), "COL-CUSTOM-DUP", null, null, null, null, null);
+        ThongBaoCallbackTho cb1 = adapter.taoCallbackGiaLap("NAP-OWN-1", KichBanGiaLapCallback.DUNG_HAN, tuyChonTrungMa);
+        assertTrue(adapter.xacMinhNguonVaTraCuuKhoanThu(cb1).hopLe());
+
+        // Phát lại cùng yêu cầu NAP-OWN-1 (lũy đẳng) -> giữ nguyên bản ghi cũ
+        ThongBaoCallbackTho cb1Replay = adapter.taoCallbackGiaLap("NAP-OWN-1", KichBanGiaLapCallback.TRUNG_LAP, tuyChonTrungMa);
+        KetQuaXacMinhCallback kqReplay = adapter.xacMinhNguonVaTraCuuKhoanThu(cb1Replay);
+        assertTrue(kqReplay.hopLe());
+        assertEquals("COL-CUSTOM-DUP", kqReplay.bangChung().maThuTienCong());
+
+        // Yêu cầu khác NAP-OWN-2 dùng cùng mã thu COL-CUSTOM-DUP -> bị chặn xung đột, không ghi đè NAP-OWN-1
+        assertThrows(IllegalStateException.class, () ->
+                adapter.taoCallbackGiaLap("NAP-OWN-2", KichBanGiaLapCallback.DUNG_HAN, tuyChonTrungMa));
+
+        Optional<BangChungThuTienCong> traCuu1 = adapter.traCuuBangChungThuTien("NAP-OWN-1", "COL-CUSTOM-DUP");
+        assertTrue(traCuu1.isPresent());
+        assertEquals("NAP-OWN-1", traCuu1.get().maYeuCauNap());
+        assertTrue(adapter.traCuuBangChungThuTien("NAP-OWN-2", null).isEmpty());
+
+        NguonDoiSoatDocLap nguon = adapter.layNguonThuTienDocLapTheoKy(T0.minusSeconds(300), T0.plusSeconds(300));
+        assertEquals(1, nguon.tongSoKhoanThuThanhCong());
+        assertEquals(0, new BigDecimal("100000").compareTo(nguon.tongSoTienVnd()));
+        assertEquals("NAP-OWN-1", nguon.danhSachKhoanThu().getFirst().maYeuCauNap());
+    }
+
+    @Test
+    @DisplayName("Review #4 (Minor): Ảnh chụp đối soát tại mocChot loại trừ khoản thu phát sinh sau mocChot trong cùng kỳ")
+    void anhChupDoiSoatLoaiTruKhoanThuSauMocChot() {
+        Instant tuLuc = T0.minusSeconds(1800);
+        Instant denLuc = T0.plusSeconds(1800);
+        Instant mocChot = T0; // Đồng hồ cố định tại T0
+
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-MC-TRUOC", "INT-MC-1", "120000"));
+        adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-MC-TRUOC", mocChot.minusSeconds(10), "Thu trước mốc chốt");
+
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-MC-SAU", "INT-MC-2", "300000"));
+        adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-MC-SAU", mocChot.plusSeconds(30), "Thu sau mốc chốt 30s");
+
+        NguonDoiSoatDocLap nguon = adapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(mocChot, nguon.mocChot());
+        assertEquals(TrangThaiNguonDoiSoat.SAN_SANG, nguon.trangThaiNguon());
+        assertEquals(1, nguon.tongSoKhoanThuThanhCong());
+        assertEquals(0, new BigDecimal("120000").compareTo(nguon.tongSoTienVnd()));
+        assertEquals("NAP-MC-TRUOC", nguon.danhSachKhoanThu().getFirst().maYeuCauNap());
+    }
+
+    @Test
+    @DisplayName("Review #5 (Minor): CSV tuân thủ RFC-4180 (bắt đầu bằng header 11 cột, dùng CRLF và escape dấu phẩy/ngoặc kép/xuống dòng)")
+    void xuatCsvTuanThuRfc4180VaDocLaiDungCauTruc() {
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-CSV-1", "INT-CSV-1", "150000"));
+        String ghiChuDacBiet = "Ghi chú có dấu phẩy, \"ngoặc kép\" và\nxuống dòng\r\nnhiều dòng";
+        adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-CSV-1", T0.minusSeconds(10), ghiChuDacBiet);
+
+        NguonDoiSoatDocLap nguon = adapter.layNguonThuTienDocLapTheoKy(T0.minusSeconds(300), T0.plusSeconds(300));
+        String csv = exporter.xuatCsv(nguon);
+
+        assertFalse(csv.startsWith("#"), "CSV không được bắt đầu bằng dòng metadata #");
+        List<List<String>> rows = parseRfc4180Csv(csv);
+        assertEquals(2, rows.size(), "Phải có đúng 1 dòng tiêu đề và 1 dòng dữ liệu");
+
+        List<String> expectedHeaders = List.of(
+                "ma_thu_tien_cong", "ma_yeu_cau_nap", "ma_phien_cong", "so_tien_vnd", "don_vi_tien_te",
+                "trang_thai_tai_cong", "thoi_diem_thanh_toan_utc", "da_gui_callback", "la_mo_phong",
+                "nhan_nguon", "ghi_chu"
+        );
+        assertEquals(expectedHeaders, rows.get(0));
+        assertEquals(11, rows.get(1).size());
+        assertEquals("NAP-CSV-1", rows.get(1).get(1));
+        assertEquals("150000", rows.get(1).get(3));
+        assertEquals("true", rows.get(1).get(8));
+        assertTrue(rows.get(1).get(9).contains("[MÔ PHỎNG]"));
+        assertTrue(rows.get(1).get(10).endsWith(ghiChuDacBiet));
+    }
+
+    private static List<List<String>> parseRfc4180Csv(String csv) {
+        List<List<String>> records = new ArrayList<>();
+        List<String> currentRow = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean inQuotes = false;
+        int i = 0;
+
+        while (i < csv.length()) {
+            char c = csv.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < csv.length() && csv.charAt(i + 1) == '"') {
+                        field.append('"');
+                        i += 2;
+                        continue;
+                    }
+                    inQuotes = false;
+                    i++;
+                    continue;
+                }
+                field.append(c);
+                i++;
+            } else {
+                if (c == '"' && field.isEmpty()) {
+                    inQuotes = true;
+                    i++;
+                } else if (c == ',') {
+                    currentRow.add(field.toString());
+                    field.setLength(0);
+                    i++;
+                } else if (c == '\r') {
+                    assertTrue(i + 1 < csv.length() && csv.charAt(i + 1) == '\n',
+                            "RFC-4180 yêu cầu CRLF giữa các bản ghi");
+                    currentRow.add(field.toString());
+                    field.setLength(0);
+                    records.add(List.copyOf(currentRow));
+                    currentRow.clear();
+                    i += 2;
+                } else if (c == '\n') {
+                    fail("Phát hiện LF đơn lẻ ngoài trường được trích dẫn; RFC-4180 yêu cầu CRLF");
+                } else {
+                    field.append(c);
+                    i++;
+                }
+            }
+        }
+        assertFalse(inQuotes, "CSV kết thúc với dấu ngoặc kép chưa đóng");
+        if (!field.isEmpty() || !currentRow.isEmpty()) {
+            currentRow.add(field.toString());
+            records.add(List.copyOf(currentRow));
+        }
+        return records;
     }
 }

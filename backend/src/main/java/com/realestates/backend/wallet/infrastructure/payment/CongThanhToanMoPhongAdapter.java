@@ -17,7 +17,13 @@ import com.realestates.backend.wallet.domain.payment.LyDoTuChoiXacMinhCallback;
 import com.realestates.backend.wallet.domain.payment.NguonXacNhanThanhToan;
 import com.realestates.backend.wallet.domain.payment.QuyTacChuKyCallbackHmacSha256;
 import com.realestates.backend.wallet.domain.payment.TrangThaiKetQuaCong;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -66,8 +72,9 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
 
     private final CongThanhToanProperties properties;
     private final Clock clock;
+    private final Path storePath;
 
-    // Kho độc lập mô phỏng dữ liệu phía Cổng thanh toán (tách hoàn toàn khỏi DB ví nội bộ)
+    // Kho độc lập mô phỏng dữ liệu phía Cổng thanh toán (tách hoàn toàn khỏi DB ví nội bộ, lưu bền vững ra tệp riêng)
     private final ConcurrentHashMap<String, PhienCongNoiBo> phienTheoMaYeuCau = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> maYeuCauTheoMaYDinh = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, KhoanThuNoiBo> soThuTienDocLapTheoMaThu = new ConcurrentHashMap<>();
@@ -75,6 +82,7 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
 
     // Công tắc mô phỏng sự cố phục vụ kiểm thử NFR-04 / AC-13.2
     private final AtomicBoolean loiTaoPhienTamThoi = new AtomicBoolean(false);
+    private final AtomicBoolean daXacNhanNguonDoiSoat = new AtomicBoolean(false);
     private final AtomicReference<TrangThaiNguonDoiSoat> trangThaiNguonDoiSoat =
             new AtomicReference<>(TrangThaiNguonDoiSoat.SAN_SANG);
     private final AtomicReference<String> lyDoThieuNguonDoiSoat = new AtomicReference<>(null);
@@ -87,6 +95,8 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
     public CongThanhToanMoPhongAdapter(CongThanhToanProperties properties, Clock clock) {
         this.properties = Objects.requireNonNull(properties, "properties không được null");
         this.clock = Objects.requireNonNull(clock, "clock không được null");
+        this.storePath = this.properties.resolveSimulatorStorePath();
+        napTuKhoDocLap();
     }
 
     @Override
@@ -152,11 +162,12 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
         );
         phienTheoMaYeuCau.put(yeuCau.maYeuCauNap(), phienMoi);
         maYeuCauTheoMaYDinh.put(yeuCau.maYDinh(), yeuCau.maYeuCauNap());
+        luuRaKhoDocLap();
         return phienMoi.toKetQua(false);
     }
 
     @Override
-    public KetQuaXacMinhCallback xacMinhNguonVaTraCuuKhoanThu(ThongBaoCallbackTho callbackTho) {
+    public synchronized KetQuaXacMinhCallback xacMinhNguonVaTraCuuKhoanThu(ThongBaoCallbackTho callbackTho) {
         if (callbackTho == null) {
             return KetQuaXacMinhCallback.tuChoi(
                     null,
@@ -344,6 +355,7 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
             }
 
             soThuTienDocLapTheoMaThu.computeIfPresent(maThuTienCong, (k, existing) -> existing.voiDaGuiCallback(true));
+            luuRaKhoDocLap();
 
             BangChungThuTienCong bangChung = new BangChungThuTienCong(
                     khoanThuGoc.maThuTienCong(),
@@ -400,7 +412,7 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
     }
 
     @Override
-    public Optional<BangChungThuTienCong> traCuuBangChungThuTien(String maYeuCauNap, String maThuTienCong) {
+    public synchronized Optional<BangChungThuTienCong> traCuuBangChungThuTien(String maYeuCauNap, String maThuTienCong) {
         KhoanThuNoiBo found = null;
         if (maThuTienCong != null && !maThuTienCong.isBlank()) {
             found = soThuTienDocLapTheoMaThu.get(maThuTienCong.trim());
@@ -434,7 +446,7 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
     }
 
     @Override
-    public NguonDoiSoatDocLap layNguonThuTienDocLapTheoKy(Instant tuLuc, Instant denLuc) {
+    public synchronized NguonDoiSoatDocLap layNguonThuTienDocLapTheoKy(Instant tuLuc, Instant denLuc) {
         Objects.requireNonNull(tuLuc, "tuLuc không được null");
         Objects.requireNonNull(denLuc, "denLuc không được null");
         if (!denLuc.isAfter(tuLuc)) {
@@ -445,13 +457,18 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
         String maNguon = "SIM_RECON_" + tuLuc.getEpochSecond() + "_" + denLuc.getEpochSecond();
         TrangThaiNguonDoiSoat trangThaiHienTai = trangThaiNguonDoiSoat.get();
 
-        if (!trangThaiHienTai.coDuLieuHopLeDeDoiSoat()) {
+        if (!trangThaiHienTai.coDuLieuHopLeDeDoiSoat() || !daXacNhanNguonDoiSoat.get()) {
+            TrangThaiNguonDoiSoat trangThaiTraVe = !trangThaiHienTai.coDuLieuHopLeDeDoiSoat()
+                    ? trangThaiHienTai
+                    : TrangThaiNguonDoiSoat.THIEU_NGUON;
             String lyDo = lyDoThieuNguonDoiSoat.get();
             if (lyDo == null || lyDo.isBlank()) {
-                lyDo = NHAN_MO_PHONG + " Nguồn dữ liệu đối soát cổng thanh toán đang thiếu hoặc không truy cập được.";
+                lyDo = daXacNhanNguonDoiSoat.get()
+                        ? NHAN_MO_PHONG + " Nguồn dữ liệu đối soát cổng thanh toán đang thiếu hoặc không truy cập được."
+                        : NHAN_MO_PHONG + " Chưa có dữ liệu hoặc xác nhận sẵn sàng từ sổ thu tiền độc lập của cổng cho kỳ đối soát.";
             }
             String checksumThieu = QuyTacChuKyCallbackHmacSha256.bamSha256Hex(
-                    maNguon + "|" + trangThaiHienTai.getMa() + "|" + tuLuc + "|" + denLuc + "|" + mocChot
+                    maNguon + "|" + trangThaiTraVe.getMa() + "|" + tuLuc + "|" + denLuc + "|" + mocChot
             );
             return new NguonDoiSoatDocLap(
                     maNguon,
@@ -463,7 +480,7 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
                     tuLuc,
                     denLuc,
                     mocChot,
-                    trangThaiHienTai,
+                    trangThaiTraVe,
                     lyDo,
                     List.of(),
                     0,
@@ -472,14 +489,15 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
             );
         }
 
-        // Lọc kỳ nửa mở [tuLuc, denLuc) theo thời điểm thanh toán thực tế tại cổng (UC-22, Q35)
+        // Lọc kỳ nửa mở [tuLuc, denLuc) và không vượt quá mốc chốt công bố (<= mocChot) dưới cùng khóa đồng bộ (UC-22, Q35)
         List<KhoanThuDoiSoatDocLap> danhSach = new ArrayList<>();
         BigDecimal tongTien = BigDecimal.ZERO;
         for (KhoanThuNoiBo item : soThuTienDocLapTheoMaThu.values()) {
             Instant thoiDiemThu = item.thoiDiemThanhToanTaiCong();
             if (item.trangThaiTaiCong() == TrangThaiKetQuaCong.THANH_CONG
                     && !thoiDiemThu.isBefore(tuLuc)
-                    && thoiDiemThu.isBefore(denLuc)) {
+                    && thoiDiemThu.isBefore(denLuc)
+                    && !thoiDiemThu.isAfter(mocChot)) {
                 danhSach.add(new KhoanThuDoiSoatDocLap(
                         item.maThuTienCong(),
                         item.maYeuCauNap(),
@@ -766,10 +784,14 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
         this.loiTaoPhienTamThoi.set(batLoi);
     }
 
-    public void datTrangThaiNguonDoiSoat(TrangThaiNguonDoiSoat trangThai, String lyDo) {
+    public synchronized void datTrangThaiNguonDoiSoat(TrangThaiNguonDoiSoat trangThai, String lyDo) {
         Objects.requireNonNull(trangThai, "trangThai không được null");
         this.trangThaiNguonDoiSoat.set(trangThai);
         this.lyDoThieuNguonDoiSoat.set(lyDo);
+        if (trangThai == TrangThaiNguonDoiSoat.SAN_SANG) {
+            this.daXacNhanNguonDoiSoat.set(true);
+        }
+        luuRaKhoDocLap();
     }
 
     public synchronized void xoaDuLieuMoPhong() {
@@ -778,8 +800,10 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
         soThuTienDocLapTheoMaThu.clear();
         maThuThanhCongTheoMaYeuCau.clear();
         loiTaoPhienTamThoi.set(false);
+        daXacNhanNguonDoiSoat.set(false);
         trangThaiNguonDoiSoat.set(TrangThaiNguonDoiSoat.SAN_SANG);
         lyDoThieuNguonDoiSoat.set(null);
+        xoaTepKhoDocLap();
     }
 
     private KhoanThuNoiBo ghiHoacLayKhoanThuThanhCong(
@@ -793,12 +817,28 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
         if (maThuHienCo != null) {
             KhoanThuNoiBo existing = soThuTienDocLapTheoMaThu.get(maThuHienCo);
             if (existing != null) {
+                if (maThuTuyChinh != null && !maThuTuyChinh.isBlank()
+                        && !existing.maThuTienCong().equals(maThuTuyChinh.trim())) {
+                    throw new IllegalStateException(
+                            "Xung đột mã thu tiền cổng: yêu cầu nạp " + phien.maYeuCauNap()
+                                    + " đã gắn với mã thu tiền " + existing.maThuTienCong()
+                    );
+                }
                 return existing;
             }
         }
         String maThuMoi = (maThuTuyChinh != null && !maThuTuyChinh.isBlank())
                 ? maThuTuyChinh.trim()
                 : "SIM_COL_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+
+        KhoanThuNoiBo chuSoHuuHienTai = soThuTienDocLapTheoMaThu.get(maThuMoi);
+        if (chuSoHuuHienTai != null && !chuSoHuuHienTai.maYeuCauNap().equals(phien.maYeuCauNap())) {
+            throw new IllegalStateException(
+                    "Xung đột mã thu tiền cổng: mã " + maThuMoi
+                            + " đã thuộc về yêu cầu nạp " + chuSoHuuHienTai.maYeuCauNap()
+            );
+        }
+
         KhoanThuNoiBo moi = new KhoanThuNoiBo(
                 maThuMoi,
                 phien.maYeuCauNap(),
@@ -812,6 +852,8 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
         );
         soThuTienDocLapTheoMaThu.put(maThuMoi, moi);
         maThuThanhCongTheoMaYeuCau.put(phien.maYeuCauNap(), maThuMoi);
+        daXacNhanNguonDoiSoat.set(true);
+        luuRaKhoDocLap();
         return moi;
     }
 
@@ -943,6 +985,105 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
         } catch (DateTimeParseException ex) {
             return null;
         }
+    }
+
+    private synchronized void napTuKhoDocLap() {
+        if (storePath == null || !Files.exists(storePath)) {
+            return;
+        }
+        try {
+            String raw = Files.readString(storePath, StandardCharsets.UTF_8);
+            if (raw.isBlank()) {
+                return;
+            }
+            KhoLuuTruMoPhong snapshot = OBJECT_MAPPER.readValue(raw, KhoLuuTruMoPhong.class);
+            if (snapshot == null) {
+                return;
+            }
+            phienTheoMaYeuCau.clear();
+            maYeuCauTheoMaYDinh.clear();
+            soThuTienDocLapTheoMaThu.clear();
+            maThuThanhCongTheoMaYeuCau.clear();
+
+            if (snapshot.phienList() != null) {
+                for (PhienCongNoiBo phien : snapshot.phienList()) {
+                    phienTheoMaYeuCau.put(phien.maYeuCauNap(), phien);
+                    maYeuCauTheoMaYDinh.put(phien.maYDinh(), phien.maYeuCauNap());
+                }
+            }
+            if (snapshot.khoanThuList() != null) {
+                for (KhoanThuNoiBo khoanThu : snapshot.khoanThuList()) {
+                    soThuTienDocLapTheoMaThu.put(khoanThu.maThuTienCong(), khoanThu);
+                    if (khoanThu.trangThaiTaiCong() == TrangThaiKetQuaCong.THANH_CONG) {
+                        maThuThanhCongTheoMaYeuCau.put(khoanThu.maYeuCauNap(), khoanThu.maThuTienCong());
+                    }
+                }
+            }
+            daXacNhanNguonDoiSoat.set(snapshot.daXacNhanNguonDoiSoat());
+            if (snapshot.trangThaiNguonDoiSoat() != null) {
+                trangThaiNguonDoiSoat.set(snapshot.trangThaiNguonDoiSoat());
+            }
+            lyDoThieuNguonDoiSoat.set(snapshot.lyDoThieuNguonDoiSoat());
+        } catch (Exception ex) {
+            phienTheoMaYeuCau.clear();
+            maYeuCauTheoMaYDinh.clear();
+            soThuTienDocLapTheoMaThu.clear();
+            maThuThanhCongTheoMaYeuCau.clear();
+            daXacNhanNguonDoiSoat.set(false);
+            trangThaiNguonDoiSoat.set(TrangThaiNguonDoiSoat.THIEU_NGUON);
+            lyDoThieuNguonDoiSoat.set(
+                    NHAN_MO_PHONG + " Không đọc được tệp sổ thu tiền độc lập của cổng mô phỏng."
+            );
+        }
+    }
+
+    private void luuRaKhoDocLap() {
+        if (storePath == null) {
+            return;
+        }
+        try {
+            Path parent = storePath.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            KhoLuuTruMoPhong snapshot = new KhoLuuTruMoPhong(
+                    daXacNhanNguonDoiSoat.get(),
+                    trangThaiNguonDoiSoat.get(),
+                    lyDoThieuNguonDoiSoat.get(),
+                    List.copyOf(phienTheoMaYeuCau.values()),
+                    List.copyOf(soThuTienDocLapTheoMaThu.values())
+            );
+            String json = OBJECT_MAPPER.writeValueAsString(snapshot);
+            Path tmpFile = storePath.resolveSibling(storePath.getFileName() + ".tmp." + UUID.randomUUID());
+            Files.writeString(tmpFile, json, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmpFile, storePath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(tmpFile, storePath, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("Không thể lưu sổ thu tiền độc lập của cổng mô phỏng xuống " + storePath, ex);
+        }
+    }
+
+    private void xoaTepKhoDocLap() {
+        if (storePath == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(storePath);
+        } catch (IOException ex) {
+            throw new IllegalStateException("Không thể xóa tệp sổ thu tiền độc lập tại " + storePath, ex);
+        }
+    }
+
+    private record KhoLuuTruMoPhong(
+            boolean daXacNhanNguonDoiSoat,
+            TrangThaiNguonDoiSoat trangThaiNguonDoiSoat,
+            String lyDoThieuNguonDoiSoat,
+            List<PhienCongNoiBo> phienList,
+            List<KhoanThuNoiBo> khoanThuList
+    ) {
     }
 
     private record PhienCongNoiBo(

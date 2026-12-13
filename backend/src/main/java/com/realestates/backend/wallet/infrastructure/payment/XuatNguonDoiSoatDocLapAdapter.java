@@ -64,27 +64,13 @@ public class XuatNguonDoiSoatDocLapAdapter implements XuatNguonDoiSoatDocLapPort
         return OBJECT_MAPPER.writeValueAsString(root);
     }
 
+    private static final String CRLF = "\r\n";
+
     @Override
     public String xuatCsv(NguonDoiSoatDocLap nguon) {
         Objects.requireNonNull(nguon, "nguon không được null");
         StringBuilder sb = new StringBuilder();
-        sb.append("# ma_nguon: ").append(nguon.maNguon()).append('\n');
-        sb.append("# ten_nguon: ").append(nguon.tenNguon()).append('\n');
-        sb.append("# ma_nha_cung_cap: ").append(nguon.maNhaCungCap()).append('\n');
-        sb.append("# che_do: ").append(nguon.cheDo().getMa()).append('\n');
-        sb.append("# la_mo_phong: ").append(nguon.laMoPhong()).append('\n');
-        sb.append("# nhan_mo_phong: ").append(nguon.nhanMoPhong() != null ? nguon.nhanMoPhong() : "").append('\n');
-        sb.append("# tu_luc_utc: ").append(nguon.tuLuc()).append('\n');
-        sb.append("# den_luc_utc: ").append(nguon.denLuc()).append('\n');
-        sb.append("# moc_chot_utc: ").append(nguon.mocChot()).append('\n');
-        sb.append("# trang_thai_nguon: ").append(nguon.trangThaiNguon().getMa()).append('\n');
-        if (nguon.lyDoThieuNguon() != null && !nguon.lyDoThieuNguon().isBlank()) {
-            sb.append("# ly_do_thieu_nguon: ").append(nguon.lyDoThieuNguon().replace('\n', ' ').replace('\r', ' ')).append('\n');
-        }
-        sb.append("# tong_so_khoan_thu_thanh_cong: ").append(nguon.tongSoKhoanThuThanhCong()).append('\n');
-        sb.append("# tong_so_tien_vnd: ").append(nguon.tongSoTienVnd().toPlainString()).append('\n');
-        sb.append("# checksum_sha256: ").append(nguon.checksumSha256()).append('\n');
-        sb.append(CSV_HEADER).append('\n');
+        sb.append(CSV_HEADER).append(CRLF);
 
         for (KhoanThuDoiSoatDocLap row : nguon.danhSachKhoanThu()) {
             sb.append(csvCell(row.maThuTienCong())).append(',')
@@ -98,7 +84,7 @@ public class XuatNguonDoiSoatDocLapAdapter implements XuatNguonDoiSoatDocLapPort
                     .append(csvCell(String.valueOf(row.laMoPhong()))).append(',')
                     .append(csvCell(row.nhanNguon())).append(',')
                     .append(csvCell(row.ghiChu()))
-                    .append('\n');
+                    .append(CRLF);
         }
         return sb.toString();
     }

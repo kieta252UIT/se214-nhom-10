@@ -1,5 +1,6 @@
 package com.realestates.backend.wallet.infrastructure.payment;
 
+import java.nio.file.Path;
 import java.util.Locale;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,7 @@ public class CongThanhToanProperties {
     private String webhookSecret = DEFAULT_SIMULATOR_WEBHOOK_SECRET;
     private String previousWebhookSecret = "";
     private String simulatorBaseUrl = DEFAULT_SIMULATOR_BASE_URL;
+    private String simulatorStorePath = "";
     private long signatureMaxFutureSkewSeconds = 300L;
     private long signatureMaxAgeSeconds = 0L;
 
@@ -79,6 +81,25 @@ public class CongThanhToanProperties {
 
     public void setSimulatorBaseUrl(String simulatorBaseUrl) {
         this.simulatorBaseUrl = simulatorBaseUrl;
+    }
+
+    public Path resolveSimulatorStorePath() {
+        if (simulatorStorePath != null && !simulatorStorePath.isBlank()) {
+            return Path.of(simulatorStorePath.trim());
+        }
+        String code = (providerCode == null || providerCode.isBlank())
+                ? DEFAULT_PROVIDER_CODE
+                : providerCode.trim();
+        String safeCode = code.replaceAll("[^a-zA-Z0-9._-]", "_");
+        return Path.of(System.getProperty("java.io.tmpdir"), "se214-mo-phong-cong-" + safeCode + ".json");
+    }
+
+    public String getSimulatorStorePath() {
+        return simulatorStorePath;
+    }
+
+    public void setSimulatorStorePath(String simulatorStorePath) {
+        this.simulatorStorePath = simulatorStorePath;
     }
 
     public long getSignatureMaxFutureSkewSeconds() {

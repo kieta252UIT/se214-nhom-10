@@ -105,13 +105,13 @@ Theo `ADR-0004`, `ADR-0005`, `ADR-0015` và `SDD-30`, thành phần thanh toán 
 
 ### 4.2. Nguồn đối soát độc lập (`layNguonThuTienDocLapTheoKy` & `XuatNguonDoiSoatDocLapAdapter`)
 
-- Dữ liệu khoản thu lưu trong sổ độc lập nội bộ của adapter (`soThuTienDocLapTheoMaThu`), hoàn toàn không đọc `se214.giao_dich_vi`.
-- Lọc theo kỳ nửa mở **`[tuLuc, denLuc)`** dựa trên `thoiDiemThanhToanTaiCong` (tương thích hoàn toàn với kỳ ngày `[00:00, 00:00 ngày sau)` múi giờ `Asia/Ho_Chi_Minh` của job 02:00 ở `S3-10`).
-- Ghi nhận rõ `mocChot`, `tongSoKhoanThuThanhCong`, `tongSoTienVnd`, `checksumSha256` và nhãn `[MÔ PHỎNG]`.
+- Dữ liệu phiên và sổ thu tiền được lưu bền vững ra tệp JSON độc lập (`app.payment.simulator-store-path`, mặc định theo `providerCode` trong thư mục tạm hệ thống), hoàn toàn tách biệt với `se214.giao_dich_vi` và được khôi phục lại qua các lần khởi động lại.
+- Nếu sổ chưa có dữ liệu/chưa được xác nhận sẵn sàng cho kỳ (hoặc tệp sổ bị hỏng/mất), `layNguonThuTienDocLapTheoKy` trả `TrangThaiNguonDoiSoat.THIEU_NGUON` thay vì báo `SAN_SANG` rỗng.
+- Ảnh chụp đối soát lấy dưới cùng khóa đồng bộ với các lần ghi và lọc đúng kỳ nửa mở **`[tuLuc, denLuc)`** đồng thời không vượt quá **`mocChot`** (`thoiDiemThanhToanTaiCong <= mocChot`), kèm `tongSoKhoanThuThanhCong`, `tongSoTienVnd`, `checksumSha256` và nhãn `[MÔ PHỎNG]`.
 - Hỗ trợ chuyển trạng thái `THIEU_NGUON` / `LOI_KET_NOI_CONG` (`datTrangThaiNguonDoiSoat(...)`) để `S3-10` và `S3-12` kiểm chứng bất biến `AC-13.2`: **thiếu nguồn cổng bắt buộc ghi `co_sai_lech`, không bao giờ báo `khop_hoan_toan`**.
 - Xuất đầy đủ 2 định dạng chuẩn độc lập qua `XuatNguonDoiSoatDocLapPort`:
-  - `xuatJson(nguon)` — JSON đầy đủ siêu dữ liệu, checksum và danh sách khoản thu;
-  - `xuatCsv(nguon)` — CSV (RFC-4180) kèm phần tiêu đề siêu dữ liệu (`# ten_nguon: [MÔ PHỎNG] ...`, `# moc_chot_utc`, `# trang_thai_nguon`, `# checksum_sha256`).
+  - `xuatJson(nguon)` — JSON chứa đầy đủ siêu dữ liệu (`maNguon`, `tenNguon`, `laMoPhong`, `nhanMoPhong`, `tuLuc`, `denLuc`, `mocChot`, `trangThaiNguon`, `checksumSha256`) và `danhSachKhoanThu`;
+  - `xuatCsv(nguon)` — CSV tuân thủ chặt **RFC-4180** (bắt đầu ngay bằng dòng tiêu đề 11 cột, phân tách bản ghi bằng `CRLF`, escape chuẩn dấu phẩy/ngoặc kép/xuống dòng, bảo toàn cột `la_mo_phong` và `nhan_nguon` chứa `[MÔ PHỎNG]`).
 
 ---
 

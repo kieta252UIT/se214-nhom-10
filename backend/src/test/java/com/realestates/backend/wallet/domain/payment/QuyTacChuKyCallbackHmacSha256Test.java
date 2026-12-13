@@ -165,4 +165,35 @@ class QuyTacChuKyCallbackHmacSha256Test {
         assertFalse(tooOld.hopLe());
         assertEquals(LyDoTuChoiXacMinhCallback.THOI_DIEM_KY_KHONG_HOP_LE, tooOld.maLoi());
     }
+
+    @Test
+    @DisplayName("Review #3: Timestamp số nằm ngoài miền Instant không ném ngoại lệ và trả THOI_DIEM_KY_KHONG_HOP_LE")
+    void tuChoiTimestampSoNgoaiMienInstantKhongNemNgoaiLe() {
+        String sig = QuyTacChuKyCallbackHmacSha256.kyDuLieu(KHOA_KY_HIEN_TAI, NOW, SAMPLE_PAYLOAD);
+        String[] outOfBoundsTimestamps = {
+                String.valueOf(Instant.MAX.getEpochSecond() + 1L),
+                "999999999999999999",
+                String.valueOf(Long.MAX_VALUE),
+                "0",
+                "-100",
+                "khong-phai-thoi-gian"
+        };
+
+        for (String badTs : outOfBoundsTimestamps) {
+            QuyTacChuKyCallbackHmacSha256.KetQuaKiemTraChuKy res = assertDoesNotThrow(() ->
+                    QuyTacChuKyCallbackHmacSha256.xacMinhChuKy(
+                            KHOA_KY_HIEN_TAI,
+                            null,
+                            badTs,
+                            sig,
+                            SAMPLE_PAYLOAD,
+                            NOW,
+                            300L,
+                            0L
+                    )
+            );
+            assertFalse(res.hopLe());
+            assertEquals(LyDoTuChoiXacMinhCallback.THOI_DIEM_KY_KHONG_HOP_LE, res.maLoi());
+        }
+    }
 }

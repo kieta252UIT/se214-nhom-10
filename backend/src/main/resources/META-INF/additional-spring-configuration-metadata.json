@@ -86,6 +86,11 @@
       "defaultValue": "https://localhost/mo-phong-cong-thanh-toan"
     },
     {
+      "name": "app.payment.simulator-store-path",
+      "type": "java.lang.String",
+      "description": "Đường dẫn tệp JSON lưu sổ phiên và sổ thu tiền độc lập của cổng thanh toán mô phỏng qua các lần khởi động lại."
+    },
+    {
       "name": "app.payment.signature-max-future-skew-seconds",
       "type": "java.lang.Long",
       "description": "Giới hạn lệch đồng hồ tương lai tối đa (giây) khi kiểm tra X-Payment-Timestamp.",
