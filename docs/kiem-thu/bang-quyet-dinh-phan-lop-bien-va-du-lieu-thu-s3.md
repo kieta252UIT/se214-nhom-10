@@ -32,7 +32,7 @@
 | `soTienBuVnd` (Khiếu nại chấp thuận) | Nguyên dương `[1, phanThietHaiChuaBuVnd]` | `<= 0`, `null`, `> phanThietHaiChuaBuVnd` | `0` (400), `1` (200), `phanThietHaiChuaBuVnd` (200), `phanThietHaiChuaBuVnd + 1` (409 `VUOT_THIET_HAI_CHUA_BU`) |
 | `soTienVnd` (Điều chỉnh ví) | Nguyên dương `>= 1`; nếu `tru` thì `soTienVnd <= soDu` | `<= 0`, `null`, nếu `tru` mà `soTienVnd > soDu` | `0` (400), `1` (201), `soDu` khi `tru` (về `0`, 201), `soDu + 1` khi `tru` (409 `SO_DU_KHONG_DU`) |
 | `lyDo` (Bồi hoàn / Điều chỉnh) | Chuỗi khác rỗng, đủ độ dài tối thiểu (`>= 5` ký tự) | Thiếu, `null`, `""`, toàn khoảng trắng `"   "` | `"   "` (400), `"Lý do"` (hợp lệ biên) |
-| `laBuThietHai` & `chieuBienDong` | `(laBuThietHai=true, chieuBienDong=cong, giaoDichGocId=UUID)` hoặc `(laBuThietHai=false/null, chieuBienDong=cong|tru)` | `(laBuThietHai=true, chieuBienDong=tru)` hoặc `(laBuThietHai=true, giaoDichGocId=null)` | Cặp `tru + true` (400/từ chối schema), `cong + true + UUID` (201), `tru + false` (201) |
+| `laBuThietHai` & `chieuBienDong` | `(laBuThietHai=true, chieuBienDong=cong, giaoDichGocId=UUID)` hoặc `(bỏ trường hoặc laBuThietHai=false, chieuBienDong: cong hoặc tru)` | `(laBuThietHai=true, chieuBienDong=tru)`, `(laBuThietHai=true, giaoDichGocId=null)`, hoặc `laBuThietHai=null` | Cặp `tru + true` (400/từ chối schema), `laBuThietHai=null` (400/từ chối schema), `cong + true + UUID` (201), `tru + false` (201) |
 
 ### 1.4. Kỳ đối soát & Thống kê (`FR-10`, `FR-13`, `AC-10.1..10.2`, `AC-13.1`)
 
