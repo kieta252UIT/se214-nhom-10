@@ -420,7 +420,7 @@ public class InMemoryTinDangRepository implements TinDangRepository {
             return List.of();
         }
         return tinTheoId.values().stream()
-                .filter(t -> chuId.equals(t.chuId()) && !TRANG_THAI_DA_XOA.equals(t.trangThai()))
+                .filter(t -> chuId.equals(t.chuId()))
                 .sorted((a, b) -> b.ngayDang().compareTo(a.ngayDang()))
                 .map(this::anhXaTinCuaToi)
                 .filter(Objects::nonNull)

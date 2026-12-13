@@ -70,7 +70,7 @@ function formatRemainingDurationVi(
   return `Còn ${Math.max(1, minutes)} phút`;
 }
 
-type ListingFilter = "all" | "pending" | "approved" | "rejected" | "violation";
+type ListingFilter = "all" | "pending" | "approved" | "rejected" | "violation" | "deleted";
 
 const filters: { id: ListingFilter; label: string }[] = [
   { id: "all", label: "Tất cả" },
@@ -78,6 +78,7 @@ const filters: { id: ListingFilter; label: string }[] = [
   { id: "approved", label: "Đã duyệt" },
   { id: "rejected", label: "Bị từ chối" },
   { id: "violation", label: "Bị gỡ vi phạm" },
+  { id: "deleted", label: "Đã xóa" },
 ];
 
 const statusLabels: Record<ListingStatus, string> = {
@@ -253,7 +254,7 @@ function ListingCard({
           {formatListingAddress(listing)}
         </p>
         <p className="mp-date">Đăng ngày: {listing.date}</p>
-        {boostInfo?.coGoi && (
+        {boostInfo?.coGoi && listing.status !== "deleted" && listing.status !== "violation" && (
           <div className="mp-boost-status-pill">
             <span>★ Đang đẩy tin</span>
             <span>•</span>
@@ -555,7 +556,11 @@ export function MyPropertiesPage() {
         ifMatch: deleteTarget.phienBanCapNhat ?? 0,
       });
       setListings((current) =>
-        current.filter((item) => String(item.id) !== String(deleteTarget.id))
+        current.map((item) =>
+          String(item.id) === String(deleteTarget.id)
+            ? { ...item, status: "deleted" as const }
+            : item
+        )
       );
       listingService.removeUserListing(deleteTarget.id);
       toast.success(
@@ -587,15 +592,11 @@ export function MyPropertiesPage() {
         return;
       }
 
-      setListings((current) =>
-        current.filter((item) => String(item.id) !== String(deleteTarget.id))
+      // Lỗi khác (mạng, 403, 404, 5xx): chưa chắc tin đã bị xóa nên không báo thành công.
+      toast.error(
+        apiErr.message || "Chưa xóa được tin đăng. Vui lòng tải lại trang rồi thử lại.",
+        "Xóa không thành công"
       );
-      listingService.removeUserListing(deleteTarget.id);
-      toast.info(
-        `Đã xóa tin đăng “${deleteTarget.title}”.`,
-        "Đã xóa tin đăng"
-      );
-      setDeleteTarget(null);
     } finally {
       setIsDeleting(false);
     }

@@ -60,6 +60,7 @@ interface ModerationItem {
   description: string;
   versionHistory: VersionHistoryEntry[];
   rejectionReason?: string;
+  preliminaryResult?: string;
   reviewedBy?: string;
   reviewedAt?: string;
   images: string[];
@@ -182,6 +183,7 @@ function mapDtoToModerationItem(
     description: nd.moTa,
     versionHistory,
     rejectionReason: dto.lyDoTuChoi || existing?.rejectionReason,
+    preliminaryResult: dto.ketQuaSoBo,
     reviewedBy: existing?.reviewedBy,
     reviewedAt: existing?.reviewedAt,
     images: imageUrls,
@@ -388,8 +390,13 @@ export function ModerationQueuePage() {
   const [items, setItems] = useState<ModerationItem[]>([]);
   const [isLoadingQueue, setIsLoadingQueue] = useState(true);
   const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
-  const [currentPage, setCurrentPage] = useState(0);
-  const [pageSize, setPageSize] = useState(50);
+  // Trang, cỡ trang và tin đang mở được giữ trên URL để tải lại (F5) vẫn về đúng phiếu.
+  const [currentPage, setCurrentPage] = useState(() =>
+    Math.max(0, Math.floor(Number(searchParams.get("trang")) || 1) - 1)
+  );
+  const [pageSize, setPageSize] = useState(() =>
+    searchParams.get("kichThuoc") === "20" ? 20 : 50
+  );
   const [totalPendingCount, setTotalPendingCount] = useState(0);
 
   // Bộ lọc
@@ -406,7 +413,12 @@ export function ModerationQueuePage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Chế độ xem chi tiết
-  const [viewingItemId, setViewingItemId] = useState<string | null>(null);
+  const [viewingItemId, setViewingItemId] = useState<string | null>(() =>
+    searchParams.get("openId")
+  );
+  // Ref đổi ngay lập tức để lần tải danh sách kế tiếp biết phiếu nào còn đang mở.
+  const viewingIdRef = useRef(viewingItemId);
+  const pageIdsRef = useRef(new Set<string>());
   const [activeImageIdx, setActiveImageIdx] = useState(0);
 
   // Dialog nhập lý do từ chối
@@ -415,6 +427,25 @@ export function ModerationQueuePage() {
 
   const filterBarRef = useRef<HTMLDivElement>(null);
   const rejectTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const closeDetail = useCallback(() => {
+    viewingIdRef.current = null;
+    setViewingItemId(null);
+    // Bỏ phiếu giữ riêng (không thuộc trang đang xem) khỏi bảng danh sách.
+    setItems((prev) => prev.filter((entry) => pageIdsRef.current.has(entry.id)));
+  }, []);
+
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    const dat = (khoa: string, giaTri: string | null) =>
+      giaTri ? next.set(khoa, giaTri) : next.delete(khoa);
+    dat("openId", viewingItemId);
+    dat("trang", currentPage > 0 ? String(currentPage + 1) : null);
+    dat("kichThuoc", pageSize !== 50 ? String(pageSize) : null);
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [viewingItemId, currentPage, pageSize, searchParams, setSearchParams]);
 
   const loadModerationQueue = useCallback(
     async (showToast = false, targetPage = currentPage, targetPageSize = pageSize) => {
@@ -451,34 +482,35 @@ export function ModerationQueuePage() {
           setCurrentPage(effectivePage);
           setTotalPendingCount(finalTotal);
 
-          let mappedItems: ModerationItem[] = [];
+          pageIdsRef.current = new Set(pageData.noiDung.map((dto) => dto.id));
+          const openId = viewingIdRef.current;
+          const openOutsidePage = openId !== null && !pageIdsRef.current.has(openId);
+
           setItems((prev) => {
             const prevById = new Map<string, ModerationItem>();
             for (const p of prev) prevById.set(p.id, p);
 
-            mappedItems = pageData.noiDung.map((dto) =>
+            const mappedItems = pageData.noiDung.map((dto) =>
               mapDtoToModerationItem(dto, prevById.get(dto.id))
             );
-            return mappedItems;
+            // Phiếu đang mở nằm ngoài trang: giữ lại để màn chi tiết không biến mất khi tải lại.
+            const kept = openOutsidePage ? prevById.get(openId) : undefined;
+            return kept ? [kept, ...mappedItems] : mappedItems;
           });
 
-          const openId = searchParams.get("openId");
-          if (openId) {
-            setViewingItemId(openId);
-            const nextParams = new URLSearchParams(searchParams);
-            nextParams.delete("openId");
-            setSearchParams(nextParams, { replace: true });
-
-            if (!pageData.noiDung.some((dto) => dto.id === openId)) {
-              try {
-                const { data } = await moderationService.getListingToModerate(openId);
-                setItems((prev) =>
-                  prev.some((entry) => entry.id === data.id)
-                    ? prev
-                    : [mapDtoToModerationItem(data), ...prev]
-                );
-              } catch {
-                // Nếu tin không còn ở trạng thái chờ duyệt thì bỏ qua
+          if (openOutsidePage) {
+            try {
+              const { data } = await moderationService.getListingToModerate(openId);
+              setItems((prev) => [
+                mapDtoToModerationItem(data, prev.find((entry) => entry.id === openId)),
+                ...prev.filter((entry) => entry.id !== openId),
+              ]);
+            } catch (err: unknown) {
+              const status = (err as { status?: number }).status;
+              // 404/409: tin không còn chờ duyệt. Lỗi khác thì giữ nguyên phiếu đang xem.
+              if ((status === 404 || status === 409) && viewingIdRef.current === openId) {
+                toast.warning("Tin này không còn ở trạng thái chờ duyệt.", "Không mở được phiếu");
+                closeDetail();
               }
             }
           }
@@ -502,7 +534,7 @@ export function ModerationQueuePage() {
         setIsRefreshing(false);
       }
     },
-    [currentPage, pageSize, searchParams, setSearchParams]
+    [currentPage, pageSize, closeDetail]
   );
 
   useEffect(() => {
@@ -645,6 +677,7 @@ export function ModerationQueuePage() {
   };
 
   const handleOpenDetail = async (item: ModerationItem) => {
+    viewingIdRef.current = item.id;
     setViewingItemId(item.id);
     setActiveImageIdx(0);
     setRejectModalOpen(false);
@@ -668,11 +701,11 @@ export function ModerationQueuePage() {
               "Tin đăng này vừa được Kiểm duyệt viên khác xử lý hoặc chủ tin đã xóa. Đang tải lại danh sách...",
             "Trạng thái tin đã thay đổi"
           );
-          setViewingItemId(null);
+          closeDetail();
           loadModerationQueue(false);
         } else if (apiErr.status === 404 || apiErr.code === "KHONG_TIM_THAY") {
           toast.error("Không tìm thấy tin đăng cần duyệt. Đang cập nhật danh sách...", "Không tìm thấy (404)");
-          setViewingItemId(null);
+          closeDetail();
           loadModerationQueue(false);
         }
       }
@@ -681,7 +714,7 @@ export function ModerationQueuePage() {
 
   const handleBackToList = () => {
     setRejectModalOpen(false);
-    setViewingItemId(null);
+    closeDetail();
   };
 
   const currentReviewerName = user?.hoTen
@@ -753,7 +786,7 @@ export function ModerationQueuePage() {
             "Tin không còn ở trạng thái chờ kiểm duyệt (đã được duyệt/từ chối hoặc chủ tin đã xóa).",
           "Không thể phê duyệt (409)"
         );
-        setViewingItemId(null);
+        closeDetail();
         loadModerationQueue(false);
       } else {
         toast.error(apiErr.message || "Không thể phê duyệt tin lúc này. Vui lòng thử lại.", "Lỗi hệ thống");
@@ -848,7 +881,7 @@ export function ModerationQueuePage() {
             "Tin không còn ở trạng thái chờ kiểm duyệt (có thể đã được xử lý hoặc chủ tin đã xóa).",
           "Không thể từ chối (409)"
         );
-        setViewingItemId(null);
+        closeDetail();
         loadModerationQueue(false);
       } else {
         toast.error(apiErr.message || "Không thể gửi quyết định từ chối lúc này.", "Lỗi hệ thống");
@@ -1090,6 +1123,17 @@ export function ModerationQueuePage() {
                     </div>
                     <div style={{ color: "#475569", fontSize: "0.8rem", marginTop: "2px" }}>
                       {viewingItem.submissionType === "nop_lai" ? "Gửi duyệt sau chỉnh sửa" : "Gửi duyệt lần đầu"}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ color: "#166534", fontSize: "0.76rem", fontWeight: 600 }}>
+                      Kết quả kiểm tra sơ bộ
+                    </div>
+                    <div style={{ fontWeight: 700, color: "#0f172a", marginTop: "3px", fontSize: "0.92rem" }}>
+                      {viewingItem.preliminaryResult === "dat"
+                        ? "Đạt"
+                        : viewingItem.preliminaryResult || "Chưa có"}
                     </div>
                   </div>
 

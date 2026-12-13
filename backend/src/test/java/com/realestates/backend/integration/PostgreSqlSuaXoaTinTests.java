@@ -319,6 +319,16 @@ class PostgreSqlSuaXoaTinTests {
 
             assertThatThrownBy(() -> quanLyTinService().xoaTin(chu.rawCookie(), tin.tinId(), "xoa-2", "\"1\""))
                     .isInstanceOf(ListingConflictException.class);
+
+            // N08: chủ tin vẫn đọc được tin đã xóa; người dùng khác không thấy.
+            assertThat(quanLyTinService().layDanhSachTinCuaToi(chu.rawCookie()))
+                    .extracting(t -> t.id(), t -> t.trangThai())
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple(tin.tinId(), "da_xoa"));
+            assertThat(quanLyTinService().layTinCuaToiTheoId(chu.rawCookie(), tin.tinId()).trangThai())
+                    .isEqualTo("da_xoa");
+            assertThat(quanLyTinService().layDanhSachTinCuaToi(nguoiBaoCao.rawCookie())).isEmpty();
+            assertThatThrownBy(() -> quanLyTinService().layTinCuaToiTheoId(nguoiBaoCao.rawCookie(), tin.tinId()))
+                    .isInstanceOf(com.realestates.backend.listing.exception.ListingNotFoundException.class);
         } finally {
             donDep(List.of(chu.taiKhoan().getId(), kdv.taiKhoan().getId(), nguoiBaoCao.taiKhoan().getId()));
         }
