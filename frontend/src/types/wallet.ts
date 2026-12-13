@@ -62,3 +62,42 @@ export interface KetQuaMuaGoiResponse {
   soDuConLaiVnd: number;
   goi: ThongTinGoiKetQua;
 }
+
+export type TrangThaiGiaoDichVi =
+  | "cho_thanh_toan"
+  | "thanh_cong"
+  | "that_bai"
+  | "da_huy";
+
+export interface TaoYeuCauNapViRequest {
+  soTienVnd: number;
+  urlQuayLaiHienThi?: string;
+}
+
+export interface YeuCauNapViResponse {
+  id: string;
+  maYeuCauNap: string;
+  maPhienCong?: string | null;
+  maNhaCungCap?: string | null;
+  soTienVnd: number;
+  donViTienTe: "VND";
+  trangThai: TrangThaiGiaoDichVi;
+  urlThanhToan?: string | null;
+  maThuTienCong?: string | null;
+  taoLuc: string;
+  hanThanhToan: string;
+  thoiDiemThanhToanTaiCong?: string | null;
+  thoiDiemGhiNhan?: string | null;
+  thanhToanQuaHan: boolean;
+  lyDoDongPhien?: string | null;
+  laMoPhong: boolean;
+  nhanHienThi: string;
+  soDuViHienTaiVnd?: number | null;
+}
+
+export interface TrangYeuCauNapViResponse {
+  noiDung: YeuCauNapViResponse[];
+  trang: number;
+  kichThuoc: number;
+  tongSo: number;
+}

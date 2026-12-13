@@ -1,0 +1,1781 @@
+openapi: 3.1.1
+info:
+  title: API Sprint 3 SE214 — Nạp ví, Khiếu nại, Bồi hoàn, Điều chỉnh, Đối soát và Thống kê
+  version: 1.0.0-s3
+  description: |
+    Hợp đồng OpenAPI chốt ở gói S3-01 (11/12/2026) trước khi tách nhánh FE/BE cho các gói:
+    - S3-05: Nạp ví, callback webhook cổng thanh toán & tra cứu trạng thái (UC-10, AC-11.1..11.4)
+    - S3-07: Gửi và gửi lại khiếu nại giao dịch kèm 1–5 ảnh bằng chứng (UC-12, AC-12.1..12.3)
+    - S3-08: Admin giải quyết khiếu nại, bồi hoàn và điều chỉnh ví (UC-23, UC-24, AC-13.3..13.4, AC-14.1..14.3)
+    - S3-10: Đối soát giao dịch 02:00 Asia/Ho_Chi_Minh và chạy tay theo kỳ (UC-22, AC-13.1..13.2)
+    - S3-11: Thống kê 3 số doanh thu, nạp ví riêng, tin/vi phạm và giám sát vận hành (UC-19..21, AC-10.1..10.3)
+
+    Quy ước chung (kế thừa S1 & QD-S2-04):
+    - Tiền tố /api/... tiếng Anh chữ thường; tài nguyên cá nhân dưới /api/me/...; quyết định dùng /decision; đọc ảnh /{imageId}/content.
+    - Tham số query và JSON body tiếng Việt camelCase; phân trang chuẩn { noiDung, trang, kichThuoc, tongSo }.
+    - Mọi response riêng tư/phiên trả Cache-Control: no-store và Vary: Cookie.
+    - Mọi thao tác ghi của người dùng/Admin yêu cầu header Idempotency-Key (UUID/chuỗi định danh ý định) và bảo vệ CSRF + Origin.
+    - Webhook cổng thanh toán xác thực độc lập phiên người dùng bằng chữ ký HMAC-SHA256 (S3-02).
+servers:
+  - url: /
+    description: Cùng origin HTTPS với React; /api thuộc backend Spring Boot.
+tags:
+  - name: Nạp ví
+  - name: Thanh toán Webhook
+  - name: Khiếu nại
+  - name: Quản trị - Khiếu nại & Bồi hoàn
+  - name: Quản trị - Điều chỉnh ví
+  - name: Quản trị - Đối soát
+  - name: Quản trị - Thống kê & Giám sát
+
+paths:
+  /api/me/wallet/deposits:
+    post:
+      operationId: taoYeuCauNapVi
+      summary: Tạo hoặc tra cứu yêu cầu nạp tiền vào ví (UC-10)
+      description: |
+        Chỉ nguoi_dung có tài khoản hoat_dong và email_da_xac_minh.
+        Số tiền nạp phải là số nguyên VND trong [10.000, 10.000.000] và chia hết cho 10.000 (AC-11.1).
+        Hạn thanh toán hanThanhToan = taoLuc + 5 phút. Bắt buộc header Idempotency-Key: retry cùng mã ý định
+        trả về kết quả/phiên đã tạo (200/201) mà không tạo yêu cầu mới; lệch số tiền trả 409 XUNG_DOT_MA_Y_DINH.
+        Khi cổng ở chế độ mô phỏng (OPEN-01), response có laMoPhong=true và nhanHienThi chứa [MÔ PHỎNG].
+      tags: [Nạp ví]
+      x-fr: [FR-11]
+      x-ac: [AC-11.1, AC-11.4]
+      security:
+        - PhienCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaoYeuCauNapViRequest'
+      responses:
+        '201':
+          description: Tạo yêu cầu nạp ví và phiên cổng thanh toán thành công
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/YeuCauNapViResponse'
+        '200':
+          description: Phát lại (replay) cùng Idempotency-Key trả lại phiên nạp đã tạo
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/YeuCauNapViResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '409':
+          $ref: '#/components/responses/XungDotNghiepVu'
+        '503':
+          $ref: '#/components/responses/TamGianDoan'
+    get:
+      operationId: layDanhSachYeuCauNapVi
+      summary: Danh sách yêu cầu nạp ví của tôi
+      tags: [Nạp ví]
+      x-fr: [FR-11]
+      x-ac: [AC-11.1, AC-11.3]
+      security:
+        - PhienCookie: []
+      parameters:
+        - $ref: '#/components/parameters/TrangQuery'
+        - $ref: '#/components/parameters/KichThuocQuery'
+        - name: trangThai
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TrangThaiGiaoDichVi'
+      responses:
+        '200':
+          description: Danh sách yêu cầu nạp ví phân trang
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrangYeuCauNapViResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+
+  /api/me/wallet/deposits/{depositId}:
+    get:
+      operationId: layChiTietYeuCauNapVi
+      summary: Lấy trạng thái thật từ server của yêu cầu nạp ví
+      description: |
+        Dùng cho UI WalletPage đếm ngược 5 phút và polling/kiểm tra sau khi quay lại từ urlQuayLaiHienThi.
+        Tuyệt đối không tin tham số redirect URL. Nếu không tồn tại hoặc không thuộc chủ ví trả 404 KHONG_TIM_THAY.
+      tags: [Nạp ví]
+      x-fr: [FR-11]
+      x-ac: [AC-11.2, AC-11.3]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: depositId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chi tiết trạng thái yêu cầu nạp ví
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/YeuCauNapViResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+
+  /api/payments/webhook/{providerCode}:
+    post:
+      operationId: nhanWebhookThanhToan
+      summary: Tiếp nhận và xác minh callback từ cổng thanh toán (UC-10)
+      description: |
+        Xác thực độc lập phiên người dùng (không dùng cookie, miễn CSRF theo SDD-20; hỗ trợ AC-11.4 khi tài khoản đã bị khóa).
+        Xác minh 2 lớp theo S3-02: HMAC-SHA256 trên `v1.<timestamp>.<rawPayload>`, kiểm tra nguồn cổng đáng tin cậy,
+        khớp maYeuCauNap, soTienVnd, donViTienTe=VND, maThuTienCong duy nhất và thoiDiemThanhToanTaiCong.
+        Thanh toán trong hạn nhưng callback muộn -> cộng 1 lần, thanhToanQuaHan=false.
+        Thanh toán sau hạn -> vẫn tự cộng 1 lần sau xác minh, thanhToanQuaHan=true.
+        Webhook lặp cùng maThuTienCong -> 200 OK, daGhiNhanTruocDo=true, không cộng lặp.
+      tags: [Thanh toán Webhook]
+      x-fr: [FR-11]
+      x-ac: [AC-11.2, AC-11.3, AC-11.4]
+      security: []
+      parameters:
+        - name: providerCode
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Payment-Signature
+          in: header
+          required: true
+          description: Định dạng v1=<64 ký tự hex HMAC-SHA256>
+          schema:
+            type: string
+        - name: X-Payment-Timestamp
+          in: header
+          required: true
+          description: Epoch seconds UTC hoặc ISO-8601 UTC
+          schema:
+            type: string
+        - name: X-Payment-Event-Id
+          in: header
+          required: false
+          schema:
+            type: string
+        - name: X-Payment-Provider
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Webhook hợp lệ đã được xác minh và xử lý (cộng mới hoặc bỏ qua lặp/giữ nguyên thành công)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KetQuaWebhookThanhToanResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuKyWebhookKhongHopLe'
+        '409':
+          $ref: '#/components/responses/XungDotNghiepVu'
+        '503':
+          $ref: '#/components/responses/TamGianDoan'
+
+  /api/complaint-images:
+    post:
+      operationId: taiAnhBangChungKhieuNai
+      summary: Tải 1 ảnh bằng chứng khiếu nại giao dịch (UC-12)
+      description: |
+        Chỉ nguoi_dung (hoat_dong, email_da_xac_minh). Kiểm tra magic bytes ảnh thật JPG/PNG/WebP,
+        kích thước 1..10.000.000 byte (AC-12.3). Ảnh tạo ở trạng thái tam thuộc người tải.
+        Bắt buộc header Idempotency-Key: nếu mất phản hồi sau khi lưu và retry với cùng khóa + cùng nội dung tệp (hash SHA-256)
+        thì trả 200 OK kèm ID/metadata ảnh cũ đã tạo; cùng khóa nhưng khác nội dung tệp trả 409 XUNG_DOT_MA_Y_DINH.
+      tags: [Khiếu nại]
+      x-fr: [FR-12]
+      x-ac: [AC-12.3]
+      security:
+        - PhienCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Tải ảnh bằng chứng thành công
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnhBangChungKhieuNaiResponse'
+        '200':
+          description: Phát lại (replay) cùng Idempotency-Key và cùng nội dung tệp trả lại ảnh đã tạo
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnhBangChungKhieuNaiResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '409':
+          $ref: '#/components/responses/XungDotNghiepVu'
+        '413':
+          $ref: '#/components/responses/NoiDungQuaLon'
+
+  /api/complaint-images/{imageId}/content:
+    get:
+      operationId: docAnhBangChungKhieuNai
+      summary: Đọc nhị phân ảnh bằng chứng khiếu nại
+      description: |
+        Chỉ nguoi_dung là người gửi ảnh/phiếu đó, hoặc quan_tri_vien khi ảnh đã gắn vào phiếu khiếu nại.
+        Khách, KDV, người dùng khác đều nhận 404 KHONG_TIM_THAY. Trả kèm Cache-Control: no-store, Vary: Cookie,
+        X-Content-Type-Options: nosniff.
+      tags: [Khiếu nại]
+      x-fr: [FR-12, FR-13]
+      x-ac: [AC-12.1, AC-12.3]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Nội dung ảnh nhị phân
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+            X-Content-Type-Options:
+              schema:
+                type: string
+                example: nosniff
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+
+  /api/me/complaints:
+    post:
+      operationId: guiKhieuNaiGiaoDich
+      summary: Gửi hoặc gửi lại khiếu nại giao dịch (UC-12)
+      description: |
+        Chỉ nguoi_dung (hoat_dong, email_da_xac_minh). Giao dịch gốc phải thuộc chính chủ ví (404 nếu không thuộc/không tồn tại).
+        Bắt buộc 1–5 ảnh bằng chứng (anhBangChungIds) ở trạng thái tam thuộc người gửi (AC-12.3).
+        Khóa phạm vi giao dịch gốc để bảo đảm tối đa một phiếu cho_giai_quyet trên mỗi giao dịch gốc (AC-12.1).
+        Khi gửi lại phiếu đã giải quyết: bắt buộc truyền phieuTruocId thuộc cùng giaoDichGocId và canCuBoSung khác rỗng (AC-12.2).
+        Bắt buộc Idempotency-Key: retry trả phiếu đã tạo (200/201), không tạo phiếu lặp.
+      tags: [Khiếu nại]
+      x-fr: [FR-12]
+      x-ac: [AC-12.1, AC-12.2, AC-12.3]
+      security:
+        - PhienCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuiKhieuNaiRequest'
+      responses:
+        '201':
+          description: Tạo phiếu khiếu nại cho_giai_quyet thành công
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiTietKhieuNaiResponse'
+        '200':
+          description: Phát lại (replay) cùng Idempotency-Key
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiTietKhieuNaiResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+        '409':
+          $ref: '#/components/responses/XungDotNghiepVu'
+    get:
+      operationId: layDanhSachKhieuNaiCuaToi
+      summary: Danh sách phiếu khiếu nại của tôi
+      tags: [Khiếu nại]
+      x-fr: [FR-12]
+      x-ac: [AC-12.1, AC-12.2]
+      security:
+        - PhienCookie: []
+      parameters:
+        - $ref: '#/components/parameters/TrangQuery'
+        - $ref: '#/components/parameters/KichThuocQuery'
+        - name: trangThai
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TrangThaiKhieuNai'
+        - name: giaoDichGocId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Danh sách khiếu nại của tôi phân trang
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrangKhieuNaiResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+
+  /api/me/complaints/{complaintId}:
+    get:
+      operationId: layChiTietKhieuNaiCuaToi
+      summary: Chi tiết phiếu khiếu nại và lịch sử bồi hoàn
+      tags: [Khiếu nại]
+      x-fr: [FR-12]
+      x-ac: [AC-12.2, AC-12.3]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: complaintId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chi tiết phiếu khiếu nại kèm lịch sử phiếu trước và tổng tiền đã bù
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiTietKhieuNaiResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+
+  /api/admin/complaints:
+    get:
+      operationId: layDanhSachKhieuNaiQuanTri
+      summary: Danh sách phiếu khiếu nại cho Admin (UC-23)
+      tags: [Quản trị - Khiếu nại & Bồi hoàn]
+      x-fr: [FR-13]
+      x-ac: [AC-13.3]
+      security:
+        - PhienCookie: []
+      parameters:
+        - $ref: '#/components/parameters/TrangQuery'
+        - $ref: '#/components/parameters/KichThuocQuery'
+        - name: trangThai
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TrangThaiKhieuNai'
+        - name: tuKhoa
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách khiếu nại quản trị
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrangKhieuNaiQuanTriResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+
+  /api/admin/complaints/{complaintId}:
+    get:
+      operationId: layChiTietKhieuNaiQuanTri
+      summary: Chi tiết phiếu khiếu nại, giao dịch gốc và phần thiệt hại chưa bù (UC-23)
+      tags: [Quản trị - Khiếu nại & Bồi hoàn]
+      x-fr: [FR-13]
+      x-ac: [AC-13.3, AC-13.4]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: complaintId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chi tiết phiếu khiếu nại cho Admin
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiTietKhieuNaiResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+
+  /api/admin/complaints/{complaintId}/decision:
+    post:
+      operationId: quyetDinhKhieuNaiQuanTri
+      summary: Admin giải quyết khiếu nại và bồi hoàn (UC-23)
+      description: |
+        Chỉ quan_tri_vien (hoat_dong, email_da_xac_minh).
+        Thứ tự khóa: Giao dịch gốc -> Phiếu khiếu nại -> Ví (S3-03).
+        Kiểm tổng đã bù (mọi phiếu da_chap_thuan + điều chỉnh bù liên kết giao dịch gốc) không vượt thiệt hại xác minh (AC-13.3).
+        Chấp thuận ghi hoan_tien/thanh_cong vào ví, nhật ký kiểm toán và phiếu trong cùng transaction;
+        không giảm thời hạn gói đẩy tin (AC-13.4). Phiếu đã xử lý trả 409 PHIEU_DA_XU_LY (trừ replay cùng Idempotency-Key).
+      tags: [Quản trị - Khiếu nại & Bồi hoàn]
+      x-fr: [FR-13]
+      x-ac: [AC-13.3, AC-13.4]
+      security:
+        - PhienCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: complaintId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuyetDinhKhieuNaiRequest'
+      responses:
+        '200':
+          description: Giải quyết phiếu khiếu nại thành công (hoặc replay cùng Idempotency-Key)
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KetQuaQuyetDinhKhieuNaiResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+        '409':
+          $ref: '#/components/responses/XungDotNghiepVu'
+
+  /api/admin/wallets/{accountId}/adjustments:
+    post:
+      operationId: dieuChinhViQuanTri
+      summary: Admin điều chỉnh cộng/trừ số dư ví (UC-24)
+      description: |
+        Chỉ quan_tri_vien (hoat_dong, email_da_xac_minh).
+        Bắt buộc Idempotency-Key, chieuBienDong (cong|tru), soTienVnd nguyên > 0 (không áp bội 10.000), lyDo bắt buộc.
+        Không cho phép trừ vượt số dư (409 SO_DU_KHONG_DU). Nếu laBuThietHai=true, liên kết giaoDichGocId để tính vào
+        tổng phần đã bù của FR-13 (AC-14.3). Ví, ledger dieu_chinh_admin/thanh_cong và audit trước/sau cùng transaction.
+      tags: [Quản trị - Điều chỉnh ví]
+      x-fr: [FR-14]
+      x-ac: [AC-14.1, AC-14.2, AC-14.3]
+      security:
+        - PhienCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DieuChinhViRequest'
+      responses:
+        '201':
+          description: Điều chỉnh số dư ví thành công
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DieuChinhViResponse'
+        '200':
+          description: Phát lại (replay) cùng Idempotency-Key
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DieuChinhViResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+        '409':
+          $ref: '#/components/responses/XungDotNghiepVu'
+    get:
+      operationId: layLichSuDieuChinhVi
+      summary: Lịch sử điều chỉnh ví và nhật ký kiểm toán trước/sau
+      tags: [Quản trị - Điều chỉnh ví]
+      x-fr: [FR-14]
+      x-ac: [AC-14.2]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/TrangQuery'
+        - $ref: '#/components/parameters/KichThuocQuery'
+      responses:
+        '200':
+          description: Danh sách bút toán điều chỉnh ví
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrangDieuChinhViResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+
+  /api/admin/reconciliations/run:
+    post:
+      operationId: chayDoiSoatThuCong
+      summary: Admin chạy đối soát thủ công theo kỳ (UC-22)
+      description: |
+        Chỉ quan_tri_vien. Bắt buộc Idempotency-Key. Kỳ đối soát [tuNgay 00:00, denNgay+1 00:00) theo Asia/Ho_Chi_Minh.
+        Lưu nguồn dữ liệu, mốc chốt mocChot, số dư đầu/cuối kỳ và chi tiết sai lệch.
+        Thiếu nguồn cổng bắt buộc ghi co_sai_lech, không bao giờ báo khop_hoan_toan (AC-13.2).
+        Chạy đối soát hoặc chạy lại không tự sửa tiền ví.
+      tags: [Quản trị - Đối soát]
+      x-fr: [FR-13]
+      x-ac: [AC-13.1, AC-13.2]
+      security:
+        - PhienCookie: []
+          CsrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChayDoiSoatRequest'
+      responses:
+        '201':
+          description: Tạo và hoàn tất phiên đối soát thủ công
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiTietPhienDoiSoatResponse'
+        '200':
+          description: Phát lại (replay) cùng Idempotency-Key
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiTietPhienDoiSoatResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+
+  /api/admin/reconciliations:
+    get:
+      operationId: layDanhSachPhienDoiSoat
+      summary: Danh sách phiên đối soát (tự động 02:00 VN và thủ công)
+      tags: [Quản trị - Đối soát]
+      x-fr: [FR-13]
+      x-ac: [AC-13.1, AC-13.2]
+      security:
+        - PhienCookie: []
+      parameters:
+        - $ref: '#/components/parameters/TrangQuery'
+        - $ref: '#/components/parameters/KichThuocQuery'
+        - name: trangThai
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TrangThaiDoiSoat'
+      responses:
+        '200':
+          description: Danh sách phiên đối soát phân trang
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrangPhienDoiSoatResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+
+  /api/admin/reconciliations/{reconciliationId}:
+    get:
+      operationId: layChiTietPhienDoiSoat
+      summary: Chi tiết phiên đối soát, mốc chốt và các dòng sai lệch
+      tags: [Quản trị - Đối soát]
+      x-fr: [FR-13]
+      x-ac: [AC-13.1, AC-13.2]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: reconciliationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Chi tiết phiên đối soát
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChiTietPhienDoiSoatResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+
+  /api/admin/reconciliations/{reconciliationId}/export:
+    get:
+      operationId: xuatNguonDoiSoat
+      summary: Xuất ảnh chụp nguồn đối soát độc lập (JSON hoặc CSV RFC-4180)
+      tags: [Quản trị - Đối soát]
+      x-fr: [FR-13]
+      x-ac: [AC-13.1]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: reconciliationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+      responses:
+        '200':
+          description: Tệp ảnh chụp nguồn đối soát độc lập
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NguonDoiSoatXuatJson'
+            text/csv:
+              schema:
+                type: string
+                description: CSV tuân thủ RFC-4180 (CRLF, 11 cột tiêu đề).
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+        '404':
+          $ref: '#/components/responses/KhongTimThay'
+
+  /api/admin/statistics/revenue:
+    get:
+      operationId: layThongKeDoanhThuVaNapVi
+      summary: Thống kê 3 số doanh thu gói, tiền nạp ví tách riêng và truy vết khác kỳ (UC-19)
+      description: |
+        Chỉ quan_tri_vien (AC-10.3). Trả về đúng 3 số doanh thu: tongTienMuaGoiThanhCongVnd,
+        tongBoiHoanLienQuanGoiVnd, doanhThuSauBoiHoanVnd; và tongTienNapViVnd tách riêng (AC-10.1, AC-10.2).
+        Hoàn tiền nạp ví hoặc điều chỉnh không liên quan lần mua gói không trừ nhầm doanh thu gói.
+      tags: [Quản trị - Thống kê & Giám sát]
+      x-fr: [FR-10]
+      x-ac: [AC-10.1, AC-10.2, AC-10.3]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: tuNgay
+          in: query
+          required: true
+          description: Ngày bắt đầu (YYYY-MM-DD, Asia/Ho_Chi_Minh)
+          schema:
+            type: string
+            format: date
+        - name: denNgay
+          in: query
+          required: true
+          description: Ngày kết thúc (YYYY-MM-DD, Asia/Ho_Chi_Minh)
+          schema:
+            type: string
+            format: date
+        - name: nhomTheo
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ngay, thang]
+            default: ngay
+      responses:
+        '200':
+          description: Dữ liệu thống kê doanh thu và nạp ví
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThongKeDoanhThuResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+
+  /api/admin/statistics/listings:
+    get:
+      operationId: layThongKeTinVaViPham
+      summary: Thống kê tin đăng, kiểm duyệt, báo cáo và tin vi phạm duy nhất (UC-20)
+      tags: [Quản trị - Thống kê & Giám sát]
+      x-fr: [FR-10]
+      x-ac: [AC-10.3]
+      security:
+        - PhienCookie: []
+      parameters:
+        - name: tuNgay
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: denNgay
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Dữ liệu thống kê tin đăng và vi phạm
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThongKeTinVaViPhamResponse'
+        '400':
+          $ref: '#/components/responses/DuLieuKhongHopLe'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+
+  /api/admin/monitoring/overview:
+    get:
+      operationId: layGiamSatHeThong
+      summary: Chỉ số giám sát vận hành hệ thống cho Admin (UC-21)
+      tags: [Quản trị - Thống kê & Giám sát]
+      x-fr: [FR-10]
+      x-ac: [AC-10.3]
+      security:
+        - PhienCookie: []
+      responses:
+        '200':
+          description: Tổng quan chỉ số giám sát vận hành
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Vary:
+              $ref: '#/components/headers/VaryCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GiamSatHeThongResponse'
+        '401':
+          $ref: '#/components/responses/ChuaDangNhap'
+        '403':
+          $ref: '#/components/responses/KhongDuQuyen'
+
+components:
+  securitySchemes:
+    PhienCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-se214_session
+    CsrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+
+  headers:
+    NoStore:
+      description: Không lưu cache dữ liệu riêng tư hoặc phiên.
+      schema:
+        type: string
+        example: no-store
+    VaryCookie:
+      schema:
+        type: string
+        example: Cookie
+
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Khóa chống gửi lặp cho thao tác ghi.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    TrangQuery:
+      name: trang
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    KichThuocQuery:
+      name: kichThuoc
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  responses:
+    DuLieuKhongHopLe:
+      description: Dữ liệu đầu vào không hợp lệ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoiApiResponse'
+    ChuaDangNhap:
+      description: Chưa đăng nhập hoặc phiên đã hết/thu hồi
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoiApiResponse'
+    ChuKyWebhookKhongHopLe:
+      description: Chữ ký hoặc nguồn callback cổng thanh toán không hợp lệ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoiApiResponse'
+    KhongDuQuyen:
+      description: Không đủ quyền, tài khoản bị khóa, email chưa xác minh hoặc sai CSRF
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoiApiResponse'
+    KhongTimThay:
+      description: Không tìm thấy tài nguyên hoặc không có quyền đọc tài nguyên riêng tư
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoiApiResponse'
+    XungDotNghiepVu:
+      description: Xung đột trạng thái, mã ý định, số dư hoặc hạn mức bồi hoàn
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoiApiResponse'
+    NoiDungQuaLon:
+      description: Kích thước tệp vượt giới hạn 10.000.000 byte
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoiApiResponse'
+    TamGianDoan:
+      description: Lỗi kết nối cổng hoặc cơ sở dữ liệu tạm gián đoạn
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoiApiResponse'
+
+  schemas:
+    FieldErrorItem:
+      type: object
+      required: [truong, maLoi, thongDiep]
+      properties:
+        truong: { type: string }
+        maLoi: { type: string }
+        thongDiep: { type: string }
+
+    LoiApiResponse:
+      type: object
+      required: [maLoi, thongDiep, truongLoi, traceId]
+      properties:
+        maLoi: { type: string }
+        thongDiep: { type: string }
+        truongLoi:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldErrorItem'
+        traceId: { type: string }
+
+    TrangThaiGiaoDichVi:
+      type: string
+      enum: [cho_thanh_toan, thanh_cong, that_bai, da_huy]
+
+    TrangThaiKhieuNai:
+      type: string
+      enum: [cho_giai_quyet, da_chap_thuan, da_tu_choi]
+
+    TrangThaiDoiSoat:
+      type: string
+      enum: [khop_hoan_toan, co_sai_lech]
+
+    TaoYeuCauNapViRequest:
+      type: object
+      required: [soTienVnd]
+      properties:
+        soTienVnd:
+          type: integer
+          format: int64
+          minimum: 10000
+          maximum: 10000000
+          multipleOf: 10000
+        urlQuayLaiHienThi:
+          type: string
+          maxLength: 500
+          description: Chỉ dùng chuyển hướng UX về WalletPage; tuyệt đối không dùng để cộng tiền.
+
+    YeuCauNapViResponse:
+      type: object
+      required:
+        - id
+        - maYeuCauNap
+        - soTienVnd
+        - donViTienTe
+        - trangThai
+        - taoLuc
+        - hanThanhToan
+        - thanhToanQuaHan
+        - laMoPhong
+        - nhanHienThi
+      properties:
+        id: { type: string, format: uuid }
+        maYeuCauNap: { type: string }
+        maPhienCong: { type: [string, 'null'] }
+        maNhaCungCap: { type: [string, 'null'] }
+        soTienVnd: { type: integer, format: int64 }
+        donViTienTe: { type: string, const: VND }
+        trangThai:
+          $ref: '#/components/schemas/TrangThaiGiaoDichVi'
+        urlThanhToan: { type: [string, 'null'] }
+        maThuTienCong: { type: [string, 'null'] }
+        taoLuc: { type: string, format: date-time }
+        hanThanhToan: { type: string, format: date-time }
+        thoiDiemThanhToanTaiCong: { type: [string, 'null'], format: date-time }
+        thoiDiemGhiNhan: { type: [string, 'null'], format: date-time }
+        thanhToanQuaHan: { type: boolean }
+        lyDoDongPhien: { type: [string, 'null'] }
+        laMoPhong: { type: boolean }
+        nhanHienThi: { type: string }
+        soDuViHienTaiVnd: { type: [integer, 'null'], format: int64 }
+
+    TrangYeuCauNapViResponse:
+      type: object
+      required: [noiDung, trang, kichThuoc, tongSo]
+      properties:
+        noiDung:
+          type: array
+          items:
+            $ref: '#/components/schemas/YeuCauNapViResponse'
+        trang: { type: integer }
+        kichThuoc: { type: integer }
+        tongSo: { type: integer, format: int64 }
+
+    KetQuaWebhookThanhToanResponse:
+      type: object
+      required: [daTiepNhan, hanhDong, maYeuCauNap, trangThaiGiaoDich, daGhiNhanTruocDo, thanhToanQuaHan]
+      properties:
+        daTiepNhan: { type: boolean }
+        hanhDong:
+          type: string
+          enum: [CONG_VI_MOT_LAN, DA_GHI_NHAN_BO_QUA_LAP, GIU_NGUYEN_THANH_CONG, CAP_NHAT_THAT_BAI_HOAC_HUY]
+        maYeuCauNap: { type: string }
+        maThuTienCong: { type: [string, 'null'] }
+        trangThaiGiaoDich:
+          $ref: '#/components/schemas/TrangThaiGiaoDichVi'
+        daGhiNhanTruocDo: { type: boolean }
+        thanhToanQuaHan: { type: boolean }
+
+    AnhBangChungKhieuNaiResponse:
+      type: object
+      required: [id, tenTepGoc, kichThuocByte, dinhDang, urlNoiDung, taoLuc]
+      properties:
+        id: { type: string, format: uuid }
+        tenTepGoc: { type: string }
+        kichThuocByte: { type: integer, format: int64 }
+        dinhDang: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        urlNoiDung: { type: string }
+        taoLuc: { type: string, format: date-time }
+
+    GuiKhieuNaiRequest:
+      oneOf:
+        - type: object
+          title: GuiKhieuNaiLanDau
+          required: [giaoDichGocId, lyDo, anhBangChungIds]
+          properties:
+            giaoDichGocId: { type: string, format: uuid }
+            lyDo: { type: string, minLength: 10, maxLength: 2000 }
+            anhBangChungIds:
+              type: array
+              minItems: 1
+              maxItems: 5
+              items:
+                type: string
+                format: uuid
+            phieuTruocId:
+              type: 'null'
+              description: Bỏ qua hoặc null khi gửi khiếu nại lần đầu.
+            canCuBoSung:
+              type: [string, 'null']
+              maxLength: 2000
+        - type: object
+          title: GuiLaiKhieuNai
+          required: [giaoDichGocId, lyDo, anhBangChungIds, phieuTruocId, canCuBoSung]
+          properties:
+            giaoDichGocId: { type: string, format: uuid }
+            lyDo: { type: string, minLength: 10, maxLength: 2000 }
+            anhBangChungIds:
+              type: array
+              minItems: 1
+              maxItems: 5
+              items:
+                type: string
+                format: uuid
+            phieuTruocId:
+              type: string
+              format: uuid
+              description: Bắt buộc khi gửi lại khiếu nại từ một phiếu đã giải quyết (AC-12.2).
+            canCuBoSung:
+              type: string
+              minLength: 1
+              maxLength: 2000
+              pattern: '\S'
+              description: Căn cứ/bằng chứng mới khác rỗng khi gửi lại phiếu đã giải quyết.
+
+    KhieuNaiItemResponse:
+      type: object
+      required:
+        - id
+        - giaoDichGocId
+        - loaiGiaoDichGoc
+        - soTienGiaoDichGocVnd
+        - nguoiGuiId
+        - trangThai
+        - lyDo
+        - soTienDaBuPhieuNayVnd
+        - tongDaBuGiaoDichGocVnd
+        - soLuongAnh
+        - taoLuc
+      properties:
+        id: { type: string, format: uuid }
+        giaoDichGocId: { type: string, format: uuid }
+        loaiGiaoDichGoc: { type: string }
+        soTienGiaoDichGocVnd: { type: integer, format: int64 }
+        nguoiGuiId: { type: string, format: uuid }
+        emailNguoiGui: { type: [string, 'null'] }
+        phieuTruocId: { type: [string, 'null'], format: uuid }
+        trangThai:
+          $ref: '#/components/schemas/TrangThaiKhieuNai'
+        lyDo: { type: string }
+        canCuBoSung: { type: [string, 'null'] }
+        soTienBuDeXuatVnd: { type: [integer, 'null'], format: int64 }
+        soTienDaBuPhieuNayVnd: { type: integer, format: int64 }
+        tongDaBuGiaoDichGocVnd: { type: integer, format: int64 }
+        lyDoQuyetDinh: { type: [string, 'null'] }
+        soLuongAnh: { type: integer }
+        taoLuc: { type: string, format: date-time }
+        quyetDinhLuc: { type: [string, 'null'], format: date-time }
+
+    ChiTietKhieuNaiResponse:
+      type: object
+      required:
+        - id
+        - giaoDichGocId
+        - loaiGiaoDichGoc
+        - soTienGiaoDichGocVnd
+        - nguoiGuiId
+        - trangThai
+        - lyDo
+        - anhBangChung
+        - thietHaiXacMinhToiDaVnd
+        - tongDaBuGiaoDichGocVnd
+        - phanThietHaiChuaBuVnd
+        - soTienDaBuPhieuNayVnd
+        - lichSuPhieuLienQuan
+        - taoLuc
+      properties:
+        id: { type: string, format: uuid }
+        giaoDichGocId: { type: string, format: uuid }
+        loaiGiaoDichGoc: { type: string }
+        soTienGiaoDichGocVnd: { type: integer, format: int64 }
+        nguoiGuiId: { type: string, format: uuid }
+        emailNguoiGui: { type: [string, 'null'] }
+        phieuTruocId: { type: [string, 'null'], format: uuid }
+        trangThai:
+          $ref: '#/components/schemas/TrangThaiKhieuNai'
+        lyDo: { type: string }
+        canCuBoSung: { type: [string, 'null'] }
+        anhBangChung:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnhBangChungKhieuNaiResponse'
+        thietHaiXacMinhToiDaVnd: { type: integer, format: int64 }
+        tongDaBuGiaoDichGocVnd: { type: integer, format: int64 }
+        phanThietHaiChuaBuVnd: { type: integer, format: int64 }
+        soTienDaBuPhieuNayVnd: { type: integer, format: int64 }
+        lyDoQuyetDinh: { type: [string, 'null'] }
+        nguoiQuyetDinhId: { type: [string, 'null'], format: uuid }
+        quyetDinhLuc: { type: [string, 'null'], format: date-time }
+        taoLuc: { type: string, format: date-time }
+        lichSuPhieuLienQuan:
+          type: array
+          items:
+            $ref: '#/components/schemas/KhieuNaiItemResponse'
+
+    TrangKhieuNaiResponse:
+      type: object
+      required: [noiDung, trang, kichThuoc, tongSo]
+      properties:
+        noiDung:
+          type: array
+          items:
+            $ref: '#/components/schemas/KhieuNaiItemResponse'
+        trang: { type: integer }
+        kichThuoc: { type: integer }
+        tongSo: { type: integer, format: int64 }
+
+    TrangKhieuNaiQuanTriResponse:
+      $ref: '#/components/schemas/TrangKhieuNaiResponse'
+
+    QuyetDinhKhieuNaiRequest:
+      oneOf:
+        - type: object
+          title: ChapThuanBoiHoan
+          required: [quyetDinh, soTienBuVnd, lyDo]
+          properties:
+            quyetDinh:
+              type: string
+              const: da_chap_thuan
+            soTienBuVnd:
+              type: integer
+              format: int64
+              minimum: 1
+              description: Số tiền bồi hoàn nguyên dương (VND), không vượt phanThietHaiChuaBuVnd.
+            lyDo:
+              type: string
+              minLength: 5
+              maxLength: 2000
+        - type: object
+          title: TuChoiKhieuNai
+          required: [quyetDinh, lyDo]
+          properties:
+            quyetDinh:
+              type: string
+              const: da_tu_choi
+            soTienBuVnd:
+              type: 'null'
+            lyDo:
+              type: string
+              minLength: 5
+              maxLength: 2000
+
+    KetQuaQuyetDinhKhieuNaiResponse:
+      type: object
+      required: [phieuId, trangThai, soTienDaBuPhieuNayVnd, tongDaBuGiaoDichGocVnd, phanThietHaiChuaBuConLaiVnd, quyetDinhLuc]
+      properties:
+        phieuId: { type: string, format: uuid }
+        trangThai:
+          $ref: '#/components/schemas/TrangThaiKhieuNai'
+        soTienDaBuPhieuNayVnd: { type: integer, format: int64 }
+        tongDaBuGiaoDichGocVnd: { type: integer, format: int64 }
+        phanThietHaiChuaBuConLaiVnd: { type: integer, format: int64 }
+        giaoDichHoanTienId: { type: [string, 'null'], format: uuid }
+        soDuViSauBuVnd: { type: [integer, 'null'], format: int64 }
+        quyetDinhLuc: { type: string, format: date-time }
+
+    DieuChinhViRequest:
+      oneOf:
+        - type: object
+          title: DieuChinhBuThietHai
+          required: [chieuBienDong, soTienVnd, lyDo, laBuThietHai, giaoDichGocId]
+          properties:
+            chieuBienDong:
+              type: string
+              const: cong
+              description: Bù thiệt hại chỉ được phép cộng ví (cong), không được dùng tru.
+            soTienVnd:
+              type: integer
+              format: int64
+              minimum: 1
+            lyDo:
+              type: string
+              minLength: 5
+              maxLength: 2000
+            laBuThietHai:
+              type: boolean
+              const: true
+              description: Bắt buộc truyền giaoDichGocId để liên kết tính vào tổng đã bù của FR-13 (AC-14.3).
+            giaoDichGocId:
+              type: string
+              format: uuid
+        - type: object
+          title: DieuChinhThongThuong
+          required: [chieuBienDong, soTienVnd, lyDo]
+          properties:
+            chieuBienDong:
+              type: string
+              enum: [cong, tru]
+            soTienVnd:
+              type: integer
+              format: int64
+              minimum: 1
+            lyDo:
+              type: string
+              minLength: 5
+              maxLength: 2000
+            laBuThietHai:
+              type: boolean
+              const: false
+            giaoDichGocId:
+              type: [string, 'null']
+              format: uuid
+
+    DieuChinhViResponse:
+      type: object
+      required:
+        - giaoDichId
+        - viId
+        - taiKhoanId
+        - chieuBienDong
+        - soTienVnd
+        - soDuTruocVnd
+        - soDuSauVnd
+        - lyDo
+        - laBuThietHai
+        - nguoiThucHienId
+        - thoiDiemGhiNhan
+      properties:
+        giaoDichId: { type: string, format: uuid }
+        viId: { type: string, format: uuid }
+        taiKhoanId: { type: string, format: uuid }
+        chieuBienDong: { type: string, enum: [cong, tru] }
+        soTienVnd: { type: integer, format: int64 }
+        soDuTruocVnd: { type: integer, format: int64 }
+        soDuSauVnd: { type: integer, format: int64 }
+        lyDo: { type: string }
+        laBuThietHai: { type: boolean }
+        giaoDichGocId: { type: [string, 'null'], format: uuid }
+        nguoiThucHienId: { type: string, format: uuid }
+        thoiDiemGhiNhan: { type: string, format: date-time }
+
+    TrangDieuChinhViResponse:
+      type: object
+      required: [noiDung, trang, kichThuoc, tongSo]
+      properties:
+        noiDung:
+          type: array
+          items:
+            $ref: '#/components/schemas/DieuChinhViResponse'
+        trang: { type: integer }
+        kichThuoc: { type: integer }
+        tongSo: { type: integer, format: int64 }
+
+    ChayDoiSoatRequest:
+      type: object
+      required: [tuNgay, denNgay]
+      properties:
+        tuNgay:
+          type: string
+          format: date
+          description: Ngày bắt đầu kỳ đối soát (Asia/Ho_Chi_Minh)
+        denNgay:
+          type: string
+          format: date
+          description: Ngày kết thúc kỳ đối soát (Asia/Ho_Chi_Minh, bao gồm cả ngày này)
+        ghiChu:
+          type: [string, 'null']
+          maxLength: 500
+
+    DongSaiLechDoiSoatDto:
+      type: object
+      required: [id, loaiSaiLech, moTa, chenhLechVnd]
+      properties:
+        id: { type: string, format: uuid }
+        loaiSaiLech:
+          type: string
+          enum:
+            - CONG_THU_CHUA_CONG_VI
+            - VI_CONG_KHONG_CO_CONG
+            - CONG_LAP_MA_THU_TIEN
+            - LECH_SO_TIEN
+            - LECH_SO_DU_KY
+            - LECH_THOI_LUONG_GOI
+            - THIEU_NGUON_CONG
+        giaoDichViId: { type: [string, 'null'], format: uuid }
+        taiKhoanId: { type: [string, 'null'], format: uuid }
+        maYeuCauNap: { type: [string, 'null'] }
+        maThuTienCong: { type: [string, 'null'] }
+        soTienCongVnd: { type: [integer, 'null'], format: int64 }
+        soTienNoiBoVnd: { type: [integer, 'null'], format: int64 }
+        chenhLechVnd: { type: integer, format: int64 }
+        moTa: { type: string }
+
+    PhienDoiSoatTomTatResponse:
+      type: object
+      required:
+        - id
+        - loaiChay
+        - tuLuc
+        - denLuc
+        - mocChot
+        - trangThai
+        - trangThaiNguonCong
+        - maNguonCong
+        - laMoPhong
+        - soDongSaiLech
+        - taoLuc
+      properties:
+        id: { type: string, format: uuid }
+        loaiChay: { type: string, enum: [tu_dong_02h, thu_cong] }
+        tuLuc: { type: string, format: date-time }
+        denLuc: { type: string, format: date-time }
+        mocChot: { type: string, format: date-time }
+        trangThai:
+          $ref: '#/components/schemas/TrangThaiDoiSoat'
+        trangThaiNguonCong:
+          type: string
+          enum: [SAN_SANG, THIEU_NGUON, LOI_KET_NOI_CONG]
+        maNguonCong: { type: string }
+        laMoPhong: { type: boolean }
+        soDongSaiLech: { type: integer }
+        nguoiChayId: { type: [string, 'null'], format: uuid }
+        taoLuc: { type: string, format: date-time }
+
+    ChiTietPhienDoiSoatResponse:
+      type: object
+      required:
+        - id
+        - loaiChay
+        - tuLuc
+        - denLuc
+        - mocChot
+        - trangThai
+        - trangThaiNguonCong
+        - maNguonCong
+        - laMoPhong
+        - tongSoDuDauKyVnd
+        - tongNapTrongKyVnd
+        - tongHoanTrongKyVnd
+        - tongDieuChinhRongVnd
+        - tongMuaGoiTrongKyVnd
+        - tongSoDuCuoiKyVnd
+        - tongThuCongVnd
+        - danhSachSaiLech
+        - taoLuc
+      properties:
+        id: { type: string, format: uuid }
+        loaiChay: { type: string, enum: [tu_dong_02h, thu_cong] }
+        tuLuc: { type: string, format: date-time }
+        denLuc: { type: string, format: date-time }
+        mocChot: { type: string, format: date-time }
+        trangThai:
+          $ref: '#/components/schemas/TrangThaiDoiSoat'
+        trangThaiNguonCong:
+          type: string
+          enum: [SAN_SANG, THIEU_NGUON, LOI_KET_NOI_CONG]
+        lyDoThieuNguon: { type: [string, 'null'] }
+        maNguonCong: { type: string }
+        laMoPhong: { type: boolean }
+        checksumNguonCong: { type: [string, 'null'] }
+        tongSoDuDauKyVnd: { type: integer, format: int64 }
+        tongNapTrongKyVnd: { type: integer, format: int64 }
+        tongHoanTrongKyVnd: { type: integer, format: int64 }
+        tongDieuChinhRongVnd: { type: integer, format: int64 }
+        tongMuaGoiTrongKyVnd: { type: integer, format: int64 }
+        tongSoDuCuoiKyVnd: { type: integer, format: int64 }
+        tongThuCongVnd: { type: integer, format: int64 }
+        danhSachSaiLech:
+          type: array
+          items:
+            $ref: '#/components/schemas/DongSaiLechDoiSoatDto'
+        nguoiChayId: { type: [string, 'null'], format: uuid }
+        taoLuc: { type: string, format: date-time }
+
+    KhoanThuXuatDoiSoatDto:
+      type: object
+      required:
+        - maThuTienCong
+        - maYeuCauNap
+        - maPhienCong
+        - soTienVnd
+        - donViTienTe
+        - trangThaiTaiCong
+        - thoiDiemThanhToanTaiCong
+        - daGuiCallback
+        - laMoPhong
+        - nhanNguon
+      properties:
+        maThuTienCong: { type: string }
+        maYeuCauNap: { type: string }
+        maPhienCong: { type: string }
+        soTienVnd:
+          type: string
+          pattern: '^\d+$'
+          description: Số tiền nguyên VND dạng chuỗi do XuatNguonDoiSoatDocLapAdapter xuất ra.
+        donViTienTe: { type: string, const: VND }
+        trangThaiTaiCong:
+          type: string
+          enum: [thanh_cong, that_bai, da_huy, cho_thanh_toan]
+        thoiDiemThanhToanTaiCong: { type: string, format: date-time }
+        daGuiCallback: { type: boolean }
+        laMoPhong: { type: boolean }
+        nhanNguon: { type: string }
+        ghiChu: { type: [string, 'null'] }
+
+    NguonDoiSoatXuatJson:
+      type: object
+      required:
+        - maNguon
+        - tenNguon
+        - maNhaCungCap
+        - cheDo
+        - laMoPhong
+        - tuLuc
+        - denLuc
+        - mocChot
+        - trangThaiNguon
+        - tongSoKhoanThuThanhCong
+        - tongSoTienVnd
+        - checksumSha256
+        - danhSachKhoanThu
+      properties:
+        maNguon: { type: string }
+        tenNguon: { type: string }
+        maNhaCungCap: { type: string }
+        cheDo:
+          type: string
+          enum: [mo_phong, sandbox_that, san_xuat_that]
+        laMoPhong: { type: boolean }
+        nhanMoPhong: { type: [string, 'null'] }
+        tuLuc: { type: string, format: date-time }
+        denLuc: { type: string, format: date-time }
+        mocChot: { type: string, format: date-time }
+        trangThaiNguon:
+          type: string
+          enum: [san_sang, thieu_nguon, loi_ket_noi_cong]
+        lyDoThieuNguon: { type: [string, 'null'] }
+        tongSoKhoanThuThanhCong: { type: integer, format: int64 }
+        tongSoTienVnd:
+          type: string
+          pattern: '^\d+$'
+          description: Tổng tiền VND dạng chuỗi do XuatNguonDoiSoatDocLapAdapter xuất ra.
+        checksumSha256: { type: string }
+        danhSachKhoanThu:
+          type: array
+          items:
+            $ref: '#/components/schemas/KhoanThuXuatDoiSoatDto'
+
+    TrangPhienDoiSoatResponse:
+      type: object
+      required: [noiDung, trang, kichThuoc, tongSo]
+      properties:
+        noiDung:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhienDoiSoatTomTatResponse'
+        trang: { type: integer }
+        kichThuoc: { type: integer }
+        tongSo: { type: integer, format: int64 }
+
+    ChuoiThongKeDoanhThuItemDto:
+      type: object
+      required: [ky, tongTienMuaGoiThanhCongVnd, tongBoiHoanLienQuanGoiVnd, doanhThuSauBoiHoanVnd, tongTienNapViVnd]
+      properties:
+        ky: { type: string }
+        tongTienMuaGoiThanhCongVnd: { type: integer, format: int64 }
+        tongBoiHoanLienQuanGoiVnd: { type: integer, format: int64 }
+        doanhThuSauBoiHoanVnd: { type: integer, format: int64 }
+        tongTienNapViVnd: { type: integer, format: int64 }
+
+    TruyVetBoiHoanKhacKyDto:
+      type: object
+      required:
+        - giaoDichBoiHoanId
+        - lanMuaGocId
+        - thoiDiemMuaGoc
+        - thoiDiemGhiNhanBoiHoan
+        - soTienBoiHoanVnd
+        - khacKyMuaVaBoiHoan
+      properties:
+        giaoDichBoiHoanId: { type: string, format: uuid }
+        lanMuaGocId: { type: string, format: uuid }
+        giaoDichMuaGocId: { type: [string, 'null'], format: uuid }
+        thoiDiemMuaGoc: { type: string, format: date-time }
+        thoiDiemGhiNhanBoiHoan: { type: string, format: date-time }
+        soTienBoiHoanVnd: { type: integer, format: int64 }
+        khacKyMuaVaBoiHoan: { type: boolean }
+
+    ThongKeDoanhThuResponse:
+      type: object
+      required:
+        - tuNgay
+        - denNgay
+        - tongTienMuaGoiThanhCongVnd
+        - tongBoiHoanLienQuanGoiVnd
+        - doanhThuSauBoiHoanVnd
+        - tongTienNapViVnd
+        - chuoiTheoKy
+        - truyVetBoiHoanLienQuanGoi
+      properties:
+        tuNgay: { type: string, format: date }
+        denNgay: { type: string, format: date }
+        tongTienMuaGoiThanhCongVnd: { type: integer, format: int64 }
+        tongBoiHoanLienQuanGoiVnd: { type: integer, format: int64 }
+        doanhThuSauBoiHoanVnd: { type: integer, format: int64 }
+        tongTienNapViVnd: { type: integer, format: int64 }
+        chuoiTheoKy:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChuoiThongKeDoanhThuItemDto'
+        truyVetBoiHoanLienQuanGoi:
+          type: array
+          items:
+            $ref: '#/components/schemas/TruyVetBoiHoanKhacKyDto'
+
+    ThongKeTinVaViPhamResponse:
+      type: object
+      required:
+        - tuNgay
+        - denNgay
+        - soTinMoi
+        - soQuyetDinhPheDuyet
+        - soQuyetDinhTuChoi
+        - soTinViPhamDuyNhat
+        - baoCaoTheoTrangThai
+      properties:
+        tuNgay: { type: string, format: date }
+        denNgay: { type: string, format: date }
+        soTinMoi: { type: integer, format: int64 }
+        soQuyetDinhPheDuyet: { type: integer, format: int64 }
+        soQuyetDinhTuChoi: { type: integer, format: int64 }
+        soTinViPhamDuyNhat: { type: integer, format: int64 }
+        baoCaoTheoTrangThai:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+
+    GiamSatHeThongResponse:
+      type: object
+      required:
+        - trangThaiDichVu
+        - tyLeLoiApiPhanTram
+        - p95TimKiemMs
+        - p95GoiYMs
+        - tuoiDiemGoiYPhut
+        - soJobThatBai24h
+        - phienDoiSoatGanNhat
+        - capNhatLuc
+      properties:
+        trangThaiDichVu: { type: string }
+        tyLeLoiApiPhanTram: { type: number, format: double }
+        p95TimKiemMs: { type: [number, 'null'], format: double }
+        p95GoiYMs: { type: [number, 'null'], format: double }
+        tuoiDiemGoiYPhut: { type: [integer, 'null'], format: int64 }
+        soJobThatBai24h: { type: integer, format: int64 }
+        phienDoiSoatGanNhat:
+          oneOf:
+            - $ref: '#/components/schemas/PhienDoiSoatTomTatResponse'
+            - type: 'null'
+        capNhatLuc: { type: string, format: date-time }
