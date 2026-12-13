@@ -1,7 +1,9 @@
 package com.realestates.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.realestates.backend.auth.exception.AuthValidationException;
 import com.realestates.backend.auth.application.AuthBrowserSessionLifecyclePort;
 import com.realestates.backend.auth.domain.PhienXacThucRepository;
 import com.realestates.backend.auth.domain.TaiKhoanRepository;
@@ -244,6 +246,58 @@ class PostgreSqlTimKiemTinTests {
         assertThat(ids(tim("nam", "10.7", "bac", "10.8", "tay", "106.7", "dong", "106.71").tuNhien().noiDung()))
                 .containsExactlyInAnyOrder(canHo.tinId(), thue.tinId());
         assertThat(ids(tim("nam", "10.78", "bac", "10.8", "tay", "106.7", "dong", "106.71").tuNhien().noiDung())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("TS1-059 (N18): chuỗi độc hại trong bộ lọc được tham số hóa hoặc bị từ chối; không lộ tin ẩn, không đổi dữ liệu")
+    void boLocDocHaiKhongDoiVaKhongLoDuLieu() {
+        TinTao hien = ht.taoTinDaDuyet(mau(), GOC);
+        TinTao an = ht.taoTinChoDuyet(mau().voiTieuDe("Tin chờ duyệt bí mật"));
+        String dem = "select (select count(*) from se214.tin_bat_dong_san) || ':' || "
+                + "(select count(*) from se214.phien_ban_tin) || ':' || (select count(*) from se214.tai_khoan)";
+        String truoc = jdbcTemplate.queryForObject(dem, String.class);
+
+        List<String> chuoiDocHai = List.of(
+                "' OR '1'='1",
+                "'; DROP TABLE se214.tin_bat_dong_san; --",
+                "bí mật') | ('a",
+                "<script>alert(1)</script>",
+                "%",
+                "_",
+                "\\",
+                "/* comment */"
+        );
+        for (String giaTri : chuoiDocHai) {
+            for (String thamSo : List.of("tuKhoa", "khuVuc")) {
+                try {
+                    KetQuaTimKiem kq = tim(thamSo, giaTri);
+                    // khuVuc chỉ gồm dấu câu được coi là không lọc (hành vi đã chốt ở TimKiemTinApiTests),
+                    // nên chỉ đòi: không bao giờ lộ tin chưa công khai.
+                    assertThat(ids(kq.tuNhien().noiDung())).as(thamSo + "=" + giaTri).doesNotContain(an.tinId());
+                    assertThat(ids(kq.taiTro())).as(thamSo + "=" + giaTri).doesNotContain(an.tinId());
+                    if (thamSo.equals("tuKhoa")) {
+                        assertThat(ids(kq.tuNhien().noiDung())).as(thamSo + "=" + giaTri).isSubsetOf(hien.tinId());
+                    }
+                } catch (AuthValidationException tuChoi) {
+                    assertThat(tuChoi.getMessage()).doesNotContainIgnoringCase("sql").doesNotContain("se214.");
+                }
+            }
+        }
+        for (String[] saiMien : new String[][] {
+                {"sapXep", "ngay_dang; DROP TABLE se214.tai_khoan"},
+                {"trang", "1;--"},
+                {"kichThuoc", "1 OR 1=1"},
+                {"loaiBds", "can_ho' OR '1'='1"},
+                {"giaMin", "0) OR (1=1"},
+                {"nam", "NaN"},
+        }) {
+            assertThatThrownBy(() -> tim(saiMien[0], saiMien[1]))
+                    .as(saiMien[0] + "=" + saiMien[1])
+                    .isInstanceOf(AuthValidationException.class);
+        }
+
+        assertThat(jdbcTemplate.queryForObject(dem, String.class)).isEqualTo(truoc);
+        assertThat(ids(tim().tuNhien().noiDung())).containsExactly(hien.tinId());
     }
 
     @Test
