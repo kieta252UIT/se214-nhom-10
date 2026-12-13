@@ -25,7 +25,7 @@ export interface KetQuaQuyetDinhKhieuNaiResponse {
 
 export type DieuChinhViRequest =
   | {
-      chieuBienDong: "cong" | "tru";
+      chieuBienDong: "cong";
       soTienVnd: number;
       lyDo: string;
       laBuThietHai: true;

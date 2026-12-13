@@ -226,10 +226,23 @@ class OpenApiSprint3ContractTest {
         buGiaoDichGocNull.put("laBuThietHai", true);
         buGiaoDichGocNull.put("giaoDichGocId", null);
 
+        Map<String, Object> buTruBiCam = Map.of(
+                "chieuBienDong", "tru",
+                "soTienVnd", 50000,
+                "lyDo", "Không được phép trừ ví nhưng đánh dấu bù thiệt hại",
+                "laBuThietHai", true,
+                "giaoDichGocId", UUID.randomUUID().toString()
+        );
         Map<String, Object> dieuChinhThuong = Map.of(
                 "chieuBienDong", "tru",
                 "soTienVnd", 50000,
                 "lyDo", "Thu hồi khoản cộng nhầm"
+        );
+        Map<String, Object> dieuChinhThuongCoCoFalse = Map.of(
+                "chieuBienDong", "tru",
+                "soTienVnd", 50000,
+                "lyDo", "Thu hồi khoản cộng nhầm",
+                "laBuThietHai", false
         );
         Map<String, Object> buHopLe = Map.of(
                 "chieuBienDong", "cong",
@@ -241,7 +254,9 @@ class OpenApiSprint3ContractTest {
 
         assertThat(validateAgainstSchema("DieuChinhViRequest", buThieuGiaoDichGoc)).isNotEmpty();
         assertThat(validateAgainstSchema("DieuChinhViRequest", buGiaoDichGocNull)).isNotEmpty();
+        assertThat(validateAgainstSchema("DieuChinhViRequest", buTruBiCam)).isNotEmpty();
         assertThat(validateAgainstSchema("DieuChinhViRequest", dieuChinhThuong)).isEmpty();
+        assertThat(validateAgainstSchema("DieuChinhViRequest", dieuChinhThuongCoCoFalse)).isEmpty();
         assertThat(validateAgainstSchema("DieuChinhViRequest", buHopLe)).isEmpty();
     }
 

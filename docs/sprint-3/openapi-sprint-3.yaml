@@ -1392,7 +1392,8 @@ components:
           properties:
             chieuBienDong:
               type: string
-              enum: [cong, tru]
+              const: cong
+              description: Bù thiệt hại chỉ được phép cộng ví (cong), không được dùng tru.
             soTienVnd:
               type: integer
               format: int64
