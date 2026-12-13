@@ -633,21 +633,16 @@ class CongThanhToanMoPhongAdapterTest {
     }
 
     @Test
-    @DisplayName("Review2 #1 (Major): Lỗi I/O khi lưu tệp không làm nhiễm RAM; retry sau khôi phục ghi bền vững và tra cứu được sau restart")
-    void loiGhiTepKhongLamNhiemRamVaRetrySauKhoiPhucVanTraCuuDuocSauRestart() throws IOException {
-        Path storePath = properties.resolveSimulatorStorePath();
+    @DisplayName("Review3 #3 (Minor): Lỗi I/O ở bước thay tệp (độc lập hệ điều hành) không làm nhiễm RAM; retry và restart giữ đúng 1 khoản thu")
+    void loiGhiTepKhongLamNhiemRamVaRetrySauKhoiPhucVanTraCuuDuocSauRestart() {
         adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-IO-1", "INT-IO-1", "200000"));
 
-        // Đặt tệp sổ sang chế độ chỉ đọc để đọc phiên vẫn qua nhưng ghi đè (luuRaKhoDocLap) gặp lỗi I/O
-        assertTrue(storePath.toFile().setReadOnly(), "Phải đặt được chế độ chỉ đọc cho tệp sổ để mô phỏng lỗi I/O ghi");
-        try {
-            assertThrows(IllegalStateException.class, () ->
-                    adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-IO-1", T0.plusSeconds(10), "Lần thử lỗi I/O"));
-        } finally {
-            assertTrue(storePath.toFile().setWritable(true), "Phải khôi phục lại quyền ghi cho tệp sổ");
-        }
+        // Chủ động gây IOException đúng một lần ở bước thay tệp sau khi đã đọc phiên thành công
+        adapter.datLoiThayTepMotLanChoTest(true);
+        assertThrows(IllegalStateException.class, () ->
+                adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-IO-1", T0.plusSeconds(10), "Lần thử lỗi I/O"));
 
-        // Retry cùng yêu cầu -> phải thực thi lưu xuống tệp thành công (không trả kết quả rỗng từ RAM)
+        // Retry cùng yêu cầu -> tự động hết lỗi một lần, lưu xuống tệp thành công
         BangChungThuTienCong retryResult = adapter.ghiNhanThuTienDocLapKhongGuiCallback(
                 "NAP-IO-1", T0.plusSeconds(10), "Lần retry thành công");
         assertNotNull(retryResult.maThuTienCong());
@@ -744,5 +739,89 @@ class CongThanhToanMoPhongAdapterTest {
         assertEquals(TrangThaiNguonDoiSoat.SAN_SANG, nguon.trangThaiNguon());
         assertEquals(2, nguon.tongSoKhoanThuThanhCong());
         assertEquals(0, new BigDecimal("350000").compareTo(nguon.tongSoTienVnd()));
+    }
+
+    @Test
+    @DisplayName("Review3 #1 (Major): Sổ JSON bị cắt dấu } vẫn giữ nguyên từng byte, chặn tạo phiên B mới và khôi phục được A sau khi sửa tệp")
+    void taoPhienMoiKhiSoBiCatJsonKhongGhiDeTepVaGiuNguyenKhoanThuAKhiKhoiPhuc() throws IOException {
+        Path storePath = properties.resolveSimulatorStorePath();
+        Instant tuLuc = T0.minusSeconds(300);
+        Instant denLuc = T0.plusSeconds(300);
+
+        adapter.xacNhanDuLieuDayDuTuMoc(tuLuc);
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-TRUNC-A", "INT-TRUNC-A", "150000"));
+        BangChungThuTienCong chungA = adapter.ghiNhanThuTienDocLapKhongGuiCallback(
+                "NAP-TRUNC-A", T0.minusSeconds(30), "Khoản A trước khi tệp bị cắt");
+
+        // Bỏ dấu '}' cuối tệp JSON để mô phỏng tệp bị cắt dở
+        String originalJson = Files.readString(storePath, StandardCharsets.UTF_8);
+        assertTrue(originalJson.endsWith("}"));
+        String truncatedJson = originalJson.substring(0, originalJson.length() - 1);
+        Files.writeString(storePath, truncatedJson, StandardCharsets.UTF_8);
+        byte[] truncatedBytes = Files.readAllBytes(storePath);
+
+        // Adapter mới đọc sổ bị cắt -> trả THIEU_NGUON và chặn tạo phiên B (không được ghi đè tệp)
+        CongThanhToanMoPhongAdapter brokenAdapter = new CongThanhToanMoPhongAdapter(
+                properties, Clock.fixed(T0, ZoneOffset.UTC));
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON,
+                brokenAdapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc).trangThaiNguon());
+
+        assertThrows(IllegalStateException.class, () ->
+                brokenAdapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-TRUNC-B", "INT-TRUNC-B", "200000")));
+
+        assertArrayEquals(truncatedBytes, Files.readAllBytes(storePath),
+                "Tệp sổ bị hỏng phải được giữ nguyên từng byte khi chặn thao tác ghi mới");
+
+        // Khôi phục lại dấu '}' bị thiếu -> tra cứu được A và đối soát trả SAN_SANG với A
+        Files.writeString(storePath, truncatedJson + "}", StandardCharsets.UTF_8);
+        Optional<BangChungThuTienCong> traCuuA = brokenAdapter.traCuuBangChungThuTien("NAP-TRUNC-A", null);
+        assertTrue(traCuuA.isPresent(), "Khoản A phải tra cứu lại được sau khi sửa tệp");
+        assertEquals(chungA.maThuTienCong(), traCuuA.get().maThuTienCong());
+
+        NguonDoiSoatDocLap sauKhoiPhuc = brokenAdapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.SAN_SANG, sauKhoiPhuc.trangThaiNguon());
+        assertEquals(1, sauKhoiPhuc.tongSoKhoanThuThanhCong());
+        assertEquals("NAP-TRUNC-A", sauKhoiPhuc.danhSachKhoanThu().getFirst().maYeuCauNap());
+    }
+
+    @Test
+    @DisplayName("Review3 #2 (Major): Tệp rỗng hoặc JSON null vô hiệu hóa dữ liệu cũ trong RAM, trả THIEU_NGUON và chặn ghi đè trên cả adapter đang chạy lẫn khởi tạo lại")
+    void tepRongHoacJsonNullVoHieuHoaDuLieuCuVaChanGhiDeTrenCaAdapterDangChayLanKhoiTaoLai() throws IOException {
+        Path storePath = properties.resolveSimulatorStorePath();
+        Instant tuLuc = T0.minusSeconds(300);
+        Instant denLuc = T0.plusSeconds(300);
+
+        adapter.xacNhanDuLieuDayDuTuMoc(tuLuc);
+        adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-EMPTY-A", "INT-EMPTY-A", "100000"));
+        adapter.ghiNhanThuTienDocLapKhongGuiCallback("NAP-EMPTY-A", T0.minusSeconds(10), "Khoản A");
+        assertEquals(TrangThaiNguonDoiSoat.SAN_SANG,
+                adapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc).trangThaiNguon());
+
+        // Trường hợp 1: Tệp bị làm rỗng -> cả adapter đang chạy và adapter khởi tạo lại phải trả THIEU_NGUON (0 khoản) và chặn ghi đè
+        Files.writeString(storePath, "", StandardCharsets.UTF_8);
+
+        NguonDoiSoatDocLap dangChayKhiRong = adapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON, dangChayKhiRong.trangThaiNguon());
+        assertEquals(0, dangChayKhiRong.tongSoKhoanThuThanhCong());
+        assertTrue(adapter.traCuuBangChungThuTien("NAP-EMPTY-A", null).isEmpty());
+        assertThrows(IllegalStateException.class, () ->
+                adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-EMPTY-B", "INT-EMPTY-B", "200000")));
+        assertEquals("", Files.readString(storePath, StandardCharsets.UTF_8));
+
+        CongThanhToanMoPhongAdapter restartedEmpty = new CongThanhToanMoPhongAdapter(
+                properties, Clock.fixed(T0, ZoneOffset.UTC));
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON,
+                restartedEmpty.layNguonThuTienDocLapTheoKy(tuLuc, denLuc).trangThaiNguon());
+        assertThrows(IllegalStateException.class, () ->
+                restartedEmpty.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-EMPTY-B", "INT-EMPTY-B", "200000")));
+
+        // Trường hợp 2: Tệp chứa JSON "null" -> cũng trả THIEU_NGUON và chặn ghi đè
+        Files.writeString(storePath, "null", StandardCharsets.UTF_8);
+        NguonDoiSoatDocLap dangChayKhiNull = adapter.layNguonThuTienDocLapTheoKy(tuLuc, denLuc);
+        assertEquals(TrangThaiNguonDoiSoat.THIEU_NGUON, dangChayKhiNull.trangThaiNguon());
+        assertEquals(0, dangChayKhiNull.tongSoKhoanThuThanhCong());
+        assertThrows(IllegalStateException.class, () ->
+                adapter.taoHoacTraCuuPhienThanhToan(taoYeuCauMau("NAP-EMPTY-B", "INT-EMPTY-B", "200000")));
+        assertEquals("null", Files.readString(storePath, StandardCharsets.UTF_8));
     }
 }
