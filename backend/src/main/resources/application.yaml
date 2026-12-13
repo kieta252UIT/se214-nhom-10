@@ -61,6 +61,16 @@ app:
     temp-ttl-minutes: ${IMAGE_TEMP_TTL_MINUTES:1440}
   map:
     mode: ${MAP_PROVIDER_MODE:sandbox}
+  payment:
+    # OPEN-01 chưa chốt nhà cung cấp thanh toán thật: mặc định chạy cổng giả lập có nhãn [MÔ PHỎNG].
+    # Đặt PAYMENT_GATEWAY_MODE=unconfigured để kích hoạt chế độ fail-closed khi chưa tích hợp cổng thật.
+    mode: ${PAYMENT_GATEWAY_MODE:mo_phong}
+    provider-code: ${PAYMENT_PROVIDER_CODE:cong_mo_phong_se214}
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:mo-phong-local-only}
+    previous-webhook-secret: ${PAYMENT_WEBHOOK_PREVIOUS_SECRET:}
+    simulator-base-url: ${PAYMENT_SIMULATOR_BASE_URL:https://localhost/mo-phong-cong-thanh-toan}
+    signature-max-future-skew-seconds: ${PAYMENT_SIGNATURE_MAX_FUTURE_SKEW_SECONDS:300}
+    signature-max-age-seconds: ${PAYMENT_SIGNATURE_MAX_AGE_SECONDS:0}
   security:
     allowed-origins: ${FRONTEND_ORIGIN:https://localhost,http://localhost:5173}
     cookie-secure: ${COOKIE_SECURE:true}
