@@ -28,11 +28,8 @@ import org.springframework.stereotype.Repository;
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
 public class PostgreSqlTimKiemRepository implements TimKiemRepository {
 
-    private static final String VECTOR_TIM_KIEM =
-            "setweight(to_tsvector('simple', " + ChuanHoaTimKiem.sqlKhuVuc("p.tieu_de") + "), 'A')"
-                    + " || setweight(to_tsvector('simple', "
-                    + ChuanHoaTimKiem.sqlKhuVuc("p.khu_vuc || ' ' || p.dia_chi") + "), 'B')"
-                    + " || setweight(to_tsvector('simple', " + ChuanHoaTimKiem.sqlKhuVuc("p.mo_ta") + "), 'C')";
+    /** Cột sinh sẵn ở migration V12, cùng quy tắc với {@link ChuanHoaTimKiem#sqlKhuVuc}. */
+    private static final String VECTOR_TIM_KIEM = "p.vector_tim_kiem";
 
     private static final String COT_TIN = """
             tin_id, phien_ban_id, tieu_de, loai_giao_dich, loai_bds, gia_goc, don_vi_gia, dien_tich_m2,
@@ -89,8 +86,7 @@ public class PostgreSqlTimKiemRepository implements TimKiemRepository {
             tham.addValue("loaiBds", boLoc.loaiBds().getGiaTri());
         }
         if (boLoc.khuVuc() != null) {
-            loc.append("\n      AND strpos(").append(ChuanHoaTimKiem.sqlKhuVuc("p.khu_vuc || ' ' || p.dia_chi"))
-                    .append(", :khuVuc) > 0");
+            loc.append("\n      AND strpos(p.khu_vuc_chuan, :khuVuc) > 0");
             tham.addValue("khuVuc", boLoc.khuVuc());
         }
         // TK-06: nhân chéo trên phân số chính xác N/D, không làm tròn trước khi so sánh.
