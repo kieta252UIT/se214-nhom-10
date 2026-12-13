@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 
 /**
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
  * Chế độ sandbox kiểm tra tọa độ hợp lệ và địa chỉ/khu vực không rỗng cục bộ, không đại diện cho geocoding thật.
  */
 @Component
+@ConditionalOnExpression("!'${app.map.mode:sandbox}'.trim().equalsIgnoreCase('osm')")
 public class MacDinhBanDoAdapter implements BanDoPort {
 
     private static final BigDecimal VI_DO_MIN = new BigDecimal("-90");

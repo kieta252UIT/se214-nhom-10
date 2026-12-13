@@ -177,14 +177,21 @@ public class TinDangService {
     }
 
     static void xacMinhToaDoBanDo(BanDoPort banDoPort, NoiDungTinDauVao noiDung) {
+        xacMinhToaDoBanDo(
+                banDoPort,
+                new BigDecimal(noiDung.viDo()),
+                new BigDecimal(noiDung.kinhDo()),
+                noiDung.diaChi(),
+                noiDung.khuVuc()
+        );
+    }
+
+    public static void xacMinhToaDoBanDo(
+            BanDoPort banDoPort, BigDecimal viDo, BigDecimal kinhDo, String diaChi, String khuVuc
+    ) {
         boolean hopLe;
         try {
-            hopLe = banDoPort.xacMinhToaDo(
-                    new BigDecimal(noiDung.viDo()),
-                    new BigDecimal(noiDung.kinhDo()),
-                    noiDung.diaChi(),
-                    noiDung.khuVuc()
-            );
+            hopLe = banDoPort.xacMinhToaDo(viDo, kinhDo, diaChi, khuVuc);
         } catch (MapServiceUnavailableException | AuthProviderUnavailableException ex) {
             throw ex;
         } catch (RuntimeException ex) {

@@ -77,6 +77,9 @@ class KiemDuyetApiTests {
     private InMemoryPhienXacThucRepository phienXacThucRepository;
     private KhoGia khoGia;
     private MockMvc mockMvc;
+    private boolean banDoHopLe = true;
+    private boolean banDoGianDoan;
+    private int soLanGoiBanDo;
 
     @BeforeEach
     void setUp() {
@@ -94,6 +97,13 @@ class KiemDuyetApiTests {
         KiemDuyetService kiemDuyetService = new KiemDuyetService(
                 permissionAndCsrfService,
                 khoGia,
+                (viDo, kinhDo, diaChi, khuVuc) -> {
+                    soLanGoiBanDo++;
+                    if (banDoGianDoan) {
+                        throw new IllegalStateException("bản đồ lỗi giả lập");
+                    }
+                    return banDoHopLe;
+                },
                 Clock.fixed(GOC, ZoneOffset.UTC)
         );
         mockMvc = MockMvcBuilders.standaloneSetup(new KiemDuyetController(kiemDuyetService, cookieConfig))
@@ -272,6 +282,31 @@ class KiemDuyetApiTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.truongLoi[0].truong").value("Idempotency-Key"));
         assertThat(khoGia.soLanQuyetDinh).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("N17/BR-03: phê duyệt kiểm lại tọa độ qua bản đồ; chưa xác minh 400, bản đồ lỗi 503, từ chối không gọi bản đồ")
+    void pheDuyetKiemLaiToaDo() throws Exception {
+        Fixture kdv = taoTaiKhoan(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+
+        banDoHopLe = false;
+        mockMvc.perform(yeuCauQuyetDinh(kdv.rawSessionCookie(), "map-1", "\"7\"", pheDuyet()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"))
+                .andExpect(jsonPath("$.truongLoi[0].truong").value("viDo"));
+
+        banDoHopLe = true;
+        banDoGianDoan = true;
+        mockMvc.perform(yeuCauQuyetDinh(kdv.rawSessionCookie(), "map-2", "\"7\"", pheDuyet()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.maLoi").value("TAM_GIAN_DOAN"));
+        assertThat(khoGia.soLanQuyetDinh).isZero();
+
+        int truocKhiTuChoi = soLanGoiBanDo;
+        mockMvc.perform(yeuCauQuyetDinh(kdv.rawSessionCookie(), "map-3", "\"7\"",
+                        Map.of("phienBanDaXemId", phienBanId.toString(), "quyetDinh", "tu_choi", "lyDo", "Sai vị trí")))
+                .andExpect(status().isOk());
+        assertThat(soLanGoiBanDo).isEqualTo(truocKhiTuChoi);
     }
 
     @Test

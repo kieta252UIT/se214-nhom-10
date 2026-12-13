@@ -11,6 +11,7 @@ import com.realestates.backend.auth.exception.EmailNotVerifiedException;
 import com.realestates.backend.auth.exception.InsufficientPermissionException;
 import com.realestates.backend.auth.exception.InvalidCsrfException;
 import com.realestates.backend.auth.exception.UnauthenticatedSessionException;
+import com.realestates.backend.listing.application.BanDoPort;
 import com.realestates.backend.listing.application.TinDangService;
 import com.realestates.backend.listing.domain.ChuanHoaJson;
 import com.realestates.backend.listing.dto.TinGhiKetQua;
@@ -21,8 +22,10 @@ import com.realestates.backend.moderation.domain.KiemDuyetRepository;
 import com.realestates.backend.moderation.domain.KiemDuyetRepository.DuLieuQuyetDinh;
 import com.realestates.backend.moderation.domain.KiemDuyetRepository.KetQuaYeuCauQuyetDinh;
 import com.realestates.backend.moderation.domain.KiemDuyetRepository.LoiNghiepVuKiemDuyetException;
+import com.realestates.backend.moderation.dto.PhienBanNoiDung;
 import com.realestates.backend.moderation.dto.TinQuanLy;
 import com.realestates.backend.moderation.dto.TrangTinQuanLy;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -70,21 +73,25 @@ public class KiemDuyetService {
 
     private final CurrentPermissionAndCsrfService permissionAndCsrfService;
     private final KiemDuyetRepository kiemDuyetRepository;
+    private final BanDoPort banDoPort;
     private final Clock clock;
 
     @Autowired
     public KiemDuyetService(
             CurrentPermissionAndCsrfService permissionAndCsrfService,
-            KiemDuyetRepository kiemDuyetRepository
+            KiemDuyetRepository kiemDuyetRepository,
+            BanDoPort banDoPort
     ) {
-        this(permissionAndCsrfService, kiemDuyetRepository, Clock.systemUTC());
+        this(permissionAndCsrfService, kiemDuyetRepository, banDoPort, Clock.systemUTC());
     }
 
     public KiemDuyetService(
             CurrentPermissionAndCsrfService permissionAndCsrfService,
             KiemDuyetRepository kiemDuyetRepository,
+            BanDoPort banDoPort,
             Clock clock
     ) {
+        this.banDoPort = Objects.requireNonNull(banDoPort, "banDoPort không được null");
         this.permissionAndCsrfService = Objects.requireNonNull(permissionAndCsrfService, "permissionAndCsrfService không được null");
         this.kiemDuyetRepository = Objects.requireNonNull(kiemDuyetRepository, "kiemDuyetRepository không được null");
         this.clock = Objects.requireNonNull(clock, "clock không được null");
@@ -155,6 +162,9 @@ public class KiemDuyetService {
         String duLieuBam = ChuanHoaJson.bamYeuCau("POST", duongDanQuyetDinh(tinId), yeuCauDeBam);
 
         boolean pheDuyet = QUYET_DINH_PHE_DUYET.equals(yeuCau.quyetDinh());
+        if (pheDuyet) {
+            xacMinhLaiToaDo(tinId, yeuCau.phienBanDaXemId());
+        }
         try {
             return permissionAndCsrfService.thucThiGhiCoKiemLaiQuyenTrongTransaction(
                     rawSessionCookie,
@@ -189,6 +199,40 @@ public class KiemDuyetService {
             throw ex;
         } catch (RuntimeException ex) {
             throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
+        }
+    }
+
+    /**
+     * BR-03: kiểm tra lại đúng phiên bản trước khi phê duyệt. Gọi bản đồ ngoài transaction.
+     * Tin không còn chờ duyệt hoặc đã đổi phiên bản thì để transaction trả đúng lỗi hoặc phát lại.
+     */
+    private void xacMinhLaiToaDo(UUID tinId, UUID phienBanDaXemId) {
+        Optional<TinQuanLy> tin;
+        try {
+            tin = kiemDuyetRepository.docTinCanDuyet(tinId);
+        } catch (RuntimeException ex) {
+            throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
+        }
+        if (tin.isEmpty() || !TRANG_THAI_CHO.equals(tin.get().trangThai())
+                || !phienBanDaXemId.equals(tin.get().phienBanHienTaiId())) {
+            return;
+        }
+        PhienBanNoiDung noiDung = tin.get().noiDung();
+        if (laSo(noiDung.viDo()) && laSo(noiDung.kinhDo())) {
+            TinDangService.xacMinhToaDoBanDo(banDoPort, new BigDecimal(noiDung.viDo()), new BigDecimal(noiDung.kinhDo()),
+                    noiDung.diaChi(), noiDung.khuVuc());
+        }
+    }
+
+    private static boolean laSo(String giaTri) {
+        if (giaTri == null) {
+            return false;
+        }
+        try {
+            new BigDecimal(giaTri);
+            return true;
+        } catch (NumberFormatException ex) {
+            return false;
         }
     }
 
