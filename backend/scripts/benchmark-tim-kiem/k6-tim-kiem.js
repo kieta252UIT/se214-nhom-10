@@ -4,7 +4,9 @@
 // Không nghỉ giữa các lượt, giống kịch bản NFR của Sprint 3.
 import http from 'k6/http';
 import { check } from 'k6';
+import crypto from 'k6/crypto';
 import exec from 'k6/execution';
+import { soThuTu, tinDuocCongKhai } from './kiem-tra-tin.mjs';
 
 const baseUrl = (__ENV.BASE_URL || '').replace(/\/$/, '');
 if (!baseUrl) {
@@ -45,11 +47,15 @@ export const options = {
   summaryTrendStats: ['count', 'avg', 'med', 'p(95)', 'p(99)', 'max'],
 };
 
-// Suy từ quy tắc trong seed-tim-kiem.sql: tiêu đề kết thúc bằng "số i".
-function tinDuocCongKhai(tin) {
-  const i = Number(tin.tieuDe.split(' số ').pop());
-  const chu = 6 + (i % 995);
-  return i % 100 < 80 && chu % 50 !== 0;
+const md5 = (s) => crypto.md5(s, 'hex');
+
+// Kiểm đúng bộ dữ liệu trước khi đo, để nhầm seed không bị báo thành vi phạm BR-01.
+export function setup() {
+  const response = http.get(baseUrl + '/api/listings', { tags: { name: 'kiem-du-lieu' } });
+  const tin = response.status === 200 ? response.json().tuNhien.noiDung : [];
+  if (!tin.length || tin.some((t) => soThuTu(t, md5) === null)) {
+    exec.test.abort('Database không chứa bộ seed-tim-kiem.sql (HTTP ' + response.status + '). Bộ nghiệm thu nằm ở scripts/nfr/.');
+  }
 }
 
 export default function () {
@@ -68,7 +74,7 @@ export default function () {
   check(response, {
     'status 200 đủ hai khu': () => ok,
     'BR-01: chỉ tin đã duyệt của chủ hoạt động': () =>
-      ok && body.tuNhien.noiDung.concat(body.taiTro).every(tinDuocCongKhai),
+      ok && body.tuNhien.noiDung.concat(body.taiTro).every((t) => tinDuocCongKhai(t, md5)),
     'BR-06: tài trợ tối đa 5, không lẫn khu tự nhiên': () =>
       ok && body.taiTro.length <= 5
         && !body.taiTro.some((t) => body.tuNhien.noiDung.some((n) => n.id === t.id)),
