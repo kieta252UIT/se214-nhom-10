@@ -94,3 +94,11 @@ Thumbs.db
 
 # macOS
 .DS_Store
+
+# ==========================================
+# NFR Scripts Local Artifacts & Secrets (S3-13)
+# ==========================================
+scripts/nfr/.generated/
+scripts/nfr/results/
+scripts/nfr/inputs-nfr-sprint-3.json
+scripts/nfr/*.local.ps1
