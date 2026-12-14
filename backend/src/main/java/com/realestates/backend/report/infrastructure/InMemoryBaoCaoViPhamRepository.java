@@ -1,6 +1,7 @@
 package com.realestates.backend.report.infrastructure;
 
 import com.realestates.backend.report.domain.KiemTraDauVaoBaoCao;
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2.AnhBangChungBaoCaoTruyCap;
 import com.realestates.backend.auth.domain.TaiKhoan;
@@ -27,6 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "in-memory", matchIfMissing = true)
@@ -119,7 +122,10 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
     ) {
     }
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final InMemoryTinDangRepository tinDangRepository;
+    private final QuanTriTaiKhoanRepository quanTriTaiKhoanRepository;
 
     private final ConcurrentMap<UUID, BaoCaoLuuTru> baoCaoTheoId = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, Instant> anhBangChungTaoLuc = new ConcurrentHashMap<>();
@@ -128,8 +134,10 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
     private final ConcurrentMap<UUID, AuditBaoCaoLuuTru> auditTheoId = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, ThongBaoLuuTru> thongBaoTheoKhoa = new ConcurrentHashMap<>();
 
-    public InMemoryBaoCaoViPhamRepository(InMemoryTinDangRepository tinDangRepository) {
+    public InMemoryBaoCaoViPhamRepository(InMemoryTinDangRepository tinDangRepository,
+                                          QuanTriTaiKhoanRepository quanTriTaiKhoanRepository) {
         this.tinDangRepository = Objects.requireNonNull(tinDangRepository, "tinDangRepository không được null");
+        this.quanTriTaiKhoanRepository = Objects.requireNonNull(quanTriTaiKhoanRepository);
         this.tinDangRepository.dangKyXuLyKhiXoaTin(this::dongBaoCaoChoXuLyKhiXoaTin);
     }
 
@@ -200,15 +208,16 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
             return Optional.empty();
         }
         UUID chuTinId = null;
+        boolean thuocCanCu = false;
         if (anh.baoCaoId() != null) {
             BaoCaoLuuTru baoCao = baoCaoTheoId.get(anh.baoCaoId());
             if (baoCao != null && anh.nguoiTaiId().equals(baoCao.nguoiGuiId())) {
                 chuTinId = tinDangRepository.timTinTheoId(baoCao.tinId()).map(TinLuuTru::chuId).orElse(null);
+                thuocCanCu = chuTinId != null && thuocCanCuPhieuKhoa(chuTinId, baoCao);
             }
         }
-        // Chế độ in-memory chưa lưu phiếu khóa, vì vậy không có căn cứ cấp quyền cho Admin.
         return Optional.of(new AnhDeDoc(new AnhBangChungBaoCaoTruyCap(
-                anh.trangThai(), anh.nguoiTaiId(), anh.baoCaoId(), chuTinId, false),
+                anh.trangThai(), anh.nguoiTaiId(), anh.baoCaoId(), chuTinId, thuocCanCu),
                 anh.tep().khoaTep(), anh.tep().mimeType()));
     }
 
@@ -441,6 +450,20 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
 
     public synchronized Optional<BaoCaoLuuTru> timBaoCaoTheoId(UUID baoCaoId) {
         return baoCaoId == null ? Optional.empty() : Optional.ofNullable(baoCaoTheoId.get(baoCaoId));
+    }
+
+    /** Cùng điều kiện với truy vấn PostgreSQL: báo cáo đã xác nhận và nằm trong căn cứ một phiếu khóa của chủ tin. */
+    private boolean thuocCanCuPhieuKhoa(UUID chuTinId, BaoCaoLuuTru baoCao) {
+        if (!"da_xac_nhan".equals(baoCao.trangThai())) {
+            return false;
+        }
+        String id = baoCao.id().toString();
+        return quanTriTaiKhoanRepository.khoaCacYeuCauKhoaCuaTaiKhoanTrongGiaoDich(chuTinId).stream()
+                .anyMatch(phieu -> {
+                    JsonNode baoCaoIds = JSON.readTree(phieu.snapshotCanCuJson()).path("baoCaoIds");
+                    return baoCaoIds.isArray()
+                            && baoCaoIds.valueStream().anyMatch(muc -> id.equals(muc.asString("")));
+                });
     }
 
     public synchronized void capNhatBaoCao(BaoCaoLuuTru baoCao) {
