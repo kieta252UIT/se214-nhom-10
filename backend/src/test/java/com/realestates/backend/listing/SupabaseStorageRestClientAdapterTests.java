@@ -79,6 +79,26 @@ class SupabaseStorageRestClientAdapterTests {
     }
 
     @Test
+    @DisplayName("Đọc lại ảnh nhỏ lấy từ bộ đệm; xóa ảnh thì lần đọc sau hỏi lại Storage")
+    void docLaiLayTuBoDemVaXoaThiBoDem() {
+        String doc = "http://supabase.test/storage/v1/object/authenticated/anh-tin/abc.png";
+        server.expect(requestTo(doc)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(NOI_DUNG, MediaType.IMAGE_PNG));
+        server.expect(requestTo("http://supabase.test/storage/v1/object/anh-tin/abc.png"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andRespond(withSuccess());
+        server.expect(requestTo(doc)).andExpect(method(HttpMethod.GET)).andRespond(withResourceNotFound());
+
+        assertThat(adapter.doc("abc.png")).isEqualTo(NOI_DUNG);
+        assertThat(adapter.doc("abc.png")).isEqualTo(NOI_DUNG);
+        adapter.xoa("abc.png");
+
+        assertThatThrownBy(() -> adapter.doc("abc.png"))
+                .isInstanceOf(AuthProviderUnavailableException.class);
+        server.verify();
+    }
+
+    @Test
     @DisplayName("Không tìm thấy đối tượng khi đọc thì báo tạm gián đoạn")
     void docKhongTimThayThanhTamGianDoan() {
         server.expect(requestTo("http://supabase.test/storage/v1/object/authenticated/anh-tin/abc.png"))

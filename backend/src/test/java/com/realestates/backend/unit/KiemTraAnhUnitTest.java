@@ -127,6 +127,30 @@ class KiemTraAnhUnitTest {
     }
 
     @Test
+    @DisplayName("Bản hiển thị thu về cạnh dài 1280, giữ tỷ lệ và kênh trong suốt; ảnh nhỏ giữ nguyên")
+    void banHienThiThuNhoAnhLon() throws IOException {
+        BufferedImage ngang = new BufferedImage(4000, 3000, BufferedImage.TYPE_INT_RGB);
+        BufferedImage docCoAlpha = new BufferedImage(1500, 3000, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage nho = new BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB);
+
+        BufferedImage banNgang = docBan(KiemTraAnh.taoBanHienThi(ngang, DinhDangAnh.JPEG));
+        BufferedImage banDoc = docBan(KiemTraAnh.taoBanHienThi(docCoAlpha, DinhDangAnh.PNG));
+        BufferedImage banNho = docBan(KiemTraAnh.taoBanHienThi(nho, DinhDangAnh.JPEG));
+
+        assertThat(banNgang.getWidth()).isEqualTo(1280);
+        assertThat(banNgang.getHeight()).isEqualTo(960);
+        assertThat(banDoc.getWidth()).isEqualTo(640);
+        assertThat(banDoc.getHeight()).isEqualTo(1280);
+        assertThat(banDoc.getColorModel().hasAlpha()).isTrue();
+        assertThat(banNho.getWidth()).isEqualTo(1280);
+        assertThat(banNho.getHeight()).isEqualTo(720);
+    }
+
+    private static BufferedImage docBan(KiemTraAnh.BanAnhHienThi ban) throws IOException {
+        return ImageIO.read(new java.io.ByteArrayInputStream(ban.noiDung()));
+    }
+
+    @Test
     @DisplayName("Dữ liệu hỏng hoặc rác không thể giải mã")
     void duLieuHongKhongGiaiMaDuoc() {
         assertThat(KiemTraAnh.giaiMaCoGioiHan(null)).isEmpty();
