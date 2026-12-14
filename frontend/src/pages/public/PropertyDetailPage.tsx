@@ -181,6 +181,7 @@ export function PropertyDetailPage() {
   const [activeImageIdx, setActiveImageIdx] = useState<number>(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
   const [isFavorite, setIsFavorite] = useState<boolean>(false);
+  const [dangTaiYeuThich, setDangTaiYeuThich] = useState(false);
   const [isTogglingFav, setIsTogglingFav] = useState<boolean>(false);
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false);
   // Ảnh thu nhỏ và khung bản đồ chờ ảnh chính tải xong để không tranh băng thông với nó (NFR-02).
@@ -273,6 +274,7 @@ export function PropertyDetailPage() {
   useEffect(() => {
     if (!isAuthenticated || !id || /^\d+$/.test(id)) return;
     let active = true;
+    setDangTaiYeuThich(true);
     favoriteService
       .getAllFavoriteIds()
       .then((favoriteIds) => {
@@ -281,6 +283,9 @@ export function PropertyDetailPage() {
       })
       .catch(() => {
         // Bỏ qua lỗi phụ
+      })
+      .finally(() => {
+        if (active) setDangTaiYeuThich(false);
       });
     return () => {
       active = false;
@@ -763,7 +768,7 @@ export function PropertyDetailPage() {
                   isFavorite ? "favorited" : ""
                 }`}
                 onClick={handleToggleFavorite}
-                disabled={isTogglingFav}
+                disabled={isTogglingFav || dangTaiYeuThich}
                 aria-pressed={isFavorite}
               >
                 <svg

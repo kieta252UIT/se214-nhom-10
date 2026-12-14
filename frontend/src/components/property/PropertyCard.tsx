@@ -27,6 +27,7 @@ export interface PropertyCardProps {
   isSponsored?: boolean;
   isFavorite?: boolean;
   onToggleFavorite?: (id: string | number) => void;
+  favoriteDisabled?: boolean;
   className?: string;
 }
 
@@ -36,6 +37,7 @@ export function PropertyCard({
   isSponsored = false,
   isFavorite = false,
   onToggleFavorite,
+  favoriteDisabled = false,
   className = "",
 }: PropertyCardProps) {
   const navigate = useNavigate();
@@ -95,6 +97,7 @@ export function PropertyCard({
             }}
             aria-label={isFavorite ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
             aria-pressed={isFavorite}
+            disabled={favoriteDisabled}
           >
             <svg
               viewBox="0 0 24 24"

@@ -385,6 +385,7 @@ export function SearchPage() {
   const [sortOrder, setSortOrder] = useState<SapXepTimKiem>("mac_dinh");
   const [sortOpen, setSortOpen] = useState(false);
   const [favorites, setFavorites] = useState<(string | number)[]>([]);
+  const [dangTaiYeuThich, setDangTaiYeuThich] = useState(false);
   const [sponsoredPage, setSponsoredPage] = useState(0);
   const [page, setPage] = useState(1);
   const [mapView, setMapView] = useState(false);
@@ -412,6 +413,7 @@ export function SearchPage() {
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
+    setDangTaiYeuThich(true);
     favoriteService
       .getAllFavoriteIds()
       .then((ids) => {
@@ -423,6 +425,9 @@ export function SearchPage() {
       })
       .catch(() => {
         // Bỏ qua nếu chưa có dữ liệu hoặc lỗi mạng
+      })
+      .finally(() => {
+        if (active) setDangTaiYeuThich(false);
       });
     return () => {
       active = false;
@@ -1220,6 +1225,7 @@ export function SearchPage() {
                     tag="Được tài trợ"
                     isFavorite={favorites.includes(property.id)}
                     onToggleFavorite={toggleFavorite}
+                    favoriteDisabled={dangTaiYeuThich}
                   />
                 ))}
               </div>
@@ -1389,6 +1395,7 @@ export function SearchPage() {
                   property={property}
                   isFavorite={favorites.includes(property.id)}
                   onToggleFavorite={toggleFavorite}
+                  favoriteDisabled={dangTaiYeuThich}
                 />
               ))}
             </div>
@@ -1466,6 +1473,7 @@ export function SearchPage() {
                 tag="Gợi ý cho bạn"
                 isFavorite={favorites.includes(property.id)}
                 onToggleFavorite={toggleFavorite}
+                favoriteDisabled={dangTaiYeuThich}
               />
             ))}
           </div>
