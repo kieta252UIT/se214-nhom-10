@@ -246,7 +246,7 @@ Các migration `V2/V3` và `V4` **bắt buộc** thay thế đồng bộ các `C
    - Thêm chỉ mục `(nguoi_gui_id, tin_id, gui_luc DESC)` phục vụ đếm cửa sổ 24 giờ trượt (`AC-06.1`).
    - Bảng `se214.thong_bao`: lưu thông báo kết quả báo cáo cho `nguoi_nhan_id REFERENCES se214.tai_khoan(id) ON DELETE RESTRICT`, `bao_cao_id REFERENCES se214.bao_cao_vi_pham(id) ON DELETE RESTRICT`, `loai_thong_bao IN ('bao_cao_xac_nhan','bao_cao_bac_bo','bao_cao_dong_tin_xoa')` kèm khóa chống trùng **`UNIQUE (bao_cao_id, loai_thong_bao)`**.
 2. **`se214.anh_bang_chung` (hoặc bảng ảnh riêng tư của báo cáo):**
-   - `mime_type IN ('image/jpeg','image/png','image/webp')`, `kich_thuoc_byte BETWEEN 1 AND 10000000`, `trang_thai IN ('tam','da_gan','cho_don')`, `thu_tu BETWEEN 1 AND 5`, `UNIQUE (bao_cao_id, thu_tu)`.
+   - `mime_type IN ('image/jpeg','image/png','image/webp')`, `kich_thuoc_byte BETWEEN 1 AND 10000000`, `trang_thai IN ('cho_tai','tam','da_gan','cho_don')` (`cho_tai` bổ sung ở `V13`: ghi khóa tệp trước khi tải lên), `thu_tu BETWEEN 1 AND 5`, `UNIQUE (bao_cao_id, thu_tu)`.
 3. **`se214.su_kien_vi_pham` & `se214.yeu_cau_khoa_tai_khoan`:**
    - `su_kien_vi_pham`: `UNIQUE (tin_id)` (`AC-08.1`), FK `chu_tin_id REFERENCES se214.tai_khoan(id) ON DELETE RESTRICT`, chỉ mục `(chu_tin_id, thoi_diem DESC)`.
    - `yeu_cau_khoa_tai_khoan`: `trang_thai IN ('cho_admin','da_duyet','bi_tu_choi')`, lưu `quyet_dinh_luc timestamptz` và `snapshot_can_cu jsonb NOT NULL`, kèm partial unique index `CREATE UNIQUE INDEX uq_yeu_cau_khoa_cho_admin ON se214.yeu_cau_khoa_tai_khoan(tai_khoan_bi_de_xuat_id) WHERE trang_thai = 'cho_admin'` (`AC-08.4`).

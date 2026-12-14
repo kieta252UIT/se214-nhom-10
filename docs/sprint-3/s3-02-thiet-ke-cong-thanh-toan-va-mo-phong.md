@@ -10,7 +10,7 @@
 
 Gói `S3-02` thiết kế và hiện thực trọn vẹn lớp biên thanh toán (Port/Adapter + xác minh chữ ký + cổng mô phỏng có nhãn + xuất nguồn đối soát độc lập) theo nguyên tắc **không xâm lấn** các nhánh Sprint 3 song song:
 
-- **Không** sửa migration `V1..V11` hay thêm bảng CSDL (thuộc `S3-03` — Sang).
+- **Không** sửa migration `V1..V13` hay thêm bảng CSDL (thuộc `S3-03` — Sang).
 - **Không** sửa API/dịch vụ ví & mua gói Sprint 2 (`ViDienTuApplicationService`, `QuanLyGoiDayTinApplicationService`, `ViDienTuController`, `QuanLyGoiDayTinController`).
 - **Không** tạo trước endpoint nạp ví/callback/đối soát chưa chốt hợp đồng OpenAPI ở `S3-01`/`S3-05`/`S3-10`.
 - Cung cấp sẵn các Port sạch để `S3-05` (nạp ví & callback) và `S3-10` (job đối soát 02:00 `Asia/Ho_Chi_Minh` & chạy tay) inject trực tiếp qua Spring DI.

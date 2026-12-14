@@ -1,7 +1,7 @@
 -- ============================================================================
 -- SE214 Sprint 3 (S3-13) - Seed du lieu chuan NFR (1.000 tai khoan, 10.000 tin)
 -- Dataset version : s3-nfr-dataset-v1.0
--- Tuong thich     : Flyway V1..V11 (va an toan khi nang cap len V12+)
+-- Tuong thich     : Flyway V1..V13 (va an toan khi nang cap len V14+)
 -- Nguyen tac      :
 --   1. Chi chay tren CSDL PostgreSQL co lap co ten bat dau bang 's3_nfr_' va dang trong.
 --   2. Khong chua du lieu that/bi mat; toan bo email dung domain '.invalid'.
