@@ -504,23 +504,27 @@ export function ModerationQueuePage() {
           });
 
           if (openOutsidePage) {
+            // Trong lúc chờ chi tiết có thể đã tải lượt mới, hoặc người duyệt đã đóng hay đổi phiếu.
+            const conHienHanh = () => luot === luotTaiRef.current && viewingIdRef.current === openId;
             try {
               const { data } = await moderationService.getListingToModerate(openId);
-              setItems((prev) => [
-                mapDtoToModerationItem(data, prev.find((entry) => entry.id === openId)),
-                ...prev.filter((entry) => entry.id !== openId),
-              ]);
+              if (conHienHanh()) {
+                setItems((prev) => [
+                  mapDtoToModerationItem(data, prev.find((entry) => entry.id === openId)),
+                  ...prev.filter((entry) => entry.id !== openId),
+                ]);
+              }
             } catch (err: unknown) {
               const status = (err as { status?: number }).status;
               // 404/409: tin không còn chờ duyệt. Lỗi khác thì giữ nguyên phiếu đang xem.
-              if ((status === 404 || status === 409) && viewingIdRef.current === openId) {
+              if ((status === 404 || status === 409) && conHienHanh()) {
                 toast.warning("Tin này không còn ở trạng thái chờ duyệt.", "Không mở được phiếu");
                 closeDetail();
               }
             }
           }
 
-          if (showToast) {
+          if (showToast && luot === luotTaiRef.current) {
             toast.success(
               `Đã đồng bộ danh sách kiểm duyệt (${finalTotal} tin đang chờ, trang ${effectivePage + 1}).`,
               "Làm mới thành công"
@@ -701,6 +705,8 @@ export function ModerationQueuePage() {
           )
         );
       } catch (err: unknown) {
+        // Lỗi về muộn của phiếu đã rời đi không được đóng phiếu đang xem.
+        if (viewingIdRef.current !== item.id) return;
         const apiErr = err as { status?: number; code?: string; message?: string };
         if (apiErr.status === 409 || apiErr.code === "TRANG_THAI_KHONG_HOP_LE") {
           toast.warning(
