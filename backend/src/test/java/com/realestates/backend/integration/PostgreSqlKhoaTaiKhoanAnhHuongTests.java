@@ -114,6 +114,11 @@ class PostgreSqlKhoaTaiKhoanAnhHuongTests {
         TinCho tinTuNhien = ht.taoTinDaDuyet(chuBiKhoa, kdv);
         TinCho tinChuKhac = ht.taoTinDaDuyet(nguoiXem, kdv);
         List<TinCho> tinCuaChuBiKhoa = List.of(tinCongKhai, tinSuaChoDuyet, tinTuNhien);
+        // Gợi ý chỉ lấy 20 tin, xếp theo khoảng cách trước, còn các lớp kiểm thử dùng chung cơ sở dữ liệu:
+        // ẩn tin do lớp khác để lại để kết quả của ca này không phụ thuộc thứ tự chạy lớp.
+        db.update("UPDATE se214.tin_bat_dong_san SET trang_thai = 'cho_kiem_duyet' "
+                        + "WHERE trang_thai = 'da_duyet' AND chu_id NOT IN (?, ?)",
+                chuBiKhoa.taiKhoan().getId(), nguoiXem.taiKhoan().getId());
 
         Instant hanGoi = Instant.now().plus(Duration.ofDays(7));
         UUID goiDangChayId = ht.taoGoi(tinCongKhai.tinId(), "dang_hoat_dong", hanGoi, "7 days");
