@@ -3,7 +3,7 @@ import { createLockRequest } from "@/services/reportService";
 import type { ApiErrorResponse } from "@/types/api";
 
 /** UC-14b: hiện khi chủ tin đủ điều kiện; phiếu chỉ được tạo sau khi KDV xác nhận gửi (AC-08.4). */
-export function LockProposalForm({ accountId }: { accountId: string }) {
+export function LockProposalForm({ accountId, tenTin }: { accountId: string; tenTin: string }) {
   const [reason, setReason] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
@@ -58,6 +58,7 @@ export function LockProposalForm({ accountId }: { accountId: string }) {
       <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap" }}>
         {confirming ? (
           <>
+            <p style={{ width: "100%", margin: 0 }}>Đề xuất khóa chủ tin của «{tenTin}»?</p>
             <button type="button" className="staff-btn staff-btn-danger" disabled={sending} onClick={() => void send()}>
               {sending ? "Đang gửi…" : "Xác nhận gửi đề xuất"}
             </button>

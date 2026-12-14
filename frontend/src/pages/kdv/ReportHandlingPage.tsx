@@ -66,7 +66,7 @@ export function ReportHandlingPage() {
   const [decisionReason, setDecisionReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   // Giữ ở cấp trang: báo cáo vừa kết luận rời danh sách chờ nhưng lời nhắc vẫn phải còn.
-  const [lockCandidateId, setLockCandidateId] = useState<string | null>(null);
+  const [lockCandidate, setLockCandidate] = useState<{ id: string; tenTin: string } | null>(null);
   const [listRefresh, setListRefresh] = useState(0);
   const [detailRefresh, setDetailRefresh] = useState(0);
 
@@ -192,7 +192,9 @@ export function ReportHandlingPage() {
         { ifMatch: detailEtag || detail.phienBanCapNhatTin },
       );
 
-      if (result.coTheDeXuatKhoa) setLockCandidateId(detail.chuTinId);
+      if (result.coTheDeXuatKhoa) {
+        setLockCandidate({ id: detail.chuTinId, tenTin: detail.phienBanDaDuyetGanNhat?.tieuDe || detail.tinId });
+      }
 
       if (result.trangThaiBaoCao === "da_dong") {
         toast.info(
@@ -249,7 +251,7 @@ export function ReportHandlingPage() {
         </div>
       </div>
 
-      {lockCandidateId && (
+      {lockCandidate && (
         <div
           role="status"
           style={{
@@ -262,8 +264,8 @@ export function ReportHandlingPage() {
             color: "#5b21b6",
           }}
         >
-          Chủ tin của báo cáo vừa xử lý đã đủ điều kiện đề xuất khóa tài khoản theo chính sách vi phạm.
-          <LockProposalForm key={lockCandidateId} accountId={lockCandidateId} />
+          Chủ tin của «{lockCandidate.tenTin}» đã đủ điều kiện đề xuất khóa tài khoản theo chính sách vi phạm.
+          <LockProposalForm key={lockCandidate.id} accountId={lockCandidate.id} tenTin={lockCandidate.tenTin} />
         </div>
       )}
 
@@ -558,10 +560,11 @@ export function ReportHandlingPage() {
                   </div>
                 )}
 
-                {detail.trangThai === "da_xac_nhan" && detail.chuTinId !== lockCandidateId && (
+                {detail.trangThai === "da_xac_nhan" && detail.chuTinId !== lockCandidate?.id && (
                   <details style={{ fontSize: "0.84rem" }}>
                     <summary style={{ cursor: "pointer", fontWeight: 600 }}>Đề xuất khóa tài khoản chủ tin</summary>
-                    <LockProposalForm key={detail.chuTinId} accountId={detail.chuTinId} />
+                    <LockProposalForm key={detail.chuTinId} accountId={detail.chuTinId}
+                      tenTin={detail.phienBanDaDuyetGanNhat?.tieuDe || detail.tinId} />
                   </details>
                 )}
 

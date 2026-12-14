@@ -152,9 +152,11 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
     }
 
     @Override
-    public synchronized List<AnhChoDon> layAnhChoDon(int gioiHan) {
+    public synchronized List<AnhChoDon> layAnhChoDon(int gioiHan, int boQua) {
         return anhBangChungTheoId.values().stream()
                 .filter(anh -> "cho_don".equals(anh.trangThai()))
+                .sorted(java.util.Comparator.comparing(anh -> anh.tep().id()))
+                .skip(boQua)
                 .limit(gioiHan)
                 .map(anh -> new AnhChoDon(anh.id(), anh.tep().khoaTep()))
                 .toList();

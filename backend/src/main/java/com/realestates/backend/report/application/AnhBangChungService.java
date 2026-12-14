@@ -42,6 +42,8 @@ public class AnhBangChungService {
     private final AnhBangChungRepository repository;
     private final AnhStoragePort storage;
 
+    private static final int LO_DON_ANH = 100;
+
     public AnhBangChungService(CurrentPermissionAndCsrfService quyen, AnhBangChungRepository repository,
                                AnhBangChungStorage storage) {
         this.quyen = quyen;
@@ -97,15 +99,22 @@ public class AnhBangChungService {
     public int donDepAnhQuaHan(Instant moc) {
         repository.danhDauAnhQuaHanChoDon(moc.minus(KiemTraDauVaoBaoCao.TTL_ANH_TAM));
         int soDaDon = 0;
-        for (AnhBangChungRepository.AnhChoDon anh : repository.layAnhChoDon(100)) {
-            try {
-                storage.xoaNeuTonTai(anh.khoaTep());
-                repository.xoaAnhChoDon(anh.id());
-                soDaDon++;
-            } catch (RuntimeException ex) {
-                log.warn("Chưa dọn được ảnh bằng chứng {}: {}", anh.id(), ex.getMessage());
+        int soLoi = 0;
+        List<AnhBangChungRepository.AnhChoDon> lo;
+        do {
+            // Bỏ qua các tệp vừa xóa lỗi để chúng không chặn những ảnh xếp sau.
+            lo = repository.layAnhChoDon(LO_DON_ANH, soLoi);
+            for (AnhBangChungRepository.AnhChoDon anh : lo) {
+                try {
+                    storage.xoaNeuTonTai(anh.khoaTep());
+                    repository.xoaAnhChoDon(anh.id());
+                    soDaDon++;
+                } catch (RuntimeException ex) {
+                    soLoi++;
+                    log.warn("Chưa dọn được ảnh bằng chứng {}: {}", anh.id(), ex.getMessage());
+                }
             }
-        }
+        } while (lo.size() == LO_DON_ANH);
         return soDaDon;
     }
 

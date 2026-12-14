@@ -157,6 +157,8 @@ export function HomePage() {
   const [loiGoiY, setLoiGoiY] = useState(false);
   const [luotTaiGoiY, setLuotTaiGoiY] = useState(0);
   const [dangTaiYeuThich, setDangTaiYeuThich] = useState(false);
+  const [loiYeuThich, setLoiYeuThich] = useState(false);
+  const [luotTaiYeuThich, setLuotTaiYeuThich] = useState(0);
   const [userCoords, setUserCoords] = useState<{ viDo: number; kinhDo: number } | null>(null);
 
   const filterCardRef = useRef<HTMLElement>(null);
@@ -269,6 +271,7 @@ export function HomePage() {
     let isMounted = true;
     setLiked([]);
     setDangTaiYeuThich(false);
+    setLoiYeuThich(false);
     if (!isAuthenticated || !isUser || !user?.emailDaXacMinh) return;
 
     setDangTaiYeuThich(true);
@@ -279,6 +282,7 @@ export function HomePage() {
       })
       .catch((error) => {
         console.warn("Không thể tải danh sách tin yêu thích:", error);
+        if (isMounted) setLoiYeuThich(true);
       })
       .finally(() => {
         if (isMounted) setDangTaiYeuThich(false);
@@ -287,7 +291,7 @@ export function HomePage() {
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, isUser, user?.emailDaXacMinh, user?.id]);
+  }, [isAuthenticated, isUser, user?.emailDaXacMinh, user?.id, luotTaiYeuThich]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -494,6 +498,13 @@ export function HomePage() {
         </section>
       </section>
 
+      {loiYeuThich && (
+        <div className="home-empty-notice" role="alert">
+          <p>Chưa đọc được danh sách tin đã lưu.</p>
+          <button type="button" onClick={() => setLuotTaiYeuThich((luot) => luot + 1)}>Thử lại</button>
+        </div>
+      )}
+
       {/* 2. Danh mục loại bất động sản */}
       <section className="home-section">
         <p className="home-eyebrow">Khám phá</p>
@@ -557,7 +568,7 @@ export function HomePage() {
                         type="button"
                         className={liked.includes(item.tinId) ? "liked" : ""}
                         onClick={() => toggleLiked(item.tinId)}
-                        disabled={dangTaiYeuThich || togglingFavoriteIds.includes(item.tinId)}
+                        disabled={dangTaiYeuThich || loiYeuThich || togglingFavoriteIds.includes(item.tinId)}
                         aria-pressed={liked.includes(item.tinId)}
                         aria-label="Yêu thích"
                       >
@@ -663,7 +674,7 @@ export function HomePage() {
                           type="button"
                           className={liked.includes(item.tinId) ? "liked" : ""}
                           onClick={() => toggleLiked(item.tinId)}
-                          disabled={dangTaiYeuThich || togglingFavoriteIds.includes(item.tinId)}
+                          disabled={dangTaiYeuThich || loiYeuThich || togglingFavoriteIds.includes(item.tinId)}
                           aria-pressed={liked.includes(item.tinId)}
                           aria-label="Yêu thích"
                         >

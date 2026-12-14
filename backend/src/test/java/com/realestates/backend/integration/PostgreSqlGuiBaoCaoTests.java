@@ -208,6 +208,16 @@ class PostgreSqlGuiBaoCaoTests {
                 UUID.class, dungMoc, conHan, quaHan, moiTai)).containsExactlyInAnyOrder(conHan, moiTai);
         assertThat(kho.tonTai("reports/" + quaHan + ".webp")).isFalse();
         assertThat(kho.tonTai("reports/" + conHan + ".webp")).isTrue();
+
+        // Ảnh đã gắn cũ hơn 1 giờ vẫn không bị dọn, còn ảnh tạm cùng tuổi thì bị dọn.
+        datTaoLuc(conHan, T0.minus(Duration.ofHours(3)));
+        datTaoLuc(moiTai, T0.minus(Duration.ofHours(3)));
+        service.donDepAnhQuaHan(T0);
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT id FROM se214.anh_bang_chung WHERE id IN (?,?) AND bao_cao_id IS NOT NULL",
+                UUID.class, conHan, moiTai)).containsExactly(conHan);
+        assertThat(kho.tonTai("reports/" + conHan + ".webp")).isTrue();
+        assertThat(kho.tonTai("reports/" + moiTai + ".webp")).isFalse();
     }
 
     private void datTaoLuc(UUID anhId, Instant taoLuc) {

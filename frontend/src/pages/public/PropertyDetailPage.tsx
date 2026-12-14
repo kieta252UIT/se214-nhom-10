@@ -182,6 +182,8 @@ export function PropertyDetailPage() {
   const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
   const [isFavorite, setIsFavorite] = useState<boolean>(false);
   const [dangTaiYeuThich, setDangTaiYeuThich] = useState(false);
+  const [loiYeuThich, setLoiYeuThich] = useState(false);
+  const [luotTaiYeuThich, setLuotTaiYeuThich] = useState(0);
   const [isTogglingFav, setIsTogglingFav] = useState<boolean>(false);
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false);
   // Ảnh thu nhỏ và khung bản đồ chờ ảnh chính tải xong để không tranh băng thông với nó (NFR-02).
@@ -274,6 +276,8 @@ export function PropertyDetailPage() {
   useEffect(() => {
     if (!isAuthenticated || !id || /^\d+$/.test(id)) return;
     let active = true;
+    setIsFavorite(false);
+    setLoiYeuThich(false);
     setDangTaiYeuThich(true);
     favoriteService
       .getAllFavoriteIds()
@@ -282,7 +286,7 @@ export function PropertyDetailPage() {
         setIsFavorite(favoriteIds.includes(id));
       })
       .catch(() => {
-        // Bỏ qua lỗi phụ
+        if (active) setLoiYeuThich(true);
       })
       .finally(() => {
         if (active) setDangTaiYeuThich(false);
@@ -290,7 +294,7 @@ export function PropertyDetailPage() {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, id]);
+  }, [isAuthenticated, id, luotTaiYeuThich]);
 
   const images = useMemo(() => {
     if (!listing?.noiDung?.anh || listing.noiDung.anh.length === 0) {
@@ -768,7 +772,7 @@ export function PropertyDetailPage() {
                   isFavorite ? "favorited" : ""
                 }`}
                 onClick={handleToggleFavorite}
-                disabled={isTogglingFav || dangTaiYeuThich}
+                disabled={isTogglingFav || dangTaiYeuThich || loiYeuThich}
                 aria-pressed={isFavorite}
               >
                 <svg
@@ -788,6 +792,12 @@ export function PropertyDetailPage() {
                   ? "Đã lưu vào tin yêu thích (Bỏ lưu)"
                   : "Lưu vào danh sách yêu thích"}
               </button>
+              {loiYeuThich && (
+                <p role="alert">
+                  Chưa đọc được danh sách tin đã lưu.{" "}
+                  <button type="button" onClick={() => setLuotTaiYeuThich((luot) => luot + 1)}>Thử lại</button>
+                </p>
+              )}
               {(!isAuthenticated || isUser) && !/^\d+$/.test(String(listing.id)) && (
                 <ReportListingModal
                   key={`${listing.id}:${user?.id ?? "guest"}`}

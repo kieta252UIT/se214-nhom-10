@@ -21,7 +21,7 @@ public interface AnhBangChungRepository {
     /** Chuyển ảnh tạm tải lên từ mốc này trở về trước sang chờ dọn. */
     void danhDauAnhQuaHanChoDon(Instant mocHetHan);
 
-    List<AnhChoDon> layAnhChoDon(int gioiHan);
+    List<AnhChoDon> layAnhChoDon(int gioiHan, int boQua);
 
     void xoaAnhChoDon(UUID id);
 }

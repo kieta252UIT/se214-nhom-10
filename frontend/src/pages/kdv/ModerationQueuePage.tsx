@@ -419,6 +419,7 @@ export function ModerationQueuePage() {
   // Ref đổi ngay lập tức để lần tải danh sách kế tiếp biết phiếu nào còn đang mở.
   const viewingIdRef = useRef(viewingItemId);
   const pageIdsRef = useRef(new Set<string>());
+  const luotTaiRef = useRef(0);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
 
   // Dialog nhập lý do từ chối
@@ -449,6 +450,8 @@ export function ModerationQueuePage() {
 
   const loadModerationQueue = useCallback(
     async (showToast = false, targetPage = currentPage, targetPageSize = pageSize) => {
+      // Chỉ lượt tải mới nhất được ghi kết quả, kể cả khi lượt cũ trả về sau.
+      const luot = ++luotTaiRef.current;
       setIsLoadingQueue(true);
       try {
         localStorage.removeItem(LEGACY_KDV_STORAGE_KEY);
@@ -476,6 +479,8 @@ export function ModerationQueuePage() {
             targetPageSize
           );
         }
+
+        if (luot !== luotTaiRef.current) return;
 
         if (pageData && Array.isArray(pageData.noiDung)) {
           const finalTotal = Number(pageData.tongSo ?? pageData.noiDung.length);
@@ -523,15 +528,17 @@ export function ModerationQueuePage() {
           }
         }
       } catch {
-        if (showToast) {
+        if (showToast && luot === luotTaiRef.current) {
           toast.info(
             "Không thể đồng bộ hàng chờ kiểm duyệt lúc này. Vui lòng thử lại.",
             "Làm mới danh sách"
           );
         }
       } finally {
-        setIsLoadingQueue(false);
-        setIsRefreshing(false);
+        if (luot === luotTaiRef.current) {
+          setIsLoadingQueue(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [currentPage, pageSize, closeDetail]

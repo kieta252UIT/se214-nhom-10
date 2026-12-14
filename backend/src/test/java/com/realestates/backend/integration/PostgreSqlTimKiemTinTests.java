@@ -253,8 +253,10 @@ class PostgreSqlTimKiemTinTests {
     void boLocDocHaiKhongDoiVaKhongLoDuLieu() {
         TinTao hien = ht.taoTinDaDuyet(mau(), GOC);
         TinTao an = ht.taoTinChoDuyet(mau().voiTieuDe("Tin chờ duyệt bí mật"));
-        String dem = "select (select count(*) from se214.tin_bat_dong_san) || ':' || "
-                + "(select count(*) from se214.phien_ban_tin) || ':' || (select count(*) from se214.tai_khoan)";
+        // Băm toàn bộ nội dung từng bảng: sửa một trường mà không đổi số dòng cũng bị phát hiện.
+        String dem = "select (select md5(string_agg(x::text, ',' order by x.id)) from se214.tin_bat_dong_san x) || ':' || "
+                + "(select md5(string_agg(x::text, ',' order by x.id)) from se214.phien_ban_tin x) || ':' || "
+                + "(select md5(string_agg(x::text, ',' order by x.id)) from se214.tai_khoan x)";
         String truoc = jdbcTemplate.queryForObject(dem, String.class);
 
         List<String> chuoiDocHai = List.of(

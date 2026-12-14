@@ -40,11 +40,11 @@ public class PostgreSqlAnhBangChungRepository implements AnhBangChungRepository 
     }
 
     @Override
-    public List<AnhChoDon> layAnhChoDon(int gioiHan) {
+    public List<AnhChoDon> layAnhChoDon(int gioiHan, int boQua) {
         return jdbc.query("""
                 SELECT id, khoa_tep_goc FROM se214.anh_bang_chung
-                WHERE trang_thai = 'cho_don' ORDER BY tao_luc, id LIMIT ?
-                """, (rs, row) -> new AnhChoDon(rs.getObject("id", UUID.class), rs.getString("khoa_tep_goc")), gioiHan);
+                WHERE trang_thai = 'cho_don' ORDER BY tao_luc, id LIMIT ? OFFSET ?
+                """, (rs, row) -> new AnhChoDon(rs.getObject("id", UUID.class), rs.getString("khoa_tep_goc")), gioiHan, boQua);
     }
 
     @Override

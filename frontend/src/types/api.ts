@@ -13,6 +13,7 @@ export interface ApiErrorResponse {
   code: string; // Mã lỗi định danh nghiệp vụ ổn định (VD: UNAUTHORIZED, ACCOUNT_LOCKED, VALIDATION_ERROR)
   message: string;
   details?: Record<string, string>;
+  truongLoi?: { truong: string; maLoi: string; thongDiep: string }[];
   timestamp?: string;
 }
 
