@@ -12,6 +12,7 @@ import {
   AlertIcon,
 } from "@/components/auth/AuthIcons";
 import "./auth.css";
+import { LOI_MAT_KHAU, matKhauHopLe } from "@/utils/matKhau";
 
 function resolveResetErrorMessage(err: unknown, fallback: string): string {
   const errObj = err as { code?: string; maLoi?: string; message?: string; thongDiep?: string; status?: number };
@@ -77,7 +78,7 @@ export function ForgotPasswordPage() {
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const isValidNewPassword =
-    newPassword.length >= 8 && /[A-Z]/.test(newPassword) && /[0-9]/.test(newPassword);
+    matKhauHopLe(newPassword);
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,7 +117,7 @@ export function ForgotPasswordPage() {
     if (!isValidNewPassword) {
       setMessage({
         type: "error",
-        text: "Mật khẩu mới chưa đạt yêu cầu (tối thiểu 8 ký tự, có chữ hoa và số).",
+        text: LOI_MAT_KHAU,
       });
       return;
     }
@@ -302,7 +303,7 @@ export function ForgotPasswordPage() {
                       type={showPassword ? "text" : "password"}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Tối thiểu 8 ký tự, có chữ hoa và số"
+                      placeholder="Tối thiểu 8 ký tự"
                       autoFocus={!tokenHashFromUrl}
                       required
                     />

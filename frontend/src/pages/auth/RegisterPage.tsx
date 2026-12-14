@@ -11,6 +11,7 @@ import {
   ShieldCheckIcon,
 } from "@/components/auth/AuthIcons";
 import "./auth.css";
+import { LOI_MAT_KHAU, duSoKyTu, khongQuaDai, khongToanKhoangTrang, matKhauHopLe } from "@/utils/matKhau";
 
 interface RegistrationProps {
   onSwitchToLogin?: () => void;
@@ -49,7 +50,7 @@ export function RegisterPage({ onSwitchToLogin }: RegistrationProps) {
     }
   };
 
-  const isValidPassword = password.length >= 8 && /[A-Z]/.test(password) && /[0-9]/.test(password);
+  const isValidPassword = matKhauHopLe(password);
   const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.mainEmail);
   const isValidPhone = formData.mainPhone ? /^0\d{9}$/.test(formData.mainPhone) : true;
   const isFormValid =
@@ -77,8 +78,8 @@ export function RegisterPage({ onSwitchToLogin }: RegistrationProps) {
       return;
     }
 
-    if (password.length < 8 || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
-      setMessage({ type: "error", text: "Mật khẩu chưa đạt yêu cầu bảo mật." });
+    if (!isValidPassword) {
+      setMessage({ type: "error", text: LOI_MAT_KHAU });
       return;
     }
     if (password !== confirmPassword) {
@@ -277,17 +278,17 @@ export function RegisterPage({ onSwitchToLogin }: RegistrationProps) {
 
             {/* Điều kiện mật khẩu */}
             <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "12px", marginLeft: "2px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: password.length >= 8 ? "#15803d" : "#64748b" }}>
-                <span style={{ color: password.length >= 8 ? "#22c55e" : "#94a3b8" }}><ThinCheckIcon /></span>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: duSoKyTu(password) ? "#15803d" : "#64748b" }}>
+                <span style={{ color: duSoKyTu(password) ? "#22c55e" : "#94a3b8" }}><ThinCheckIcon /></span>
                 <span style={{ fontSize: "13px" }}>Mật khẩu tối thiểu 8 ký tự</span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: /[A-Z]/.test(password) ? "#15803d" : "#64748b" }}>
-                <span style={{ color: /[A-Z]/.test(password) ? "#22c55e" : "#94a3b8" }}><ThinCheckIcon /></span>
-                <span style={{ fontSize: "13px" }}>Chứa ít nhất 1 ký tự viết hoa</span>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: (password.length > 0 && khongQuaDai(password)) ? "#15803d" : "#64748b" }}>
+                <span style={{ color: (password.length > 0 && khongQuaDai(password)) ? "#22c55e" : "#94a3b8" }}><ThinCheckIcon /></span>
+                <span style={{ fontSize: "13px" }}>Không quá 72 byte UTF-8</span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: /[0-9]/.test(password) ? "#15803d" : "#64748b" }}>
-                <span style={{ color: /[0-9]/.test(password) ? "#22c55e" : "#94a3b8" }}><ThinCheckIcon /></span>
-                <span style={{ fontSize: "13px" }}>Chứa ít nhất 1 ký tự số</span>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", color: khongToanKhoangTrang(password) ? "#15803d" : "#64748b" }}>
+                <span style={{ color: khongToanKhoangTrang(password) ? "#22c55e" : "#94a3b8" }}><ThinCheckIcon /></span>
+                <span style={{ fontSize: "13px" }}>Không chỉ gồm khoảng trắng</span>
               </div>
             </div>
 
