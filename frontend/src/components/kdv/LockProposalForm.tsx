@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { createLockRequest } from "@/services/reportService";
 import type { ApiErrorResponse } from "@/types/api";
 
@@ -9,6 +9,7 @@ export function LockProposalForm({ accountId }: { accountId: string }) {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
+  const reasonId = useId();
   const intent = useRef<{ reason: string; key: string } | null>(null);
 
   async function send() {
@@ -36,11 +37,12 @@ export function LockProposalForm({ accountId }: { accountId: string }) {
 
   return (
     <div style={{ display: "grid", gap: "8px" }}>
-      <label htmlFor="lock-proposal-reason" style={{ fontSize: "0.82rem", fontWeight: 600 }}>
+      <label htmlFor={reasonId} style={{ fontSize: "0.82rem", fontWeight: 600 }}>
         Lý do đề xuất khóa (bắt buộc)
       </label>
       <textarea
-        id="lock-proposal-reason"
+        id={reasonId}
+        name="lock-proposal-reason"
         rows={2}
         maxLength={1000}
         className="staff-textarea"

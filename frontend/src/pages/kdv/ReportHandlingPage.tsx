@@ -65,7 +65,8 @@ export function ReportHandlingPage() {
 
   const [decisionReason, setDecisionReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [lockEligibleReportId, setLockEligibleReportId] = useState<string | null>(null);
+  // Giữ ở cấp trang: báo cáo vừa kết luận rời danh sách chờ nhưng lời nhắc vẫn phải còn.
+  const [lockCandidateId, setLockCandidateId] = useState<string | null>(null);
   const [listRefresh, setListRefresh] = useState(0);
   const [detailRefresh, setDetailRefresh] = useState(0);
 
@@ -191,7 +192,7 @@ export function ReportHandlingPage() {
         { ifMatch: detailEtag || detail.phienBanCapNhatTin },
       );
 
-      setLockEligibleReportId(result.coTheDeXuatKhoa ? result.baoCaoId : null);
+      if (result.coTheDeXuatKhoa) setLockCandidateId(detail.chuTinId);
 
       if (result.trangThaiBaoCao === "da_dong") {
         toast.info(
@@ -247,6 +248,24 @@ export function ReportHandlingPage() {
           </p>
         </div>
       </div>
+
+      {lockCandidateId && (
+        <div
+          role="status"
+          style={{
+            backgroundColor: "#f5f3ff",
+            border: "1px solid #ddd6fe",
+            borderRadius: "8px",
+            padding: "0.85rem",
+            marginBottom: "1rem",
+            fontSize: "0.84rem",
+            color: "#5b21b6",
+          }}
+        >
+          Chủ tin của báo cáo vừa xử lý đã đủ điều kiện đề xuất khóa tài khoản theo chính sách vi phạm.
+          <LockProposalForm key={lockCandidateId} accountId={lockCandidateId} />
+        </div>
+      )}
 
       <div className="staff-subtabs">
         {(["cho_xu_ly", "da_xac_nhan", "da_bac_bo", "da_dong"] as TrangThaiBaoCaoKdv[]).map((tab) => (
@@ -539,20 +558,11 @@ export function ReportHandlingPage() {
                   </div>
                 )}
 
-                {lockEligibleReportId === detail.id && (
-                  <div
-                    style={{
-                      backgroundColor: "#f5f3ff",
-                      border: "1px solid #ddd6fe",
-                      borderRadius: "8px",
-                      padding: "0.85rem",
-                      fontSize: "0.84rem",
-                      color: "#5b21b6",
-                    }}
-                  >
-                    Chủ tin đã đủ điều kiện đề xuất khóa tài khoản theo chính sách vi phạm.
+                {detail.trangThai === "da_xac_nhan" && detail.chuTinId !== lockCandidateId && (
+                  <details style={{ fontSize: "0.84rem" }}>
+                    <summary style={{ cursor: "pointer", fontWeight: 600 }}>Đề xuất khóa tài khoản chủ tin</summary>
                     <LockProposalForm key={detail.chuTinId} accountId={detail.chuTinId} />
-                  </div>
+                  </details>
                 )}
 
                 {detail.trangThai === "cho_xu_ly" ? (
