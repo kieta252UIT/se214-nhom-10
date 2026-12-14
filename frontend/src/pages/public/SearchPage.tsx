@@ -472,9 +472,9 @@ export function SearchPage() {
         if (controller.signal.aborted || currentSeq !== requestSeqRef.current) {
           return;
         }
-        const message = (
-          err as { response?: { data?: { message?: string } } }
-        )?.response?.data?.message;
+        // Chỉ lỗi dữ liệu lọc (400) có thông báo dành cho người dùng; lỗi khác dùng câu chung.
+        const loi = err as { status?: number; message?: string };
+        const message = loi?.status === 400 ? loi.message : undefined;
 
         setApiError(
           message || "Không thể tải kết quả tìm kiếm từ máy chủ. Vui lòng thử lại."

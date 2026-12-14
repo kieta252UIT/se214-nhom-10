@@ -220,8 +220,8 @@ export function PropertyDetailPage() {
       })
       .catch((err: unknown) => {
         if (!active) return;
-        const status = (err as { response?: { status?: number } })?.response
-          ?.status;
+        // api.ts trả lỗi đã chuẩn hóa: mã HTTP nằm ở err.status.
+        const status = (err as { status?: number })?.status;
 
         // 1. Kiểm tra nếu người dùng bấm xem từ trang Quản lý tin đăng cá nhân (/quan-ly-tin)
         const statePreview = (
