@@ -1,5 +1,7 @@
 package com.realestates.backend.auth.application;
 
+import org.slf4j.LoggerFactory;
+import org.slf4j.Logger;
 import com.realestates.backend.auth.domain.PhienXacThuc;
 import com.realestates.backend.auth.domain.PhienXacThucRepository;
 import com.realestates.backend.auth.domain.TaiKhoan;
@@ -40,6 +42,8 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class AuthLoginService {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthLoginService.class);
 
     public static final String MA_LOI_DU_LIEU_KHONG_HOP_LE = "DU_LIEU_KHONG_HOP_LE";
     public static final int MAX_EMAIL_LENGTH = 254;
@@ -289,6 +293,7 @@ public class AuthLoginService {
 
             return new LoginExecutionResult(responseBody, rawSessionCookie, csrfToken, newSession);
         } catch (RuntimeException ex) {
+            log.warn("Không tạo được phiên sau khi xác thực: {}", ex.getClass().getName());
             throw new AuthProviderUnavailableException(AuthProviderUnavailableException.THONG_DIEP_MAC_DINH, ex);
         }
     }

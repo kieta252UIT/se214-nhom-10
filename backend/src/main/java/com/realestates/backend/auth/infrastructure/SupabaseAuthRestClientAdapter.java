@@ -1,5 +1,7 @@
 package com.realestates.backend.auth.infrastructure;
 
+import org.slf4j.LoggerFactory;
+import org.slf4j.Logger;
 import com.realestates.backend.auth.application.SupabaseAuthPort;
 import com.realestates.backend.auth.application.SupabaseAuthenticatedSession;
 import com.realestates.backend.auth.application.SupabaseRefreshedSession;
@@ -37,6 +39,8 @@ import org.springframework.web.client.RestClientResponseException;
 
 @Component
 public class SupabaseAuthRestClientAdapter implements SupabaseAuthPort {
+
+    private static final Logger log = LoggerFactory.getLogger(SupabaseAuthRestClientAdapter.class);
 
     private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE =
             new ParameterizedTypeReference<>() {};
@@ -262,8 +266,13 @@ public class SupabaseAuthRestClientAdapter implements SupabaseAuthPort {
                     .retrieve()
                     .body(MAP_TYPE);
         } catch (RestClientResponseException ex) {
-            throw mapSupabaseLoginHttpError(ex);
+            RuntimeException loi = mapSupabaseLoginHttpError(ex);
+            if (loi instanceof AuthProviderUnavailableException) {
+                log.warn("Supabase Auth trả lỗi khi đăng nhập: status={}", ex.getStatusCode().value());
+            }
+            throw loi;
         } catch (RestClientException ex) {
+            log.warn("Không gọi được Supabase Auth khi đăng nhập: {}", ex.getMostSpecificCause().getClass().getSimpleName());
             throw new AuthProviderUnavailableException(AuthProviderUnavailableException.THONG_DIEP_MAC_DINH, ex);
         }
 
