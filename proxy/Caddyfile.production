@@ -7,9 +7,6 @@ https://localhost {
 	# (Hoặc thay bằng: tls certs/localhost.pem certs/localhost-key.pem nếu dùng chứng chỉ mkcert)
 	tls internal
 
-	# Nén HTML, JS, CSS và JSON (NFR-02)
-	encode zstd gzip
-
 	# Định tuyến toàn bộ /api và /api/* tới Spring Boot Backend (cổng 8080)
 	# Không fallback /api/* sang index.html của React (ADR-0013, TS1-004)
 	@api path /api /api/*
@@ -29,6 +26,9 @@ https://localhost {
 
 	# Giao diện đã build; SPA deep links trả index.html
 	handle {
+		# Chỉ nén file tĩnh (NFR-02). Nén /api làm Caddy thêm hậu tố vào ETag ("9-zstd"),
+		# khiến If-Match bị từ chối.
+		encode zstd gzip
 		root * ../frontend/dist
 		try_files {path} /index.html
 		file_server
