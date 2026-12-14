@@ -134,18 +134,40 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
     }
 
     @Override
-    public synchronized void luuAnhTam(AnhTam anh) {
-        if (anhBangChungTheoId.putIfAbsent(anh.id(),
-                new AnhBangChungLuuTru(anh, null, null, MaTranQuyenSprint2.ANH_TAM)) != null) {
+    public synchronized void ghiAnhChoTai(AnhTam anh) {
+        if (anhBangChungTheoId.putIfAbsent(anh.id(), new AnhBangChungLuuTru(anh, null, null, "cho_tai")) != null) {
             throw new IllegalStateException("ID ảnh bằng chứng đã tồn tại.");
         }
         anhBangChungTaoLuc.put(anh.id(), Instant.now());
     }
 
     @Override
+    public synchronized boolean xacNhanDaTai(UUID id) {
+        AnhBangChungLuuTru anh = anhBangChungTheoId.get(id);
+        if (anh == null || !"cho_tai".equals(anh.trangThai())) {
+            return false;
+        }
+        anhBangChungTheoId.put(id, new AnhBangChungLuuTru(anh.tep(), null, null, MaTranQuyenSprint2.ANH_TAM));
+        return true;
+    }
+
+    @Override
+    public synchronized boolean boAnhChoTai(UUID id) {
+        AnhBangChungLuuTru anh = anhBangChungTheoId.get(id);
+        if (anh == null || "cho_don".equals(anh.trangThai())) {
+            return true;
+        }
+        if (!"cho_tai".equals(anh.trangThai())) {
+            return false;
+        }
+        anhBangChungTheoId.put(id, new AnhBangChungLuuTru(anh.tep(), null, null, "cho_don"));
+        return true;
+    }
+
+    @Override
     public synchronized void danhDauAnhQuaHanChoDon(Instant mocHetHan) {
         anhBangChungTheoId.replaceAll((id, anh) ->
-                MaTranQuyenSprint2.ANH_TAM.equals(anh.trangThai())
+                (MaTranQuyenSprint2.ANH_TAM.equals(anh.trangThai()) || "cho_tai".equals(anh.trangThai()))
                         && !anhBangChungTaoLuc.getOrDefault(id, Instant.MAX).isAfter(mocHetHan)
                         ? new AnhBangChungLuuTru(anh.tep(), null, null, "cho_don")
                         : anh);
@@ -485,7 +507,8 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
 
     public synchronized UUID luuAnhBangChungTamChoTest(UUID nguoiTaiId) {
         UUID anhId = UUID.randomUUID();
-        luuAnhTam(new AnhTam(anhId, nguoiTaiId, anhId + ".jpg", "image/jpeg", 1));
+        ghiAnhChoTai(new AnhTam(anhId, nguoiTaiId, anhId + ".jpg", "image/jpeg", 1));
+        xacNhanDaTai(anhId);
         return anhId;
     }
 

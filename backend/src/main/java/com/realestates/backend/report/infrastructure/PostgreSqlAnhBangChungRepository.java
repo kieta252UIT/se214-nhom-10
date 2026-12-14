@@ -22,12 +22,27 @@ public class PostgreSqlAnhBangChungRepository implements AnhBangChungRepository 
     }
 
     @Override
-    public void luuAnhTam(AnhTam anh) {
+    public void ghiAnhChoTai(AnhTam anh) {
         jdbc.update("""
                 INSERT INTO se214.anh_bang_chung
                     (id, nguoi_tai_id, khoa_tep_goc, mime_type, kich_thuoc_byte, trang_thai)
-                VALUES (?, ?, ?, ?, ?, 'tam')
+                VALUES (?, ?, ?, ?, ?, 'cho_tai')
                 """, anh.id(), anh.nguoiTaiId(), anh.khoaTep(), anh.mimeType(), anh.kichThuocByte());
+    }
+
+    @Override
+    public boolean xacNhanDaTai(UUID id) {
+        return jdbc.update(
+                "UPDATE se214.anh_bang_chung SET trang_thai = 'tam' WHERE id = ? AND trang_thai = 'cho_tai'", id) == 1;
+    }
+
+    @Override
+    public boolean boAnhChoTai(UUID id) {
+        jdbc.update("UPDATE se214.anh_bang_chung SET trang_thai = 'cho_don' WHERE id = ? AND trang_thai = 'cho_tai'", id);
+        Integer dangDung = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM se214.anh_bang_chung WHERE id = ? AND trang_thai IN ('tam', 'da_gan')",
+                Integer.class, id);
+        return dangDung != null && dangDung == 0;
     }
 
     @Override
@@ -35,7 +50,7 @@ public class PostgreSqlAnhBangChungRepository implements AnhBangChungRepository 
         // Ảnh đang được gắn bị khóa hàng; sau khi gắn xong nó không còn là 'tam' nên không bị đánh dấu.
         jdbc.update("""
                 UPDATE se214.anh_bang_chung SET trang_thai = 'cho_don'
-                WHERE trang_thai = 'tam' AND bao_cao_id IS NULL AND tao_luc <= ?
+                WHERE trang_thai IN ('tam', 'cho_tai') AND bao_cao_id IS NULL AND tao_luc <= ?
                 """, Timestamp.from(mocHetHan));
     }
 

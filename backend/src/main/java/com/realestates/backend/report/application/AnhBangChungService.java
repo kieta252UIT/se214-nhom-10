@@ -5,6 +5,7 @@ import java.time.Instant;
 import com.realestates.backend.report.domain.KiemTraDauVaoBaoCao;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
+import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.auth.domain.ThaoTacNghiepVu;
 import com.realestates.backend.auth.dto.FieldErrorItem;
 import com.realestates.backend.auth.exception.AccountLockedException;
@@ -22,6 +23,7 @@ import com.realestates.backend.report.domain.AnhBangChungRepository;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,26 +59,19 @@ public class AnhBangChungService {
         DinhDangAnh dinhDang = kiemTraTep(tep);
         UUID id = UUID.randomUUID();
         String khoa = "reports/" + id + "." + dinhDang.getDuoiTep();
+        // Ghi khóa tệp trước khi gọi kho: xác nhận và xóa bù có cùng lỗi thì tác vụ dọn vẫn biết tệp cần xóa.
+        ghiCoKiemQuyen(cookie, principal -> repository.ghiAnhChoTai(new AnhBangChungRepository.AnhTam(
+                id, principal.getTaiKhoanId(), khoa, dinhDang.getMimeType(), tep.noiDung().length)));
         try {
             storage.luu(khoa, tep.noiDung(), dinhDang.getMimeType());
-        } catch (RuntimeException ex) {
-            xoaBu(khoa, ex);
-            throw ex;
-        }
-
-        try {
-            quyen.thucThiGhiCoKiemLaiQuyenTrongTransaction(cookie, TAI_ANH, null, null, null, principal -> {
-                repository.luuAnhTam(new AnhBangChungRepository.AnhTam(id, principal.getTaiKhoanId(), khoa,
-                        dinhDang.getMimeType(), tep.noiDung().length));
-                return null;
+            ghiCoKiemQuyen(cookie, principal -> {
+                if (!repository.xacNhanDaTai(id)) {
+                    throw new IllegalStateException("Ảnh đã quá hạn trước khi tải xong.");
+                }
             });
-        } catch (UnauthenticatedSessionException | InsufficientPermissionException | AccountLockedException
-                | EmailNotVerifiedException ex) {
-            xoaBu(khoa, ex);
-            throw ex;
         } catch (RuntimeException ex) {
-            xoaBu(khoa, ex);
-            throw new AuthProviderUnavailableException(LOI_KHO_ANH, ex);
+            boAnhChoTai(id, khoa, ex);
+            throw ex;
         }
 
         return new AnhTamKetQua(id, MaTranQuyenSprint2.ANH_TAM, dinhDang.getMimeType(),
@@ -154,9 +149,28 @@ public class AnhBangChungService {
                 List.of(new FieldErrorItem(TRUONG_TEP, LOI_DU_LIEU, thongDiep)));
     }
 
-    private void xoaBu(String khoa, RuntimeException loiGoc) {
+    private void ghiCoKiemQuyen(String cookie, Consumer<PrincipalPhienHienTai> thaoTac) {
         try {
+            quyen.thucThiGhiCoKiemLaiQuyenTrongTransaction(cookie, TAI_ANH, null, null, null, principal -> {
+                thaoTac.accept(principal);
+                return null;
+            });
+        } catch (UnauthenticatedSessionException | InsufficientPermissionException | AccountLockedException
+                | EmailNotVerifiedException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new AuthProviderUnavailableException(LOI_KHO_ANH, ex);
+        }
+    }
+
+    /** Xóa bù ngay khi được; lỗi ở bất kỳ bước nào thì bản ghi còn lại để tác vụ dọn xử lý sau. */
+    private void boAnhChoTai(UUID id, String khoa, RuntimeException loiGoc) {
+        try {
+            if (!repository.boAnhChoTai(id)) {
+                return;
+            }
             storage.xoaNeuTonTai(khoa);
+            repository.xoaAnhChoDon(id);
         } catch (RuntimeException ex) {
             loiGoc.addSuppressed(ex);
             log.warn("Không thể xóa bù ảnh bằng chứng {}", khoa, ex);

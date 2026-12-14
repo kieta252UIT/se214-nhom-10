@@ -14,11 +14,21 @@ public interface AnhBangChungRepository {
 
     record AnhDeDoc(AnhBangChungBaoCaoTruyCap quyenTruyCap, String khoaTep, String mimeType) {}
 
-    void luuAnhTam(AnhTam anh);
+    /** Ghi khóa tệp ở trạng thái 'cho_tai' trước khi gọi kho ảnh. */
+    void ghiAnhChoTai(AnhTam anh);
+
+    /** Chuyển 'cho_tai' thành 'tam'; trả false nếu ảnh không còn chờ tải (đã bị tác vụ dọn nhận). */
+    boolean xacNhanDaTai(UUID id);
+
+    /**
+     * Chuyển ảnh đang chờ tải sang chờ dọn. Trả true khi chắc chắn không ảnh nào đang dùng tệp, nên xóa tệp được;
+     * false khi ảnh đã là 'tam' hoặc 'da_gan' (xác nhận đã commit dù phía gọi nhận lỗi).
+     */
+    boolean boAnhChoTai(UUID id);
 
     Optional<AnhDeDoc> timAnhDeDoc(UUID id);
 
-    /** Chuyển ảnh tạm tải lên từ mốc này trở về trước sang chờ dọn. */
+    /** Chuyển ảnh tạm và ảnh chờ tải tạo từ mốc này trở về trước sang chờ dọn. */
     void danhDauAnhQuaHanChoDon(Instant mocHetHan);
 
     List<AnhChoDon> layAnhChoDon(int gioiHan, int boQua);
