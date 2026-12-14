@@ -73,6 +73,20 @@ class OsmBanDoAdapterTests {
     }
 
     @Test
+    @DisplayName("Phản hồi thiếu mã quốc gia thì báo gián đoạn, không lưu đệm, lần sau gọi lại dịch vụ")
+    void phanHoiThieuDuLieuKhongLuuDem() {
+        OsmBanDoAdapter adapter = adapter();
+        for (String thieu : new String[] {"{}", "{\"address\":{}}"}) {
+            thanTraVe = thieu;
+            assertThatThrownBy(() -> xacMinh(adapter, "10.7769", "106.7009"))
+                    .isInstanceOf(MapServiceUnavailableException.class);
+        }
+        thanTraVe = "{\"address\":{\"country_code\":\"vn\"}}";
+        assertThat(xacMinh(adapter, "10.7769", "106.7009")).isTrue();
+        assertThat(yeuCau).hasSize(3);
+    }
+
+    @Test
     @DisplayName("Thiếu dữ liệu hoặc ngoài miền tọa độ thì không gọi dịch vụ")
     void duLieuSaiKhongGoi() {
         assertThat(xacMinh(adapter(), "91", "106")).isFalse();

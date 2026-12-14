@@ -105,7 +105,12 @@ public class OsmBanDoAdapter implements BanDoPort {
             if (goc.has("error")) {
                 return false;
             }
-            return MA_QUOC_GIA.equalsIgnoreCase(goc.path("address").path("country_code").asString(""));
+            String maQuocGia = goc.path("address").path("country_code").asString("");
+            if (maQuocGia.isBlank()) {
+                // Phản hồi thiếu dữ liệu: không kết luận tọa độ sai, nên cũng không lưu đệm.
+                throw giaiDoan(null);
+            }
+            return MA_QUOC_GIA.equalsIgnoreCase(maQuocGia);
         } catch (IOException | JacksonException ex) {
             throw giaiDoan(ex);
         } catch (InterruptedException ex) {
