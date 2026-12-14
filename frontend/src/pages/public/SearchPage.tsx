@@ -385,6 +385,9 @@ export function SearchPage() {
   const [sortOrder, setSortOrder] = useState<SapXepTimKiem>("mac_dinh");
   const [sortOpen, setSortOpen] = useState(false);
   const [favorites, setFavorites] = useState<(string | number)[]>([]);
+  const [dangTaiYeuThich, setDangTaiYeuThich] = useState(false);
+  const [loiYeuThich, setLoiYeuThich] = useState(false);
+  const [luotTaiYeuThich, setLuotTaiYeuThich] = useState(0);
   const [sponsoredPage, setSponsoredPage] = useState(0);
   const [page, setPage] = useState(1);
   const [mapView, setMapView] = useState(false);
@@ -412,6 +415,8 @@ export function SearchPage() {
   useEffect(() => {
     if (!isAuthenticated) return;
     let active = true;
+    setLoiYeuThich(false);
+    setDangTaiYeuThich(true);
     favoriteService
       .getAllFavoriteIds()
       .then((ids) => {
@@ -422,12 +427,15 @@ export function SearchPage() {
         });
       })
       .catch(() => {
-        // Bỏ qua nếu chưa có dữ liệu hoặc lỗi mạng
+        if (active) setLoiYeuThich(true);
+      })
+      .finally(() => {
+        if (active) setDangTaiYeuThich(false);
       });
     return () => {
       active = false;
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, luotTaiYeuThich]);
 
   // Gọi API GET /api/listings với AbortController & requestSeqRef (TK-11)
   useEffect(() => {
@@ -472,9 +480,9 @@ export function SearchPage() {
         if (controller.signal.aborted || currentSeq !== requestSeqRef.current) {
           return;
         }
-        const message = (
-          err as { response?: { data?: { message?: string } } }
-        )?.response?.data?.message;
+        // Chỉ lỗi dữ liệu lọc (400) có thông báo dành cho người dùng; lỗi khác dùng câu chung.
+        const loi = err as { status?: number; message?: string };
+        const message = loi?.status === 400 ? loi.message : undefined;
 
         setApiError(
           message || "Không thể tải kết quả tìm kiếm từ máy chủ. Vui lòng thử lại."
@@ -1149,6 +1157,13 @@ export function SearchPage() {
             </div>
           )}
 
+          {loiYeuThich && (
+            <div className="sp-error-banner" role="alert">
+              <span>Chưa đọc được danh sách tin đã lưu.</span>
+              <button type="button" onClick={() => setLuotTaiYeuThich((luot) => luot + 1)}>Thử lại</button>
+            </div>
+          )}
+
           {/* Vùng 1: Khu tin tài trợ độc lập (tối đa 5 tin theo TK-10 & TK-12) */}
           {sponsoredProperties.length > 0 && (
             <section
@@ -1220,6 +1235,7 @@ export function SearchPage() {
                     tag="Được tài trợ"
                     isFavorite={favorites.includes(property.id)}
                     onToggleFavorite={toggleFavorite}
+                    favoriteDisabled={dangTaiYeuThich || loiYeuThich}
                   />
                 ))}
               </div>
@@ -1389,6 +1405,7 @@ export function SearchPage() {
                   property={property}
                   isFavorite={favorites.includes(property.id)}
                   onToggleFavorite={toggleFavorite}
+                  favoriteDisabled={dangTaiYeuThich || loiYeuThich}
                 />
               ))}
             </div>
@@ -1466,6 +1483,7 @@ export function SearchPage() {
                 tag="Gợi ý cho bạn"
                 isFavorite={favorites.includes(property.id)}
                 onToggleFavorite={toggleFavorite}
+                favoriteDisabled={dangTaiYeuThich || loiYeuThich}
               />
             ))}
           </div>

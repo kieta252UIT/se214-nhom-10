@@ -50,7 +50,7 @@ public class AuthLogoutService {
         this.sessionLifecyclePort = Objects.requireNonNull(sessionLifecyclePort, "sessionLifecyclePort không được null");
         this.sessionTokenCryptoService = sessionTokenCryptoService;
         this.supabaseAuthPort = supabaseAuthPort;
-        DataSource dataSource = this.phienXacThucRepository.getDataSource();
+        DataSource dataSource = KhoCoGiaoDich.nguonDuLieuCua(this.phienXacThucRepository);
         this.transactionOperations = dataSource != null
                 ? new TransactionTemplate(new DataSourceTransactionManager(dataSource))
                 : null;

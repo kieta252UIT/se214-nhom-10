@@ -283,7 +283,8 @@ export const listingService = {
           };
         });
 
-        return serverItems.filter((x) => x.status !== "deleted");
+        // Giữ cả tin đã xóa: chủ tin được xem lại ở chế độ chỉ đọc (AC-04.3).
+        return serverItems;
       }
       return [];
     } catch {

@@ -91,6 +91,7 @@ class KiemDuyetConcurrencyTest {
         kiemDuyetService = new KiemDuyetService(
                 permissionAndCsrfService,
                 kiemDuyetRepository,
+                banDoPort,
                 Clock.fixed(THOI_DIEM_DUYET, ZoneOffset.UTC)
         );
         QuanLyTinService quanLyTinService = new QuanLyTinService(

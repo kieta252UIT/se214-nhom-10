@@ -4,6 +4,7 @@ import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
 import com.realestates.backend.auth.infrastructure.SupabaseAuthProperties;
 import com.realestates.backend.listing.application.AnhStoragePort;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,13 @@ public class SupabaseStorageRestClientAdapter implements AnhStoragePort {
     private final SupabaseAuthProperties properties;
     private final String bucket;
     private final RestClient restClient;
+
+    // Đệm các ảnh nhỏ đã đọc (NFR-02). Quyền xem được kiểm ở tầng ứng dụng trước mỗi lần gọi doc,
+    // khóa ảnh không bị ghi đè nội dung khác, và xóa ảnh thì bỏ khỏi bộ đệm.
+    private static final int DEM_TOI_DA_MOI_ANH = 1024 * 1024;
+    private static final long DEM_TOI_DA_TONG = 64L * 1024 * 1024;
+    private final LinkedHashMap<String, byte[]> boDem = new LinkedHashMap<>(16, 0.75f, true);
+    private long tongByteDem;
 
     @Autowired
     public SupabaseStorageRestClientAdapter(
@@ -60,6 +68,7 @@ public class SupabaseStorageRestClientAdapter implements AnhStoragePort {
         if (baseUrl.isBlank() || serviceRoleKey == null || serviceRoleKey.isBlank()) {
             throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN);
         }
+        boKhoiDem(khoaDoiTuong);
         try {
             restClient.post()
                     .uri(baseUrl + "/storage/v1/object/" + bucket + "/" + khoaDoiTuong)
@@ -82,6 +91,10 @@ public class SupabaseStorageRestClientAdapter implements AnhStoragePort {
         if (baseUrl.isBlank() || serviceRoleKey == null || serviceRoleKey.isBlank()) {
             throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN);
         }
+        byte[] daDem = layTuDem(khoaDoiTuong);
+        if (daDem != null) {
+            return daDem;
+        }
         byte[] noiDung;
         try {
             noiDung = restClient.get()
@@ -97,7 +110,33 @@ public class SupabaseStorageRestClientAdapter implements AnhStoragePort {
         if (noiDung == null || noiDung.length == 0) {
             throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN);
         }
+        dem(khoaDoiTuong, noiDung);
         return noiDung;
+    }
+
+    private synchronized byte[] layTuDem(String khoa) {
+        return boDem.get(khoa);
+    }
+
+    private synchronized void dem(String khoa, byte[] noiDung) {
+        if (noiDung.length > DEM_TOI_DA_MOI_ANH) {
+            return;
+        }
+        boKhoiDem(khoa);
+        boDem.put(khoa, noiDung);
+        tongByteDem += noiDung.length;
+        var cuNhat = boDem.values().iterator();
+        while (tongByteDem > DEM_TOI_DA_TONG && cuNhat.hasNext()) {
+            tongByteDem -= cuNhat.next().length;
+            cuNhat.remove();
+        }
+    }
+
+    private synchronized void boKhoiDem(String khoa) {
+        byte[] cu = boDem.remove(khoa);
+        if (cu != null) {
+            tongByteDem -= cu.length;
+        }
     }
 
     @Override
@@ -116,6 +155,7 @@ public class SupabaseStorageRestClientAdapter implements AnhStoragePort {
         if (baseUrl.isBlank() || serviceRoleKey == null || serviceRoleKey.isBlank()) {
             throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN);
         }
+        boKhoiDem(khoaDoiTuong);
         try {
             restClient.delete()
                     .uri(baseUrl + "/storage/v1/object/" + bucket + "/" + khoaDoiTuong)

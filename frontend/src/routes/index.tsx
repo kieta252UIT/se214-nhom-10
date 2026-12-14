@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 import { MainLayout } from "@/layouts/MainLayout";
 import { AuthLayout } from "@/layouts/AuthLayout";
@@ -11,32 +12,18 @@ import { HomePage } from "@/pages/public/HomePage";
 import { SearchPage } from "@/pages/public/SearchPage";
 import { PropertyDetailPage } from "@/pages/public/PropertyDetailPage";
 
-import { LoginPage } from "@/pages/auth/LoginPage";
-import { RegisterPage } from "@/pages/auth/RegisterPage";
-import { VerifyEmailPage } from "@/pages/auth/VerifyEmailPage";
-import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
-import { StaffLoginPage } from "@/pages/auth/StaffLoginPage";
-
-import { CreatePropertyPage } from "@/pages/user/CreatePropertyPage";
-import { MyPropertiesPage } from "@/pages/user/MyPropertiesPage";
-import { SavedPropertiesPage } from "@/pages/user/SavedPropertiesPage";
-import { WalletPage } from "@/pages/user/WalletPage";
-import { ProfilePage } from "@/pages/user/ProfilePage";
-import { ChangePasswordPage } from "@/pages/user/ChangePasswordPage";
-
-import { KdvDashboardPage } from "@/pages/kdv/KdvDashboardPage";
-import { ModerationQueuePage } from "@/pages/kdv/ModerationQueuePage";
-import { ReportHandlingPage } from "@/pages/kdv/ReportHandlingPage";
-
-import { AdminOverviewPage } from "@/pages/admin/AdminOverviewPage";
-import { AdminDashboardPage } from "@/pages/admin/AdminDashboardPage";
-import { UserManagementPage } from "@/pages/admin/UserManagementPage";
-import { ReconciliationPage } from "@/pages/admin/ReconciliationPage";
-import { ComplaintResolutionPage } from "@/pages/admin/ComplaintResolutionPage";
-import { ActivityMonitoringPage } from "@/pages/admin/ActivityMonitoringPage";
+// Kiểu của các trang tải sau được nạp ngay ở đây, đúng thứ tự cũ, để giao diện không đổi.
+import "@/pages/auth/auth.css";
+import "@/pages/user/upload-property.css";
+import "@/pages/user/manage-property.css";
 
 import { NotFoundPage } from "@/pages/error/NotFoundPage";
 import { ForbiddenPage } from "@/pages/error/ForbiddenPage";
+
+// Trang cần đăng nhập và trang xác thực được tách gói để trang công khai tải nhanh hơn (NFR-02).
+function taiKhiMo<T extends string>(nap: () => Promise<Record<T, ComponentType>>, ten: T) {
+  return async () => ({ Component: (await nap())[ten] });
+}
 
 export const router = createBrowserRouter([
   // 1. Nhóm Route công khai & giao dịch BĐS (MainLayout)
@@ -47,17 +34,17 @@ export const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: "tim-kiem", element: <SearchPage /> },
       { path: "tin-dang/:id", element: <PropertyDetailPage /> },
-      { path: "quan-ly-tin", element: <MyPropertiesPage /> },
+      { path: "quan-ly-tin", lazy: taiKhiMo(() => import("@/pages/user/MyPropertiesPage"), "MyPropertiesPage") },
 
       // Route yêu cầu đăng nhập (Người dùng)
       {
         element: <ProtectedRoute />,
         children: [
-          { path: "dang-tin", element: <CreatePropertyPage /> },
-          { path: "tin-da-luu", element: <SavedPropertiesPage /> },
-          { path: "vi-tien", element: <WalletPage /> },
-          { path: "thong-tin-ca-nhan", element: <ProfilePage /> },
-          { path: "doi-mat-khau", element: <ChangePasswordPage /> },
+          { path: "dang-tin", lazy: taiKhiMo(() => import("@/pages/user/CreatePropertyPage"), "CreatePropertyPage") },
+          { path: "tin-da-luu", lazy: taiKhiMo(() => import("@/pages/user/SavedPropertiesPage"), "SavedPropertiesPage") },
+          { path: "vi-tien", lazy: taiKhiMo(() => import("@/pages/user/WalletPage"), "WalletPage") },
+          { path: "thong-tin-ca-nhan", lazy: taiKhiMo(() => import("@/pages/user/ProfilePage"), "ProfilePage") },
+          { path: "doi-mat-khau", lazy: taiKhiMo(() => import("@/pages/user/ChangePasswordPage"), "ChangePasswordPage") },
         ],
       },
     ],
@@ -71,19 +58,19 @@ export const router = createBrowserRouter([
       </GuestOnlyRoute>
     ),
     children: [
-      { path: "dang-nhap", element: <LoginPage /> },
-      { path: "dang-ky", element: <RegisterPage /> },
-      { path: "staff/login", element: <StaffLoginPage /> },
+      { path: "dang-nhap", lazy: taiKhiMo(() => import("@/pages/auth/LoginPage"), "LoginPage") },
+      { path: "dang-ky", lazy: taiKhiMo(() => import("@/pages/auth/RegisterPage"), "RegisterPage") },
+      { path: "staff/login", lazy: taiKhiMo(() => import("@/pages/auth/StaffLoginPage"), "StaffLoginPage") },
     ],
   },
   {
     element: <AuthLayout />,
     children: [
-      { path: "xac-minh-email", element: <VerifyEmailPage /> },
-      { path: "auth/verify-email", element: <VerifyEmailPage /> },
-      { path: "quen-mat-khau", element: <ForgotPasswordPage /> },
-      { path: "dat-lai-mat-khau", element: <ForgotPasswordPage /> },
-      { path: "auth/reset-password", element: <ForgotPasswordPage /> },
+      { path: "xac-minh-email", lazy: taiKhiMo(() => import("@/pages/auth/VerifyEmailPage"), "VerifyEmailPage") },
+      { path: "auth/verify-email", lazy: taiKhiMo(() => import("@/pages/auth/VerifyEmailPage"), "VerifyEmailPage") },
+      { path: "quen-mat-khau", lazy: taiKhiMo(() => import("@/pages/auth/ForgotPasswordPage"), "ForgotPasswordPage") },
+      { path: "dat-lai-mat-khau", lazy: taiKhiMo(() => import("@/pages/auth/ForgotPasswordPage"), "ForgotPasswordPage") },
+      { path: "auth/reset-password", lazy: taiKhiMo(() => import("@/pages/auth/ForgotPasswordPage"), "ForgotPasswordPage") },
     ],
   },
 
@@ -99,9 +86,9 @@ export const router = createBrowserRouter([
             element: <RoleGuard allowedRoles={["KDV"]} />,
             children: [
               { path: "kdv", element: <Navigate to="/kdv/dashboard" replace /> },
-              { path: "kdv/dashboard", element: <KdvDashboardPage /> },
-              { path: "kdv/tham-dinh", element: <ModerationQueuePage /> },
-              { path: "kdv/bao-cao", element: <ReportHandlingPage /> },
+              { path: "kdv/dashboard", lazy: taiKhiMo(() => import("@/pages/kdv/KdvDashboardPage"), "KdvDashboardPage") },
+              { path: "kdv/tham-dinh", lazy: taiKhiMo(() => import("@/pages/kdv/ModerationQueuePage"), "ModerationQueuePage") },
+              { path: "kdv/bao-cao", lazy: taiKhiMo(() => import("@/pages/kdv/ReportHandlingPage"), "ReportHandlingPage") },
             ],
           },
           // Chỉ dành riêng cho Quản trị viên (UC-15 -> UC-24)
@@ -109,12 +96,12 @@ export const router = createBrowserRouter([
             element: <RoleGuard allowedRoles={["ADMIN"]} />,
             children: [
               { path: "admin", element: <Navigate to="/admin/dashboard" replace /> },
-              { path: "admin/dashboard", element: <AdminOverviewPage /> },
-              { path: "admin/thong-ke", element: <AdminDashboardPage /> },
-              { path: "admin/tai-khoan", element: <UserManagementPage /> },
-              { path: "admin/doi-soat", element: <ReconciliationPage /> },
-              { path: "admin/khieu-nai", element: <ComplaintResolutionPage /> },
-              { path: "admin/giam-sat", element: <ActivityMonitoringPage /> },
+              { path: "admin/dashboard", lazy: taiKhiMo(() => import("@/pages/admin/AdminOverviewPage"), "AdminOverviewPage") },
+              { path: "admin/thong-ke", lazy: taiKhiMo(() => import("@/pages/admin/AdminDashboardPage"), "AdminDashboardPage") },
+              { path: "admin/tai-khoan", lazy: taiKhiMo(() => import("@/pages/admin/UserManagementPage"), "UserManagementPage") },
+              { path: "admin/doi-soat", lazy: taiKhiMo(() => import("@/pages/admin/ReconciliationPage"), "ReconciliationPage") },
+              { path: "admin/khieu-nai", lazy: taiKhiMo(() => import("@/pages/admin/ComplaintResolutionPage"), "ComplaintResolutionPage") },
+              { path: "admin/giam-sat", lazy: taiKhiMo(() => import("@/pages/admin/ActivityMonitoringPage"), "ActivityMonitoringPage") },
             ],
           },
         ],

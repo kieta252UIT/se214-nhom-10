@@ -85,6 +85,23 @@ interface MapSuggestion {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getLeaflet = (): any => (window as any).L;
 
+// Leaflet chỉ dùng ở biểu mẫu đăng tin nên chỉ nạp khi mở biểu mẫu, không làm chậm trang công khai (NFR-02).
+function napLeaflet() {
+  if (document.getElementById("leaflet-js")) return;
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+  css.crossOrigin = "";
+  const js = document.createElement("script");
+  js.id = "leaflet-js";
+  js.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+  js.crossOrigin = "";
+  js.onerror = () => js.remove();
+  // Đặt đầu <head> để kiểu của ứng dụng vẫn được ưu tiên như trước.
+  document.head.prepend(css);
+  document.head.appendChild(js);
+}
+
 export interface SelectOption {
   value: string;
   label: string;
@@ -306,12 +323,13 @@ function PinLocationMap({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
 
-  // Chờ thư viện Leaflet (nạp từ index.html) sẵn sàng
+  // Nạp và chờ thư viện Leaflet sẵn sàng
   useEffect(() => {
     if (getLeaflet()) {
       setIsLeafletReady(true);
       return;
     }
+    napLeaflet();
     const timer = setInterval(() => {
       if (getLeaflet()) {
         setIsLeafletReady(true);

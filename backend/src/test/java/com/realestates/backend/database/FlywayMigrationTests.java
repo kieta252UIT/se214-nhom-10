@@ -45,6 +45,7 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -158,7 +159,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-cu', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(7);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(9);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -236,7 +237,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-6df', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(7);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(9);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -345,7 +346,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until, lease_token) "
                 + "VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-7e4', CURRENT_TIMESTAMP, 'token-7e4')");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(5);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success")).isEqualTo(1);
@@ -1082,6 +1083,42 @@ class FlywayMigrationTests {
                 .filter(line -> !line.trim().startsWith("\\"))
                 .collect(java.util.stream.Collectors.joining("\n"));
         execute(sql);
+    }
+
+    @Test
+    @DisplayName("TS2-01: nâng từ V1 có tin đã duyệt, gói và báo cáo lên bản mới nhất, giữ dữ liệu cũ")
+    void nangTuV1GiuTinGoiBaoCaoVaTaoViKhongDong() throws Exception {
+        db.resetSchema();
+        copyMigration("V1__khoi_tao_schema_sprint_1.sql");
+        db.flyway(temporaryLocation()).migrate();
+        UUID chu = createAccount();
+        UUID nguoiGui = createAccount();
+        UUID nguoiDuyet = createAccount();
+        Listing tin = createListing(chu);
+        execute("UPDATE se214.phien_ban_tin SET ket_qua_kiem_duyet='da_duyet', nguoi_duyet_id='" + nguoiDuyet
+                + "', thoi_diem_quyet_dinh=CURRENT_TIMESTAMP WHERE id='" + tin.version() + "'");
+        execute("UPDATE se214.tin_bat_dong_san SET trang_thai='da_duyet', ngay_dang=CURRENT_TIMESTAMP, "
+                + "phien_ban_da_duyet_id='" + tin.version() + "' WHERE id='" + tin.id() + "'");
+        UUID goi = UUID.randomUUID();
+        execute("INSERT INTO se214.goi_day_tin(id,tin_id,trang_thai,thoi_luong_con_lai,het_han_luc) VALUES ('"
+                + goi + "','" + tin.id() + "','dang_hoat_dong',interval '7 days',CURRENT_TIMESTAMP + interval '7 days')");
+        UUID baoCao = UUID.randomUUID();
+        execute("INSERT INTO se214.bao_cao_vi_pham(id,tin_id,nguoi_gui_id,phien_ban_tham_chieu_id,ly_do) VALUES ('"
+                + baoCao + "','" + tin.id() + "','" + nguoiGui + "','" + tin.version() + "','Lý do cũ')");
+
+        db.flyway().migrate();
+
+        assertThat(count("SELECT count(*) FROM se214.tin_bat_dong_san WHERE id='" + tin.id()
+                + "' AND trang_thai='da_duyet' AND phien_ban_da_duyet_id='" + tin.version() + "'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.goi_day_tin WHERE id='" + goi
+                + "' AND trang_thai='dang_hoat_dong' AND thoi_luong_con_lai=interval '7 days'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.bao_cao_vi_pham WHERE id='" + baoCao
+                + "' AND trang_thai='cho_xu_ly' AND ly_do='Lý do cũ'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM se214.vi_dien_tu WHERE so_du_vnd=0 AND tai_khoan_id IN ('"
+                + chu + "','" + nguoiGui + "','" + nguoiDuyet + "')")).isEqualTo(3);
+        assertThat(count("SELECT count(*) FROM se214.giao_dich_vi")).isZero();
+        assertThat(db.flyway().migrate().migrationsExecuted).isZero();
+        assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
     }
 
     private String temporaryLocation() {

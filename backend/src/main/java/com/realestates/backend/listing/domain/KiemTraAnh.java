@@ -1,6 +1,7 @@
 package com.realestates.backend.listing.domain;
 
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -17,6 +18,8 @@ public final class KiemTraAnh {
     public static final long KICH_THUOC_TOI_DA_BYTE = 10_000_000L;
     public static final int MAX_CHIEU_RONG = 4096;
     public static final int MAX_CHIEU_CAO = 4096;
+    /** Cạnh dài tối đa của bản gửi cho người xem (NFR-02); tệp gốc giữ nguyên. */
+    public static final int CANH_DAI_BAN_HIEN_THI = 1280;
     public static final long MAX_TONG_SO_PIXEL = 16_000_000L;
 
     public record BanAnhHienThi(byte[] noiDung, String duoiTep, String mimeType) {
@@ -84,7 +87,8 @@ public final class KiemTraAnh {
         }
     }
 
-    public static BanAnhHienThi taoBanHienThi(BufferedImage image, DinhDangAnh dinhDangGoc) throws IOException {
+    public static BanAnhHienThi taoBanHienThi(BufferedImage anhGoc, DinhDangAnh dinhDangGoc) throws IOException {
+        BufferedImage image = thuNho(anhGoc, CANH_DAI_BAN_HIEN_THI);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         if (dinhDangGoc == DinhDangAnh.PNG) {
             ImageIO.write(image, "png", out);
@@ -106,6 +110,34 @@ public final class KiemTraAnh {
                 return new BanAnhHienThi(out.toByteArray(), "jpg", "image/jpeg");
             }
         }
+    }
+
+    /**
+     * Thu ảnh về cạnh dài tối đa đã cho, giữ tỷ lệ và kênh trong suốt. Mỗi bước giảm không quá một nửa để ảnh không vỡ.
+     */
+    private static BufferedImage thuNho(BufferedImage anh, int canhDaiToiDa) {
+        int canhDai = Math.max(anh.getWidth(), anh.getHeight());
+        if (canhDai <= canhDaiToiDa) {
+            return anh;
+        }
+        int rongDich = Math.max(1, (int) Math.round(anh.getWidth() * (double) canhDaiToiDa / canhDai));
+        int caoDich = Math.max(1, (int) Math.round(anh.getHeight() * (double) canhDaiToiDa / canhDai));
+        int kieu = anh.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB : BufferedImage.TYPE_INT_RGB;
+        BufferedImage hienTai = anh;
+        do {
+            int rong = Math.max(rongDich, hienTai.getWidth() / 2);
+            int cao = Math.max(caoDich, hienTai.getHeight() / 2);
+            BufferedImage buoc = new BufferedImage(rong, cao, kieu);
+            Graphics2D g = buoc.createGraphics();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g.drawImage(hienTai, 0, 0, rong, cao, null);
+            } finally {
+                g.dispose();
+            }
+            hienTai = buoc;
+        } while (hienTai.getWidth() > rongDich || hienTai.getHeight() > caoDich);
+        return hienTai;
     }
 
     public static int docExifOrientation(byte[] d) {

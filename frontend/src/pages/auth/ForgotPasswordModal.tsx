@@ -3,6 +3,7 @@ import { authService } from "@/services/authService";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { toast } from "@/stores/useToastStore";
 import { LockIcon, EyeIcon, EyeOffIcon } from "@/components/auth/AuthIcons";
+import { LOI_MAT_KHAU, duSoKyTu, khongQuaDai, matKhauHopLe } from "@/utils/matKhau";
 
 type Step = "email" | "otp" | "done";
 
@@ -59,7 +60,7 @@ export default function ForgotPasswordModal({ onClose, onSwitchToRegister }: For
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  const isValidNewPassword = newPassword.length >= 8 && /[A-Z]/.test(newPassword) && /[0-9]/.test(newPassword);
+  const isValidNewPassword = matKhauHopLe(newPassword);
 
   // Bước 1: Gửi OTP về email
   const handleSendOtp = async (e: React.FormEvent) => {
@@ -97,7 +98,7 @@ export default function ForgotPasswordModal({ onClose, onSwitchToRegister }: For
       return;
     }
     if (!isValidNewPassword) {
-      setMessage({ type: "error", text: "Mật khẩu mới chưa đạt yêu cầu (tối thiểu 8 ký tự, có chữ hoa và số)." });
+      setMessage({ type: "error", text: LOI_MAT_KHAU });
       return;
     }
     try {
@@ -335,7 +336,7 @@ export default function ForgotPasswordModal({ onClose, onSwitchToRegister }: For
                     type={showPassword ? "text" : "password"}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Tối thiểu 8 ký tự, có chữ hoa và số"
+                    placeholder="Tối thiểu 8 ký tự"
                     autoFocus
                     required
                   />
@@ -350,9 +351,8 @@ export default function ForgotPasswordModal({ onClose, onSwitchToRegister }: For
                 </div>
                 {/* Điều kiện mật khẩu mini */}
                 <div style={{ display: "flex", gap: "10px", marginTop: "6px", fontSize: "12px", color: "#64748b" }}>
-                  <span style={{ color: newPassword.length >= 8 ? "#16a34a" : "#94a3b8" }}>✓ 8+ ký tự</span>
-                  <span style={{ color: /[A-Z]/.test(newPassword) ? "#16a34a" : "#94a3b8" }}>✓ Chữ hoa</span>
-                  <span style={{ color: /[0-9]/.test(newPassword) ? "#16a34a" : "#94a3b8" }}>✓ Số</span>
+                  <span style={{ color: duSoKyTu(newPassword) ? "#16a34a" : "#94a3b8" }}>✓ 8+ ký tự</span>
+                  <span style={{ color: newPassword && khongQuaDai(newPassword) ? "#16a34a" : "#94a3b8" }}>✓ Tối đa 72 byte</span>
                 </div>
               </div>
             )}

@@ -1,5 +1,6 @@
 package com.realestates.backend.report.infrastructure;
 
+import com.realestates.backend.report.domain.KiemTraDauVaoBaoCao;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
 import com.realestates.backend.auth.domain.TaiKhoan;
 import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
@@ -36,7 +37,9 @@ public class PostgreSqlBaoCaoViPhamRepository implements BaoCaoViPhamRepository 
     private record TinKhoaRow(UUID chuId, String trangThai, UUID phienBanDaDuyetId) {
     }
 
-    private record AnhBangChungKhoaRow(UUID id, UUID nguoiTaiId, UUID baoCaoId, String trangThai) {
+    private record AnhBangChungKhoaRow(UUID id, UUID nguoiTaiId, UUID baoCaoId, String trangThai,
+            Instant taoLuc
+    ) {
     }
 
     private static final String SQL_DOC_CHU_TIN_KHONG_KHOA = """
@@ -233,6 +236,11 @@ public class PostgreSqlBaoCaoViPhamRepository implements BaoCaoViPhamRepository 
                             "Danh sách ảnh bằng chứng chứa ảnh không tồn tại, không ở trạng thái tạm hoặc không thuộc người gửi."
                     );
                 }
+                if (KiemTraDauVaoBaoCao.anhTamDaHetHan(row.taoLuc(), mocHienTai)) {
+                    throw new LoiNghiepVuBaoCaoException(
+                            LoaiLoiBaoCao.ANH_BANG_CHUNG_KHONG_HOP_LE,
+                            "Ảnh bằng chứng đã quá hạn 1 giờ, vui lòng tải lại.");
+                }
             }
         }
 
@@ -352,7 +360,7 @@ public class PostgreSqlBaoCaoViPhamRepository implements BaoCaoViPhamRepository 
 
     private Map<UUID, AnhBangChungKhoaRow> khoaVaDocAnhBangChung(List<UUID> orderedIds) {
         String placeholders = String.join(", ", Collections.nCopies(orderedIds.size(), "?"));
-        String sql = "SELECT id, nguoi_tai_id, bao_cao_id, trang_thai "
+        String sql = "SELECT id, nguoi_tai_id, bao_cao_id, trang_thai, tao_luc "
                 + "FROM se214.anh_bang_chung "
                 + "WHERE id IN (" + placeholders + ") "
                 + "ORDER BY id ASC "
@@ -363,7 +371,8 @@ public class PostgreSqlBaoCaoViPhamRepository implements BaoCaoViPhamRepository 
                         rs.getObject("id", UUID.class),
                         rs.getObject("nguoi_tai_id", UUID.class),
                         rs.getObject("bao_cao_id", UUID.class),
-                        rs.getString("trang_thai")
+                        rs.getString("trang_thai"),
+                        rs.getTimestamp("tao_luc").toInstant()
                 ),
                 orderedIds.toArray()
         );

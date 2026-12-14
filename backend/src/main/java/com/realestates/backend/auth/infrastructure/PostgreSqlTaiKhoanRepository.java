@@ -1,5 +1,6 @@
 package com.realestates.backend.auth.infrastructure;
 
+import com.realestates.backend.auth.application.KhoCoGiaoDich;
 import com.realestates.backend.auth.domain.TaiKhoan;
 import com.realestates.backend.auth.domain.TaiKhoanRepository;
 import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
@@ -23,7 +24,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
-public class PostgreSqlTaiKhoanRepository implements TaiKhoanRepository {
+public class PostgreSqlTaiKhoanRepository implements TaiKhoanRepository, KhoCoGiaoDich {
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -76,7 +77,7 @@ public class PostgreSqlTaiKhoanRepository implements TaiKhoanRepository {
     }
 
     @Override
-    public DataSource getDataSource() {
+    public DataSource nguonDuLieu() {
         return jdbcTemplate.getDataSource();
     }
 

@@ -1,6 +1,7 @@
 package com.realestates.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
@@ -76,6 +77,7 @@ class PostgreSqlKhoaTaiKhoanAnhHuongTests {
     private TaiKhoanSession kdv;
     private TaiKhoanSession chuBiKhoa;
     private TaiKhoanSession nguoiXem;
+    private List<UUID> tinDaAn = List.of();
 
     @BeforeEach
     void setUp() {
@@ -97,6 +99,8 @@ class PostgreSqlKhoaTaiKhoanAnhHuongTests {
 
     @AfterEach
     void tearDown() {
+        // @AfterEach chạy cả khi ca hỏng, nên tin của lớp khác luôn được trả lại.
+        khoiPhucTinDaAn();
         if (nguoiXem != null) {
             UUID nguoiXemId = nguoiXem.taiKhoan().getId();
             db.update("DELETE FROM se214.yeu_thich_tin WHERE tai_khoan_id = ?", nguoiXemId);
@@ -114,6 +118,7 @@ class PostgreSqlKhoaTaiKhoanAnhHuongTests {
         TinCho tinTuNhien = ht.taoTinDaDuyet(chuBiKhoa, kdv);
         TinCho tinChuKhac = ht.taoTinDaDuyet(nguoiXem, kdv);
         List<TinCho> tinCuaChuBiKhoa = List.of(tinCongKhai, tinSuaChoDuyet, tinTuNhien);
+        anTinNgoaiCa();
 
         Instant hanGoi = Instant.now().plus(Duration.ofDays(7));
         UUID goiDangChayId = ht.taoGoi(tinCongKhai.tinId(), "dang_hoat_dong", hanGoi, "7 days");
@@ -313,6 +318,45 @@ class PostgreSqlKhoaTaiKhoanAnhHuongTests {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.maLoi").value("TAI_KHOAN_BI_KHOA"));
         kiemTraChanGhi(tinCongKhai, csrfChu, 403, "TAI_KHOAN_BI_KHOA");
+    }
+
+    @Test
+    void tinCuaLopKhacDuocTraLaiKeCaKhiCaHong() {
+        TaiKhoanSession chuDocLap = ht.taoTaiKhoan(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID tinDocLap = ht.taoTinDaDuyet(chuDocLap, kdv).tinId();
+
+        assertThatThrownBy(() -> {
+            try {
+                anTinNgoaiCa();
+                assertThat(trangThaiTin(tinDocLap)).isEqualTo("cho_kiem_duyet");
+                throw new IllegalStateException("ca chính hỏng");
+            } finally {
+                khoiPhucTinDaAn();
+            }
+        }).hasMessage("ca chính hỏng");
+
+        assertThat(trangThaiTin(tinDocLap)).isEqualTo("da_duyet");
+    }
+
+    /**
+     * Gợi ý chỉ lấy 20 tin, xếp theo khoảng cách trước, còn các lớp kiểm thử dùng chung cơ sở dữ liệu:
+     * tạm ẩn tin do lớp khác để lại để kết quả không phụ thuộc thứ tự chạy lớp. Ghi đúng các dòng đã đổi.
+     */
+    private void anTinNgoaiCa() {
+        tinDaAn = db.queryForList(
+                "UPDATE se214.tin_bat_dong_san SET trang_thai = 'cho_kiem_duyet' "
+                        + "WHERE trang_thai = 'da_duyet' AND chu_id NOT IN (?, ?) RETURNING id",
+                UUID.class, chuBiKhoa.taiKhoan().getId(), nguoiXem.taiKhoan().getId());
+    }
+
+    private void khoiPhucTinDaAn() {
+        tinDaAn.forEach(id -> db.update(
+                "UPDATE se214.tin_bat_dong_san SET trang_thai = 'da_duyet' WHERE id = ?", id));
+        tinDaAn = List.of();
+    }
+
+    private String trangThaiTin(UUID tinId) {
+        return db.queryForObject("SELECT trang_thai FROM se214.tin_bat_dong_san WHERE id = ?", String.class, tinId);
     }
 
     private Cookie cookie(TaiKhoanSession session) {

@@ -426,10 +426,12 @@ class PostgreSqlKiemDuyetBaoCaoTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(tinDaXoa.tinId().toString()))
                 .andExpect(jsonPath("$.trangThai").value("da_xoa"));
+        // N08: danh sách của chủ tin giữ cả tin đã xóa (chỉ đọc) bên cạnh tin bị gỡ.
         mvc.perform(get("/api/me/listings").cookie(cookie(chu)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value(tin.tinId().toString()));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[?(@.id == '" + tin.tinId() + "')].trangThai").value("bi_go_vi_pham"))
+                .andExpect(jsonPath("$[?(@.id == '" + tinDaXoa.tinId() + "')].trangThai").value("da_xoa"));
     }
 
     private void kiemTraChiTiet(TinCho tin, UUID baoCao, String trangThaiTin) throws Exception {

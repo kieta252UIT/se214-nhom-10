@@ -106,7 +106,7 @@ class KiemDuyetBaoCaoInMemoryApiTests {
         tinDangRepository = new InMemoryTinDangRepository(anhTinRepository);
         goiDayTinRepository = new InMemoryGoiDayTinRepository();
         quanTriTaiKhoanRepository = new InMemoryQuanTriTaiKhoanRepository(taiKhoanRepository);
-        baoCaoRepository = new InMemoryBaoCaoViPhamRepository(tinDangRepository);
+        baoCaoRepository = new InMemoryBaoCaoViPhamRepository(tinDangRepository, quanTriTaiKhoanRepository);
         kiemDuyetBaoCaoRepository = new InMemoryKiemDuyetBaoCaoRepository(
                 baoCaoRepository,
                 tinDangRepository,
@@ -184,6 +184,7 @@ class KiemDuyetBaoCaoInMemoryApiTests {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
                 .andExpect(jsonPath("$.id").value(baoCaoId))
+                .andExpect(jsonPath("$.chuTinId").value(chu.taiKhoanId().toString()))
                 .andExpect(jsonPath("$.phienBanDaDuyetId").value(tin.phienBanDaDuyetId().toString()))
                 .andExpect(jsonPath("$.phienBanDaDuyetGanNhat.id").value(tin.phienBanDaDuyetId().toString()))
                 .andReturn();

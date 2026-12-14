@@ -838,8 +838,8 @@ public class PostgreSqlTinDangRepository implements TinDangRepository {
         if (chuId == null) {
             return List.of();
         }
+        // Chủ tin đọc được cả tin đã xóa/bị gỡ (AC-04.3, chỉ đọc); PUT/DELETE vẫn bị chặn ở QuyTacQuanLyTin.
         String sql = SELECT_TIN_CUA_CHU + """
-                  AND t.trang_thai <> 'da_xoa'
                 ORDER BY t.ngay_dang DESC, t.id DESC
                 """;
         return jdbcTemplate.query(sql, this::anhXaTinCuaToi, chuId);

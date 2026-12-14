@@ -89,4 +89,14 @@ class ApiContractAndSecurityTest {
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
     }
+
+    @Test
+    @DisplayName("CONTRACT-S2: route thông báo và ảnh bằng chứng có thật dưới /api, khách bị chặn 401")
+    void routeThongBaoVaAnhBangChungCoThat() throws Exception {
+        getMockMvc().perform(get("/api/me/notifications"))
+                .andExpect(status().isUnauthorized());
+        getMockMvc().perform(get("/api/report-images/00000000-0000-4000-8000-000000000000/content"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.thongDiep").value(org.hamcrest.Matchers.not("Endpoint API khong ton tai.")));
+    }
 }

@@ -154,6 +154,11 @@ export function HomePage() {
   // State kết nối API Gợi ý (FR-03 / UC-03)
   const [recommendations, setRecommendations] = useState<GoiYResponse | null>(null);
   const [loadingRecommendations, setLoadingRecommendations] = useState(true);
+  const [loiGoiY, setLoiGoiY] = useState(false);
+  const [luotTaiGoiY, setLuotTaiGoiY] = useState(0);
+  const [dangTaiYeuThich, setDangTaiYeuThich] = useState(false);
+  const [loiYeuThich, setLoiYeuThich] = useState(false);
+  const [luotTaiYeuThich, setLuotTaiYeuThich] = useState(0);
   const [userCoords, setUserCoords] = useState<{ viDo: number; kinhDo: number } | null>(null);
 
   const filterCardRef = useRef<HTMLElement>(null);
@@ -213,6 +218,7 @@ export function HomePage() {
 
     const fetchGoiY = async (coords?: { viDo: number; kinhDo: number }) => {
       setLoadingRecommendations(true);
+      setLoiGoiY(false);
       try {
         const queryParams = {
           viDo: coords?.viDo,
@@ -225,6 +231,7 @@ export function HomePage() {
         }
       } catch (err) {
         console.warn("Không thể tải danh sách gợi ý từ API:", err);
+        if (isMounted) setLoiGoiY(true);
       } finally {
         if (isMounted) {
           setLoadingRecommendations(false);
@@ -258,13 +265,16 @@ export function HomePage() {
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, user?.id]);
+  }, [isAuthenticated, user?.id, luotTaiGoiY]);
 
   useEffect(() => {
     let isMounted = true;
     setLiked([]);
+    setDangTaiYeuThich(false);
+    setLoiYeuThich(false);
     if (!isAuthenticated || !isUser || !user?.emailDaXacMinh) return;
 
+    setDangTaiYeuThich(true);
     favoriteService
       .getAllFavoriteIds()
       .then((favoriteIds) => {
@@ -272,12 +282,16 @@ export function HomePage() {
       })
       .catch((error) => {
         console.warn("Không thể tải danh sách tin yêu thích:", error);
+        if (isMounted) setLoiYeuThich(true);
+      })
+      .finally(() => {
+        if (isMounted) setDangTaiYeuThich(false);
       });
 
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, isUser, user?.emailDaXacMinh, user?.id]);
+  }, [isAuthenticated, isUser, user?.emailDaXacMinh, user?.id, luotTaiYeuThich]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -484,6 +498,13 @@ export function HomePage() {
         </section>
       </section>
 
+      {loiYeuThich && (
+        <div className="home-empty-notice" role="alert">
+          <p>Chưa đọc được danh sách tin đã lưu.</p>
+          <button type="button" onClick={() => setLuotTaiYeuThich((luot) => luot + 1)}>Thử lại</button>
+        </div>
+      )}
+
       {/* 2. Danh mục loại bất động sản */}
       <section className="home-section">
         <p className="home-eyebrow">Khám phá</p>
@@ -547,7 +568,7 @@ export function HomePage() {
                         type="button"
                         className={liked.includes(item.tinId) ? "liked" : ""}
                         onClick={() => toggleLiked(item.tinId)}
-                        disabled={togglingFavoriteIds.includes(item.tinId)}
+                        disabled={dangTaiYeuThich || loiYeuThich || togglingFavoriteIds.includes(item.tinId)}
                         aria-pressed={liked.includes(item.tinId)}
                         aria-label="Yêu thích"
                       >
@@ -653,7 +674,7 @@ export function HomePage() {
                           type="button"
                           className={liked.includes(item.tinId) ? "liked" : ""}
                           onClick={() => toggleLiked(item.tinId)}
-                          disabled={togglingFavoriteIds.includes(item.tinId)}
+                          disabled={dangTaiYeuThich || loiYeuThich || togglingFavoriteIds.includes(item.tinId)}
                           aria-pressed={liked.includes(item.tinId)}
                           aria-label="Yêu thích"
                         >
@@ -690,6 +711,13 @@ export function HomePage() {
                   </article>
                 );
               })
+            ) : loiGoiY ? (
+              <div className="home-empty-notice" role="alert">
+                <p>Không tải được danh sách gợi ý.</p>
+                <button type="button" onClick={() => setLuotTaiGoiY((luot) => luot + 1)}>
+                  Thử lại
+                </button>
+              </div>
             ) : (
               /* Fallback hoặc Empty State */
               <div className="home-empty-notice">

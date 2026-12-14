@@ -352,7 +352,8 @@
 }
 
 .mp-status.hidden,
-.mp-status.sold {
+.mp-status.sold,
+.mp-status.deleted {
   background: #e8edf0;
   color: #5c6973;
 }

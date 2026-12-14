@@ -512,6 +512,52 @@ class QuanLyTinApiTests {
                 .andExpect(jsonPath("$[0].anhDaiDienUrl").isNotEmpty());
     }
 
+    @Test
+    @DisplayName("N08 / AC-04.3: chủ tin đọc được tin đã xóa và bị gỡ ở chế độ chỉ đọc; người khác và khách không đọc được")
+    void chuTinDocDuocTinDaXoaVaBiGo() throws Exception {
+        Fixture chu = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG);
+        Fixture nguoiKhac = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG);
+
+        for (String trangThai : List.of("da_xoa", "bi_go_vi_pham")) {
+            TinDaTao tin = taoTinDaDuyet(chu, "tao-n08-" + trangThai);
+            tinDangRepository.datTrangThaiTinChoTest(tin.tinId(), trangThai, tin.phienBanId());
+
+            mockMvc.perform(yeuCauDocTinCuaToi(chu.rawSessionCookie(), ""))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[?(@.id == '" + tin.tinId() + "')].trangThai").value(trangThai));
+            mockMvc.perform(yeuCauDocTinCuaToi(chu.rawSessionCookie(), "/" + tin.tinId()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.trangThai").value(trangThai));
+
+            mockMvc.perform(yeuCauDocTinCuaToi(nguoiKhac.rawSessionCookie(), ""))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(0));
+            mockMvc.perform(yeuCauDocTinCuaToi(nguoiKhac.rawSessionCookie(), "/" + tin.tinId()))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(yeuCauDocTinCuaToi(null, "/" + tin.tinId()))
+                    .andExpect(status().isUnauthorized());
+
+            // Không có đường khôi phục: sửa và xóa tiếp đều bị từ chối.
+            mockMvc.perform(yeuCauSua(chu.rawSessionCookie(), tin.tinId(), "sua-n08-" + trangThai, "\"0\"",
+                            payloadSua(tin, "Thử khôi phục", List.of(tin.anhId()))))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.maLoi").value("TRANG_THAI_KHONG_HOP_LE"));
+            mockMvc.perform(yeuCauXoa(chu.rawSessionCookie(), tin.tinId(), "xoa-n08-" + trangThai, "\"0\""))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.maLoi").value("TRANG_THAI_KHONG_HOP_LE"));
+        }
+    }
+
+    private MockHttpServletRequestBuilder yeuCauDocTinCuaToi(String rawSessionCookie, String duoi) {
+        MockHttpServletRequestBuilder yeuCau =
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/me/listings" + duoi)
+                        .header(HttpHeaders.ORIGIN, ORIGIN)
+                        .accept(MediaType.APPLICATION_JSON);
+        return rawSessionCookie == null
+                ? yeuCau
+                : yeuCau.cookie(new Cookie(cookieConfig.getSessionCookieName(), rawSessionCookie));
+    }
+
     private static AuthSessionCookieConfig taoCookieConfig() {
         AuthSessionCookieConfig config = new AuthSessionCookieConfig();
         ReflectionTestUtils.setField(config, "cookieSecure", true);

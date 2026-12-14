@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useLocation, useNavigate, Link } from "react-router";
 import { authApi } from "@/lib/auth";
 import { useAuthStore } from "@/stores/useAuthStore";
@@ -36,11 +36,14 @@ export function VerifyEmailPage() {
   const [verifySuccess, setVerifySuccess] = useState(false);
   const [message, setMessage] = useState<{ type: "error" | "success"; text: string } | null>(null);
 
+  // Mã trong liên kết chỉ dùng được một lần, nên mỗi mã chỉ được gửi một lần dù effect chạy lại (StrictMode).
+  const maDaGui = useRef("");
+
   // Tự động kích hoạt xác minh khi URL có tokenHash
   useEffect(() => {
-    if (!tokenHashParam) return;
+    if (!tokenHashParam || maDaGui.current === tokenHashParam) return;
+    maDaGui.current = tokenHashParam;
 
-    let isMounted = true;
     const executeVerify = async () => {
       try {
         setVerifying(true);
@@ -49,47 +52,37 @@ export function VerifyEmailPage() {
         // Gọi API hoàn tất xác minh (POST /api/auth/email/verify)
         const result = await authApi.verifyEmail(tokenHashParam);
 
-        if (isMounted) {
-          const isSuccess = result.trangThai === "da_xac_minh" || result.thanhCong === true;
-          if (isSuccess) {
-            // Backend đã thu hồi phiên hiện tại trên browser (nếu có) và yêu cầu đăng nhập lại (canDangNhapLai = true)
-            useAuthStore.getState().clearAuth();
-            setVerifySuccess(true);
-            toast.success(
-              result.thongDiep || "Xác minh email thành công! Tài khoản của bạn đã được kích hoạt.",
-              "Xác minh thành công"
-            );
-            setMessage({
-              type: "success",
-              text: result.thongDiep || "Xác minh email thành công! Tài khoản của bạn đã được kích hoạt.",
-            });
-          } else {
-            setMessage({
-              type: "error",
-              text: result.thongDiep || "Liên kết xác minh không hợp lệ hoặc đã hết hạn.",
-            });
-          }
-        }
-      } catch (err: unknown) {
-        if (isMounted) {
-          const errObj = err as { message?: string; thongDiep?: string };
+        const isSuccess = result.trangThai === "da_xac_minh" || result.thanhCong === true;
+        if (isSuccess) {
+          // Backend đã thu hồi phiên hiện tại trên browser (nếu có) và yêu cầu đăng nhập lại (canDangNhapLai = true)
+          useAuthStore.getState().clearAuth();
+          setVerifySuccess(true);
+          toast.success(
+            result.thongDiep || "Xác minh email thành công! Tài khoản của bạn đã được kích hoạt.",
+            "Xác minh thành công"
+          );
+          setMessage({
+            type: "success",
+            text: result.thongDiep || "Xác minh email thành công! Tài khoản của bạn đã được kích hoạt.",
+          });
+        } else {
           setMessage({
             type: "error",
-            text: errObj?.message || errObj?.thongDiep || "Liên kết xác minh không hợp lệ hoặc đã hết hạn.",
+            text: result.thongDiep || "Liên kết xác minh không hợp lệ hoặc đã hết hạn.",
           });
         }
+      } catch (err: unknown) {
+        const errObj = err as { message?: string; thongDiep?: string };
+        setMessage({
+          type: "error",
+          text: errObj?.message || errObj?.thongDiep || "Liên kết xác minh không hợp lệ hoặc đã hết hạn.",
+        });
       } finally {
-        if (isMounted) {
-          setVerifying(false);
-        }
+        setVerifying(false);
       }
     };
 
     executeVerify();
-
-    return () => {
-      isMounted = false;
-    };
   }, [tokenHashParam]);
 
   // Xác minh bằng mã OTP 6 chữ số (POST /api/auth/email/verify)

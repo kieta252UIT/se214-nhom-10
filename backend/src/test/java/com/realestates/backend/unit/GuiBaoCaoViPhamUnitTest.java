@@ -73,6 +73,17 @@ class GuiBaoCaoViPhamUnitTest {
     }
 
     @Test
+    @DisplayName("TS2-03: lý do tối đa 200 ký tự và mô tả tối đa 1.000 ký tự, tính sau khi trim")
+    void kiemTraBienDoDaiLyDoVaMoTa() {
+        assertThat(KiemTraDauVaoBaoCao.kiemTra(Map.of("lyDo", " " + "a".repeat(200) + " ")).hopLe()).isTrue();
+        assertThat(KiemTraDauVaoBaoCao.kiemTra(Map.of("lyDo", "a".repeat(201))).hopLe()).isFalse();
+        assertThat(KiemTraDauVaoBaoCao.kiemTra(
+                Map.of("lyDo", "Tin giả", "moTa", " " + "b".repeat(1000) + " ")).hopLe()).isTrue();
+        assertThat(KiemTraDauVaoBaoCao.kiemTra(
+                Map.of("lyDo", "Tin giả", "moTa", "b".repeat(1001))).hopLe()).isFalse();
+    }
+
+    @Test
     @DisplayName("KV-BC-01 & KV-BC-02: Biên 5 báo cáo và cửa sổ 24 giờ trượt đóng [t0 - 24h, t0]")
     void kiemTraBien24GioVaHanMuc5() {
         assertThat(QuyTacGuiBaoCaoViPham.daDatGioiHan24Gio(4)).isFalse();

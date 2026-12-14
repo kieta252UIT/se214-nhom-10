@@ -16,6 +16,10 @@ https://localhost {
 			header_up X-Forwarded-Proto {scheme}
 			header_up X-Forwarded-Host {host}
 			header_up X-Forwarded-Port 443
+			# Giữ sẵn kết nối tới backend: mặc định 32 làm nhiều người dùng cùng lúc bị 502 (đo NFR-01).
+			transport http {
+				keepalive_idle_conns_per_host 256
+			}
 		}
 	}
 

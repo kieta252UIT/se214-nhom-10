@@ -2,6 +2,9 @@ package com.realestates.backend.report;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,11 +31,22 @@ import com.realestates.backend.listing.domain.TinDangRepository.DuLieuXoaTin;
 import com.realestates.backend.listing.dto.TinGhiKetQua;
 import com.realestates.backend.listing.exception.ListingExceptionHandler;
 import com.realestates.backend.listing.infrastructure.InMemoryAnhTinRepository;
+import com.realestates.backend.listing.infrastructure.InMemoryAnhStorageAdapter;
 import com.realestates.backend.listing.infrastructure.InMemoryTinDangRepository;
 import com.realestates.backend.listing.infrastructure.MacDinhBanDoAdapter;
 import com.realestates.backend.report.application.GuiBaoCaoViPhamService;
+import com.realestates.backend.notification.application.ThongBaoService;
+import com.realestates.backend.notification.controller.ThongBaoController;
+import com.realestates.backend.notification.dto.ThongBao;
+import com.realestates.backend.notification.infrastructure.InMemoryThongBaoRepository;
+import com.realestates.backend.report.application.AnhBangChungService;
+import com.realestates.backend.report.application.AnhBangChungStorage;
+import com.realestates.backend.report.controller.AnhBangChungController;
 import com.realestates.backend.report.controller.BaoCaoViPhamController;
 import com.realestates.backend.report.exception.ReportExceptionHandler;
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository.YeuCauKhoaRow;
+import com.realestates.backend.admin.infrastructure.InMemoryQuanTriTaiKhoanRepository;
 import com.realestates.backend.report.infrastructure.InMemoryBaoCaoViPhamRepository;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +54,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,9 +73,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
 
@@ -79,11 +96,13 @@ class GuiBaoCaoViPhamApiTests {
     private final AtomicReference<UUID> tinChuaThayKhiDocSoBo = new AtomicReference<>();
     private final List<Set<UUID>> taiKhoanKhoaMoiLanGhi = new ArrayList<>();
     private InMemoryTinDangRepository tinDangRepository;
+    private InMemoryQuanTriTaiKhoanRepository quanTriRepository;
     private InMemoryBaoCaoViPhamRepository baoCaoRepository;
     private TinDangService tinDangService;
     private QuanLyTinService quanLyTinService;
     private GuiBaoCaoViPhamService guiBaoCaoService;
     private MockMvc mockMvc;
+    private InMemoryThongBaoRepository thongBaoRepository;
 
     @BeforeEach
     void setUp() {
@@ -99,7 +118,8 @@ class GuiBaoCaoViPhamApiTests {
         );
         anhTinRepository = new InMemoryAnhTinRepository();
         tinDangRepository = new InMemoryTinDangRepository(anhTinRepository);
-        baoCaoRepository = new InMemoryBaoCaoViPhamRepository(tinDangRepository) {
+        quanTriRepository = new InMemoryQuanTriTaiKhoanRepository(taiKhoanRepository);
+        baoCaoRepository = new InMemoryBaoCaoViPhamRepository(tinDangRepository, quanTriRepository) {
             @Override
             public Optional<UUID> docChuTinKhongKhoa(UUID tinId) {
                 UUID tinChuaThay = tinChuaThayKhiDocSoBo.get();
@@ -133,8 +153,12 @@ class GuiBaoCaoViPhamApiTests {
                 baoCaoRepository,
                 fixedClock
         );
+        thongBaoRepository = new InMemoryThongBaoRepository();
         mockMvc = MockMvcBuilders.standaloneSetup(
-                        new BaoCaoViPhamController(guiBaoCaoService, cookieConfig, new ObjectMapper()))
+                        new BaoCaoViPhamController(guiBaoCaoService, cookieConfig, new ObjectMapper()),
+                        new AnhBangChungController(new AnhBangChungService(permissionAndCsrfService, baoCaoRepository,
+                                new AnhBangChungStorage(new InMemoryAnhStorageAdapter())), cookieConfig),
+                        new ThongBaoController(new ThongBaoService(permissionAndCsrfService, thongBaoRepository), cookieConfig))
                 .setControllerAdvice(
                         new AuthSessionSecurityExceptionHandler(),
                         new AuthExceptionHandler(),
@@ -144,6 +168,186 @@ class GuiBaoCaoViPhamApiTests {
                 )
                 .addFilters(new CsrfAndOriginProtectionFilter(permissionAndCsrfService, cookieConfig))
                 .build();
+    }
+
+    @Test
+    void thongBaoChiTraCuaPhienHienTaiVaPhanTrangMoiNhatTruoc() throws Exception {
+        Fixture a = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture b = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        thongBaoRepository.luu(a.taiKhoanId(), new ThongBao(UUID.randomUUID(), UUID.randomUUID(),
+                "bao_cao_bac_bo", "Báo cáo cũ", "Thông báo A cũ", true, T0.minusSeconds(60)));
+        thongBaoRepository.luu(a.taiKhoanId(), new ThongBao(UUID.randomUUID(), UUID.randomUUID(),
+                "bao_cao_xac_nhan", "Báo cáo mới", "Thông báo A mới", false, T0));
+        thongBaoRepository.luu(b.taiKhoanId(), new ThongBao(UUID.randomUUID(), UUID.randomUUID(),
+                "bao_cao_dong_tin_xoa", "Thông báo riêng B", "Chỉ B đọc được", false, T0.plusSeconds(60)));
+
+        mockMvc.perform(yeuCauThongBao(a).param("kichThuoc", "1").param("nguoiNhanId", b.taiKhoanId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE))
+                .andExpect(jsonPath("$.noiDung.length()").value(1))
+                .andExpect(jsonPath("$.noiDung[0].tieuDe").value("Báo cáo mới"))
+                .andExpect(jsonPath("$.noiDung[0].taoLuc").value(T0.toString()))
+                .andExpect(jsonPath("$.noiDung[0].nguoiNhanId").doesNotExist())
+                .andExpect(jsonPath("$.coTrangTiep").value(true));
+        mockMvc.perform(yeuCauThongBao(a).param("kichThuoc", "1").param("trang", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.noiDung.length()").value(1))
+                .andExpect(jsonPath("$.noiDung[0].tieuDe").value("Báo cáo cũ"))
+                .andExpect(jsonPath("$.coTrangTiep").value(false));
+        mockMvc.perform(yeuCauThongBao(b))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.noiDung.length()").value(1))
+                .andExpect(jsonPath("$.noiDung[0].tieuDe").value("Thông báo riêng B"));
+        mockMvc.perform(yeuCauThongBao(a).param("trang", "100"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.noiDung").isEmpty());
+        mockMvc.perform(yeuCauThongBao(a).param("kichThuoc", "51"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+    }
+
+    @Test
+    void thongBaoYeuCauPhienNguoiDungHoatDongDaXacMinh() throws Exception {
+        mockMvc.perform(get("/api/me/notifications"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.maLoi").value("CHUA_DANG_NHAP"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE));
+        for (VaiTroTaiKhoan vaiTro : List.of(VaiTroTaiKhoan.KIEM_DUYET_VIEN, VaiTroTaiKhoan.QUAN_TRI_VIEN)) {
+            Fixture staff = taoNguoiDung(vaiTro, TrangThaiTaiKhoan.HOAT_DONG, true);
+            mockMvc.perform(yeuCauThongBao(staff).param("trang", "-1"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        }
+        Fixture biKhoa = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.BI_KHOA, true);
+        mockMvc.perform(yeuCauThongBao(biKhoa))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.maLoi").value("TAI_KHOAN_BI_KHOA"));
+        Fixture chuaXacMinh = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, false);
+        mockMvc.perform(yeuCauThongBao(chuaXacMinh))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.maLoi").value("EMAIL_CHUA_XAC_MINH"));
+    }
+
+    private MockHttpServletRequestBuilder yeuCauThongBao(Fixture nguoiNhan) {
+        return get("/api/me/notifications")
+                .cookie(new Cookie(cookieConfig.getSessionCookieName(), nguoiNhan.rawSessionCookie()));
+    }
+
+    @Test
+    void taiGanVaDocAnhRieng() throws Exception {
+        Fixture chu = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture gui = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture kdv = taoNguoiDung(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture admin = taoNguoiDung(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture chuaXacMinh = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, false);
+        Fixture biKhoa = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.BI_KHOA, true);
+        TinDaTao tin = taoTinCongKhai(chu, "anh-bang-chung");
+        byte[] webp = Base64.getDecoder().decode("UklGRiAAAABXRUJQVlA4TBQAAAAvAAAAAAdQgVQIIAAKmv7HiIj+Bw==");
+        var tep = new MockMultipartFile("tep", "anh.webp", "image/webp", webp);
+
+        mockMvc.perform(multipart("/api/report-images").file(tep))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.maLoi").value("CSRF_KHONG_HOP_LE"));
+        String anonCsrf = sessionLifecycleAdapter.issueAnonymousCsrfToken();
+        mockMvc.perform(multipart("/api/report-images").file(tep)
+                        .header(HttpHeaders.ORIGIN, ORIGIN).header("X-CSRF-Token", anonCsrf)
+                        .cookie(new Cookie(cookieConfig.getCsrfCookieName(), anonCsrf)))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.maLoi").value("CHUA_DANG_NHAP"));
+        for (Fixture fixture : List.of(kdv, admin, chuaXacMinh, biKhoa)) {
+            mockMvc.perform(taiAnh(fixture, tep)).andExpect(status().isForbidden());
+        }
+        mockMvc.perform(taiAnh(gui, new MockMultipartFile("tep", "anh.webp", "application/pdf", webp)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        mockMvc.perform(taiAnh(gui, new MockMultipartFile("tep", "giamao.webp", "image/webp",
+                        "%PDF-1.4".getBytes(StandardCharsets.US_ASCII))))
+                .andExpect(status().isBadRequest());
+
+        String response = mockMvc.perform(taiAnh(gui, tep))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE))
+                .andExpect(jsonPath("$.trangThai").value("tam"))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(response, "$.id");
+        String url = JsonPath.read(response, "$.duongDanDoc");
+        assertThat(url).isEqualTo("/api/report-images/" + id + "/content");
+        mockMvc.perform(docAnh(url, gui)).andExpect(status().isOk()).andExpect(content().bytes(webp));
+        for (Fixture fixture : List.of(chu, kdv, admin, biKhoa, chuaXacMinh)) {
+            kiemTraAnhKhongTimThay(docAnh(url, fixture));
+        }
+        kiemTraAnhKhongTimThay(get(url));
+        kiemTraAnhKhongTimThay(docAnh("/api/report-images/" + UUID.randomUUID() + "/content", gui));
+
+        mockMvc.perform(yeuCauBaoCao(gui.rawSessionCookie(), tin.tinId(), "report-with-webp",
+                        Map.of("lyDo", "Thông tin sai lệch", "anhIds", List.of(id))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.anhIds[0]").value(id));
+        assertThat(baoCaoRepository.timAnhBangChungChoTest(UUID.fromString(id))).get()
+                .extracting(InMemoryBaoCaoViPhamRepository.AnhBangChungLuuTru::trangThai).isEqualTo("da_gan");
+        mockMvc.perform(docAnh(url, gui)).andExpect(status().isOk()).andExpect(content().bytes(webp));
+        mockMvc.perform(docAnh(url, kdv)).andExpect(status().isOk())
+                .andExpect(content().contentType("image/webp"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE));
+        kiemTraAnhKhongTimThay(docAnh(url, chu));
+        kiemTraAnhKhongTimThay(docAnh(url, admin));
+    }
+
+    @Test
+    void adminChiDocAnhThuocCanCuPhieuKhoaDaXacNhan() throws Exception {
+        Fixture chu = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture gui = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture kdv = taoNguoiDung(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture admin = taoNguoiDung(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG, true);
+        byte[] webp = Base64.getDecoder().decode("UklGRiAAAABXRUJQVlA4TBQAAAAvAAAAAAdQgVQIIAAKmv7HiIj+Bw==");
+        var tep = new MockMultipartFile("tep", "anh.webp", "image/webp", webp);
+        List<String> urls = new ArrayList<>();
+        List<UUID> baoCaoIds = new ArrayList<>();
+        for (String ma : List.of("can-cu", "ngoai-can-cu")) {
+            TinDaTao tin = taoTinCongKhai(chu, "admin-anh-" + ma);
+            String response = mockMvc.perform(taiAnh(gui, tep)).andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            String anhId = JsonPath.read(response, "$.id");
+            urls.add(JsonPath.read(response, "$.duongDanDoc"));
+            mockMvc.perform(yeuCauBaoCao(gui.rawSessionCookie(), tin.tinId(), "admin-anh-" + ma,
+                            Map.of("lyDo", "Thông tin sai lệch", "anhIds", List.of(anhId))))
+                    .andExpect(status().isCreated());
+            baoCaoIds.add(baoCaoRepository.timAnhBangChungChoTest(UUID.fromString(anhId)).orElseThrow().baoCaoId());
+        }
+        quanTriRepository.taoYeuCauKhoaTrongGiaoDich(new YeuCauKhoaRow(
+                UUID.randomUUID(), chu.taiKhoanId(), kdv.taiKhoanId(), QuanTriTaiKhoanRepository.YEU_CAU_CHO_ADMIN,
+                "Vi phạm nhiều lần", "{\"baoCaoIds\":[\"" + baoCaoIds.get(0) + "\"]}", T0, null, null, null));
+        // Nằm trong phiếu nhưng báo cáo chưa được xác nhận thì vẫn không đọc được.
+        kiemTraAnhKhongTimThay(docAnh(urls.get(0), admin));
+
+        baoCaoIds.forEach(this::xacNhanBaoCao);
+
+        mockMvc.perform(docAnh(urls.get(0), admin)).andExpect(status().isOk()).andExpect(content().bytes(webp));
+        kiemTraAnhKhongTimThay(docAnh(urls.get(0), chu));
+        kiemTraAnhKhongTimThay(docAnh(urls.get(1), admin));
+    }
+
+    private void xacNhanBaoCao(UUID id) {
+        var cu = baoCaoRepository.timBaoCaoTheoId(id).orElseThrow();
+        baoCaoRepository.capNhatBaoCao(new InMemoryBaoCaoViPhamRepository.BaoCaoLuuTru(
+                cu.id(), cu.tinId(), cu.nguoiGuiId(), cu.phienBanThamChieuId(), cu.lyDo(), cu.moTa(), "da_xac_nhan",
+                cu.guiLuc(), cu.lyDoDong(), cu.dongLuc(), cu.phienBanKetLuanId(), cu.nguoiXuLyId(), cu.xuLyLuc(),
+                cu.lyDoQuyetDinh()));
+    }
+
+    private MockMultipartHttpServletRequestBuilder taiAnh(Fixture fixture, MockMultipartFile tep) {
+        String csrf = sessionLifecycleAdapter.issueSessionCsrfToken(fixture.rawSessionCookie());
+        return multipart("/api/report-images").file(tep)
+                .header(HttpHeaders.ORIGIN, ORIGIN)
+                .header("X-CSRF-Token", csrf)
+                .cookie(new Cookie(cookieConfig.getSessionCookieName(), fixture.rawSessionCookie()),
+                        new Cookie(cookieConfig.getCsrfCookieName(), csrf));
+    }
+
+    private MockHttpServletRequestBuilder docAnh(String url, Fixture fixture) {
+        return get(url).cookie(new Cookie(cookieConfig.getSessionCookieName(), fixture.rawSessionCookie()));
+    }
+
+    private void kiemTraAnhKhongTimThay(MockHttpServletRequestBuilder request) throws Exception {
+        mockMvc.perform(request).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_TIM_THAY"))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE));
     }
 
     @Test

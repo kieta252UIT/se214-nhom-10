@@ -7,6 +7,7 @@ import { setCsrfToken } from "@/services/api";
 import { toast } from "@/stores/useToastStore";
 import { EyeIcon, EyeOffIcon } from "@/components/auth/AuthIcons";
 import "@/pages/public/property-detail-page.css";
+import { LOI_MAT_KHAU, matKhauHopLe } from "@/utils/matKhau";
 
 function parseResetError(err: unknown, fallback: string): string {
   const errObj = err as {
@@ -52,10 +53,7 @@ export function ChangePasswordPage() {
     text: string;
   } | null>(null);
 
-  const isValidNewPassword =
-    newPassword.length >= 8 &&
-    /[A-Z]/.test(newPassword) &&
-    /[0-9]/.test(newPassword);
+  const isValidNewPassword = matKhauHopLe(newPassword);
 
   const handleRequestOtp = async (e?: FormEvent) => {
     if (e) e.preventDefault();
@@ -113,7 +111,7 @@ export function ChangePasswordPage() {
     if (!isValidNewPassword) {
       setFeedback({
         type: "error",
-        text: "Mật khẩu mới cần tối thiểu 8 ký tự, bao gồm ít nhất 1 chữ in hoa và 1 chữ số.",
+        text: LOI_MAT_KHAU,
       });
       return;
     }
@@ -315,7 +313,7 @@ export function ChangePasswordPage() {
                   <input
                     id="cp-new-pass"
                     type={showNewPassword ? "text" : "password"}
-                    placeholder="Tối thiểu 8 ký tự, có chữ hoa và chữ số"
+                    placeholder="Tối thiểu 8 ký tự"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     style={{
