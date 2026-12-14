@@ -78,6 +78,7 @@ export interface BaoCaoChoKdvResponse {
   phienBanDaDuyetId: string | null;
   phienBanDaDuyetGanNhat: PhienBanNoiDungBaoCao | null;
   anhBangChung: AnhBangChungHienThi[];
+  chuTinId: string;
 }
 
 export interface QuyetDinhBaoCaoPayload {

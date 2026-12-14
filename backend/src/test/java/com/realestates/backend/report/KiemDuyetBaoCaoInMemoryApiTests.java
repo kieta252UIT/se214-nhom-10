@@ -184,6 +184,7 @@ class KiemDuyetBaoCaoInMemoryApiTests {
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ETAG, "\"0\""))
                 .andExpect(jsonPath("$.id").value(baoCaoId))
+                .andExpect(jsonPath("$.chuTinId").value(chu.taiKhoanId().toString()))
                 .andExpect(jsonPath("$.phienBanDaDuyetId").value(tin.phienBanDaDuyetId().toString()))
                 .andExpect(jsonPath("$.phienBanDaDuyetGanNhat.id").value(tin.phienBanDaDuyetId().toString()))
                 .andReturn();

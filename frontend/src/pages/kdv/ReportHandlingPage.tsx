@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/stores/useToastStore";
+import { LockProposalForm } from "@/components/kdv/LockProposalForm";
 import type { ApiErrorResponse } from "@/types/api";
 import {
   getModerationReportDetail,
@@ -550,6 +551,7 @@ export function ReportHandlingPage() {
                     }}
                   >
                     Chủ tin đã đủ điều kiện đề xuất khóa tài khoản theo chính sách vi phạm.
+                    <LockProposalForm key={detail.chuTinId} accountId={detail.chuTinId} />
                   </div>
                 )}
 

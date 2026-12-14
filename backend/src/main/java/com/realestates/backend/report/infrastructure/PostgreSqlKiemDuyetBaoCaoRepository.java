@@ -80,7 +80,8 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
             String khuVuc,
             BigDecimal viDo,
             BigDecimal kinhDo,
-            Timestamp taoLucBan
+            Timestamp taoLucBan,
+            UUID chuTinId
     ) {
     }
 
@@ -118,7 +119,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                    b.trang_thai, b.gui_luc, b.ly_do_dong, b.dong_luc, b.phien_ban_ket_luan_id,
                    b.nguoi_xu_ly_id, b.xu_ly_luc, b.ly_do_quyet_dinh,
                    t.trang_thai AS trang_thai_tin, t.phien_ban_cap_nhat AS phien_ban_cap_nhat_tin,
-                   t.phien_ban_da_duyet_id,
+                   t.phien_ban_da_duyet_id, t.chu_id AS chu_tin_id,
                    p.so_phien_ban, p.tieu_de, p.mo_ta AS mo_ta_tin, p.loai_giao_dich, p.loai_bds,
                    p.gia_goc, p.don_vi_gia, p.dien_tich_m2, p.dia_chi, p.khu_vuc, p.vi_do, p.kinh_do,
                    p.tao_luc AS tao_luc_ban
@@ -897,7 +898,8 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                     row.phienBanCapNhatTin(),
                     row.phienBanDaDuyetId(),
                     banDaDuyet,
-                    dsAnhBangChung
+                    dsAnhBangChung,
+                    row.chuTinId()
             ));
         }
         return ketQua;
@@ -982,7 +984,8 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
                 rs.getString("khu_vuc"),
                 rs.getBigDecimal("vi_do"),
                 rs.getBigDecimal("kinh_do"),
-                rs.getTimestamp("tao_luc_ban")
+                rs.getTimestamp("tao_luc_ban"),
+                rs.getObject("chu_tin_id", UUID.class)
         );
     }
 

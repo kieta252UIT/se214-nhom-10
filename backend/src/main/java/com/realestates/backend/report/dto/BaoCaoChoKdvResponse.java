@@ -26,7 +26,9 @@ public record BaoCaoChoKdvResponse(
         long phienBanCapNhatTin,
         UUID phienBanDaDuyetId,
         PhienBanNoiDung phienBanDaDuyetGanNhat,
-        List<AnhBangChungHienThi> anhBangChung
+        List<AnhBangChungHienThi> anhBangChung,
+        /** Chủ tin, để KDV gửi đề xuất khóa (UC-14b). */
+        UUID chuTinId
 ) {
     public BaoCaoChoKdvResponse {
         anhBangChung = anhBangChung == null ? List.of() : List.copyOf(anhBangChung);

@@ -150,3 +150,14 @@ export async function submitReportDecision(
   );
   return response.data;
 }
+
+// UC-14b: KDV gửi phiếu đề xuất khóa. Máy chủ tự kiểm đủ điều kiện và phiếu đang chờ.
+export async function createLockRequest(
+  payload: { taiKhoanBiDeXuatId: string; lyDo: string },
+  idempotencyKey: string,
+): Promise<void> {
+  await ensureCsrfToken();
+  await api.post("/moderation/lock-requests", payload, {
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+}

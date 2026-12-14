@@ -587,7 +587,8 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
                 tin.phienBanCapNhat(),
                 tin.phienBanDaDuyetId(),
                 banDaDuyet,
-                dsAnhBangChung
+                dsAnhBangChung,
+                tin.chuId()
         );
     }
 
