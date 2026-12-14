@@ -1,0 +1,171 @@
+{
+  "search": [
+    {
+      "params": {
+        "loaiGiaoDich": "ban",
+        "cheDoGia": "tong",
+        "giaMin": "1500000000",
+        "giaMax": "8000000000",
+        "trang": 0,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "loaiGiaoDich": "ban",
+        "cheDoGia": "m2",
+        "giaMin": "30000000",
+        "giaMax": "120000000",
+        "khuVuc": "Quận 7",
+        "trang": 1,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "loaiGiaoDich": "cho_thue",
+        "cheDoGia": "tong",
+        "giaMin": "4000000",
+        "giaMax": "35000000",
+        "dienTichMin": "30",
+        "dienTichMax": "150",
+        "trang": 0,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "loaiGiaoDich": "cho_thue",
+        "cheDoGia": "m2",
+        "giaMin": "100000",
+        "giaMax": "600000",
+        "khuVuc": "Bình Thạnh",
+        "trang": 1,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "tuKhoa": "can ho cao cap",
+        "khuVuc": "Thủ Đức",
+        "loaiBds": "can_ho",
+        "trang": 0,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "tuKhoa": "nha rieng chinh chu",
+        "loaiGiaoDich": "ban",
+        "loaiBds": "nha_rieng",
+        "sapXep": "moi_nhat",
+        "trang": 0,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "loaiGiaoDich": "cho_thue",
+        "loaiBds": "phong_tro",
+        "khuVuc": "Gò Vấp",
+        "dienTichMin": "25",
+        "dienTichMax": "60",
+        "trang": 2,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "loaiBds": "dat",
+        "khuVuc": "Quận 1",
+        "dienTichMin": "50",
+        "dienTichMax": "250",
+        "sapXep": "mac_dinh",
+        "trang": 0,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "nam": "10.72",
+        "bac": "10.82",
+        "tay": "106.62",
+        "dong": "106.74",
+        "trang": 0,
+        "kichThuoc": 20
+      }
+    },
+    {
+      "params": {
+        "tuKhoa": "nha dat",
+        "sapXep": "moi_nhat",
+        "trang": 3,
+        "kichThuoc": 20
+      }
+    }
+  ],
+  "recommendations": [
+    {
+      "context": "khach",
+      "params": {
+        "limit": 20
+      }
+    },
+    {
+      "context": "khach",
+      "params": {
+        "viDo": 10.7769,
+        "kinhDo": 106.7009,
+        "limit": 20
+      }
+    },
+    {
+      "context": "nguoi_moi",
+      "params": {
+        "limit": 20
+      },
+      "sessionCookieEnvs": [
+        "S3_NEW_SESSION_01",
+        "S3_NEW_SESSION_02",
+        "S3_NEW_SESSION_03"
+      ]
+    },
+    {
+      "context": "nguoi_moi",
+      "params": {
+        "viDo": 10.7769,
+        "kinhDo": 106.7009,
+        "limit": 20
+      },
+      "sessionCookieEnvs": [
+        "S3_NEW_SESSION_01",
+        "S3_NEW_SESSION_02",
+        "S3_NEW_SESSION_03"
+      ]
+    },
+    {
+      "context": "co_lich_su",
+      "params": {
+        "limit": 20
+      },
+      "sessionCookieEnvs": [
+        "S3_HISTORY_SESSION_01",
+        "S3_HISTORY_SESSION_02",
+        "S3_HISTORY_SESSION_03"
+      ]
+    },
+    {
+      "context": "co_lich_su",
+      "params": {
+        "viDo": 10.7769,
+        "kinhDo": 106.7009,
+        "limit": 20
+      },
+      "sessionCookieEnvs": [
+        "S3_HISTORY_SESSION_01",
+        "S3_HISTORY_SESSION_02",
+        "S3_HISTORY_SESSION_03"
+      ]
+    }
+  ]
+}
