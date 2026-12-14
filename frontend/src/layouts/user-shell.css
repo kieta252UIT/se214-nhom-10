@@ -195,6 +195,49 @@
   font-size: 13px;
 }
 
+.hf-notif-popover {
+  width: min(340px, calc(100vw - 5rem));
+}
+
+.hf-notif-list {
+  max-height: min(48vh, 24rem);
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hf-notif-item {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.85rem 1.1rem;
+  border-bottom: 1px solid #eef1f0;
+  overflow-wrap: anywhere;
+}
+
+.hf-notif-item p,
+.hf-notif-empty p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.hf-notif-item span,
+.hf-notif-item time {
+  color: #49675a;
+  font-size: 0.75rem;
+}
+
+.hf-notif-empty button {
+  margin-top: 0.35rem;
+  border: 1px solid #b7d7cc;
+  border-radius: 0.45rem;
+  background: #f7fbf9;
+  color: #175741;
+  padding: 0.4rem 0.7rem;
+  font: inherit;
+  cursor: pointer;
+}
+
 .hf-user-menu-item {
   width: 100%;
   display: flex;
