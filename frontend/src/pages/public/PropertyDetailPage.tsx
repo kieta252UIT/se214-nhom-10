@@ -182,6 +182,8 @@ export function PropertyDetailPage() {
   const [isFavorite, setIsFavorite] = useState<boolean>(false);
   const [isTogglingFav, setIsTogglingFav] = useState<boolean>(false);
   const [copiedPhone, setCopiedPhone] = useState<boolean>(false);
+  // Ảnh thu nhỏ và khung bản đồ chờ ảnh chính tải xong để không tranh băng thông với nó (NFR-02).
+  const [anhChinhDaTai, setAnhChinhDaTai] = useState<boolean>(false);
 
   useEffect(() => {
     if (!id) {
@@ -195,6 +197,7 @@ export function PropertyDetailPage() {
     setNotFound(false);
     setErrorMsg(null);
     setActiveImageIdx(0);
+    setAnhChinhDaTai(false);
 
     searchService
       .getPublicListingDetail(id)
@@ -475,7 +478,9 @@ export function PropertyDetailPage() {
             src={activeImage.duongDanDoc}
             alt={`${noiDung.tieuDe} - Ảnh ${activeImageIdx + 1}`}
             className="pdp-main-image"
-            loading="lazy"
+            fetchPriority="high"
+            onLoad={() => setAnhChinhDaTai(true)}
+            onError={() => setAnhChinhDaTai(true)}
           />
 
           <div className="pdp-gallery-badges">
@@ -540,11 +545,13 @@ export function PropertyDetailPage() {
                 aria-label={`Xem ảnh ${idx + 1}`}
                 aria-selected={idx === activeImageIdx}
               >
-                <img
-                  src={img.duongDanDoc}
-                  alt={`Ảnh thu nhỏ ${idx + 1}`}
-                  loading="lazy"
-                />
+                {anhChinhDaTai && (
+                  <img
+                    src={img.duongDanDoc}
+                    alt={`Ảnh thu nhỏ ${idx + 1}`}
+                    loading="lazy"
+                  />
+                )}
               </button>
             ))}
           </div>
@@ -674,11 +681,15 @@ export function PropertyDetailPage() {
               title="Bản đồ vị trí bất động sản"
               className="pdp-map-frame"
               loading="lazy"
-              src={`https://www.openstreetmap.org/export/embed.html?bbox=${
-                lngNum - 0.008
-              }%2C${latNum - 0.006}%2C${lngNum + 0.008}%2C${
-                latNum + 0.006
-              }&layer=mapnik&marker=${latNum}%2C${lngNum}`}
+              src={
+                anhChinhDaTai || images.length === 0
+                  ? `https://www.openstreetmap.org/export/embed.html?bbox=${
+                      lngNum - 0.008
+                    }%2C${latNum - 0.006}%2C${lngNum + 0.008}%2C${
+                      latNum + 0.006
+                    }&layer=mapnik&marker=${latNum}%2C${lngNum}`
+                  : undefined
+              }
             />
           </section>
         </div>

@@ -10,6 +10,10 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    // Một file CSS chung: thứ tự quy tắc giữ như cũ dù mã trang được tách gói.
+    cssCodeSplit: false,
+  },
   server: {
     port: 5173,
     proxy: {
