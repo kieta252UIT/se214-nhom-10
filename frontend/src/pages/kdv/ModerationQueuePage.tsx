@@ -420,6 +420,8 @@ export function ModerationQueuePage() {
   const viewingIdRef = useRef(viewingItemId);
   const pageIdsRef = useRef(new Set<string>());
   const luotTaiRef = useRef(0);
+  // Tăng mỗi lần mở hoặc đóng chi tiết: ID không đủ để phân biệt hai lần mở cùng một phiếu.
+  const luotMoRef = useRef(0);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
 
   // Dialog nhập lý do từ chối
@@ -430,6 +432,7 @@ export function ModerationQueuePage() {
   const rejectTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const closeDetail = useCallback(() => {
+    luotMoRef.current += 1;
     viewingIdRef.current = null;
     setViewingItemId(null);
     // Bỏ phiếu giữ riêng (không thuộc trang đang xem) khỏi bảng danh sách.
@@ -505,7 +508,9 @@ export function ModerationQueuePage() {
 
           if (openOutsidePage) {
             // Trong lúc chờ chi tiết có thể đã tải lượt mới, hoặc người duyệt đã đóng hay đổi phiếu.
-            const conHienHanh = () => luot === luotTaiRef.current && viewingIdRef.current === openId;
+            const luotMo = luotMoRef.current;
+            const conHienHanh = () =>
+              luot === luotTaiRef.current && luotMo === luotMoRef.current && viewingIdRef.current === openId;
             try {
               const { data } = await moderationService.getListingToModerate(openId);
               if (conHienHanh()) {
@@ -688,6 +693,8 @@ export function ModerationQueuePage() {
   };
 
   const handleOpenDetail = async (item: ModerationItem) => {
+    const luotMo = ++luotMoRef.current;
+    const conMo = () => luotMo === luotMoRef.current && viewingIdRef.current === item.id;
     viewingIdRef.current = item.id;
     setViewingItemId(item.id);
     setActiveImageIdx(0);
@@ -699,14 +706,16 @@ export function ModerationQueuePage() {
     if (item.backendTinId && item.status === "cho_kiem_duyet") {
       try {
         const { data } = await moderationService.getListingToModerate(item.backendTinId);
+        // Phản hồi của lần mở trước không được ghi đè bản mới hơn.
+        if (!conMo()) return;
         setItems((prev) =>
           prev.map((entry) =>
             entry.id === item.id ? mapDtoToModerationItem(data, entry) : entry
           )
         );
       } catch (err: unknown) {
-        // Lỗi về muộn của phiếu đã rời đi không được đóng phiếu đang xem.
-        if (viewingIdRef.current !== item.id) return;
+        // Lỗi về muộn của lần mở trước không được đóng phiếu đang xem.
+        if (!conMo()) return;
         const apiErr = err as { status?: number; code?: string; message?: string };
         if (apiErr.status === 409 || apiErr.code === "TRANG_THAI_KHONG_HOP_LE") {
           toast.warning(
