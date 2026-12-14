@@ -1,5 +1,7 @@
 package com.realestates.backend.report.domain;
 
+import java.time.Instant;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,6 +22,12 @@ public final class KiemTraDauVaoBaoCao {
     public static final int DO_DAI_LY_DO_TOI_DA = 200;
     public static final int DO_DAI_MO_TA_TOI_DA = 1000;
     public static final int SO_ANH_BANG_CHUNG_TOI_DA = 5;
+    /** Ảnh bằng chứng chưa gắn hết hạn đúng mốc này (TS2-03). */
+    public static final Duration TTL_ANH_TAM = Duration.ofHours(1);
+
+    public static boolean anhTamDaHetHan(Instant taoLuc, Instant moc) {
+        return !taoLuc.plus(TTL_ANH_TAM).isAfter(moc);
+    }
 
     public static final Set<String> CAC_TRUONG_CHO_PHEP = Set.of(
             TRUONG_LY_DO,

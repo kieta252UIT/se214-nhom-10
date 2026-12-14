@@ -57,6 +57,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import com.realestates.backend.auth.exception.AuthValidationException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
@@ -172,6 +173,46 @@ class PostgreSqlGuiBaoCaoTests {
         assertThat(thongBaoService.danhSach(b.rawCookie(), null, null).noiDung())
                 .extracting(ThongBao::tieuDe).containsExactly("Riêng B");
         assertThat(thongBaoService.danhSach(chu.rawCookie(), null, null).noiDung()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("TS2-03: ảnh bằng chứng chưa gắn hết hạn đúng mốc 1 giờ; tác vụ dọn xóa ảnh quá hạn, giữ ảnh đã gắn")
+    void anhBangChungTamHetHanSauMotGioVaDuocDon() {
+        TaiKhoanSession chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        TaiKhoanSession kdv = taoTaiKhoanVaPhien(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        TaiKhoanSession gui = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        TinDaTao tin = taoTinDaDuyet(chu, kdv, "pg-anh-het-han");
+        var kho = new InMemoryAnhStorageAdapter();
+        var service = new AnhBangChungService(permissionAndCsrfService, anhBangChungRepository,
+                new AnhBangChungStorage(kho));
+        byte[] webp = Base64.getDecoder().decode("UklGRiAAAABXRUJQVlA4TBQAAAAvAAAAAAdQgVQIIAAKmv7HiIj+Bw==");
+        UUID dungMoc = service.taiAnh(gui.rawCookie(), () -> new TepTaiLen(webp, "image/webp")).id();
+        UUID conHan = service.taiAnh(gui.rawCookie(), () -> new TepTaiLen(webp, "image/webp")).id();
+        datTaoLuc(dungMoc, T0.minus(Duration.ofHours(1)));
+        datTaoLuc(conHan, T0.minus(Duration.ofMinutes(59)));
+
+        assertThatThrownBy(() -> reportService(T0).guiBaoCao(gui.rawCookie(), tin.tinId(), "pg-anh-het-han-1",
+                Map.of("lyDo", "Ảnh quá hạn", "anhIds", List.of(dungMoc.toString()))))
+                .isInstanceOf(AuthValidationException.class);
+        reportService(T0).guiBaoCao(gui.rawCookie(), tin.tinId(), "pg-anh-het-han-2",
+                Map.of("lyDo", "Ảnh còn hạn", "anhIds", List.of(conHan.toString())));
+
+        UUID quaHan = service.taiAnh(gui.rawCookie(), () -> new TepTaiLen(webp, "image/webp")).id();
+        UUID moiTai = service.taiAnh(gui.rawCookie(), () -> new TepTaiLen(webp, "image/webp")).id();
+        datTaoLuc(quaHan, T0.minus(Duration.ofHours(2)));
+        datTaoLuc(moiTai, T0);
+
+        // Có thể dọn thêm ảnh chờ dọn do ca khác để lại.
+        assertThat(service.donDepAnhQuaHan(T0)).isGreaterThanOrEqualTo(2);
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM se214.anh_bang_chung WHERE id IN (?,?,?,?)",
+                UUID.class, dungMoc, conHan, quaHan, moiTai)).containsExactlyInAnyOrder(conHan, moiTai);
+        assertThat(kho.tonTai("reports/" + quaHan + ".webp")).isFalse();
+        assertThat(kho.tonTai("reports/" + conHan + ".webp")).isTrue();
+    }
+
+    private void datTaoLuc(UUID anhId, Instant taoLuc) {
+        jdbcTemplate.update("UPDATE se214.anh_bang_chung SET tao_luc = ? WHERE id = ?",
+                java.sql.Timestamp.from(taoLuc), anhId);
     }
 
     @Test

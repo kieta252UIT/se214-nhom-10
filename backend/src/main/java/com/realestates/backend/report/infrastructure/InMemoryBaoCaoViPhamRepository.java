@@ -1,5 +1,6 @@
 package com.realestates.backend.report.infrastructure;
 
+import com.realestates.backend.report.domain.KiemTraDauVaoBaoCao;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2.AnhBangChungBaoCaoTruyCap;
 import com.realestates.backend.auth.domain.TaiKhoan;
@@ -121,6 +122,7 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
     private final InMemoryTinDangRepository tinDangRepository;
 
     private final ConcurrentMap<UUID, BaoCaoLuuTru> baoCaoTheoId = new ConcurrentHashMap<>();
+    private final ConcurrentMap<UUID, Instant> anhBangChungTaoLuc = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, AnhBangChungLuuTru> anhBangChungTheoId = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, KetQuaYeuCauGuiBaoCao> yeuCauGhiTheoKhoa = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, AuditBaoCaoLuuTru> auditTheoId = new ConcurrentHashMap<>();
@@ -136,6 +138,34 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
         if (anhBangChungTheoId.putIfAbsent(anh.id(),
                 new AnhBangChungLuuTru(anh, null, null, MaTranQuyenSprint2.ANH_TAM)) != null) {
             throw new IllegalStateException("ID ảnh bằng chứng đã tồn tại.");
+        }
+        anhBangChungTaoLuc.put(anh.id(), Instant.now());
+    }
+
+    @Override
+    public synchronized void danhDauAnhQuaHanChoDon(Instant mocHetHan) {
+        anhBangChungTheoId.replaceAll((id, anh) ->
+                MaTranQuyenSprint2.ANH_TAM.equals(anh.trangThai())
+                        && !anhBangChungTaoLuc.getOrDefault(id, Instant.MAX).isAfter(mocHetHan)
+                        ? new AnhBangChungLuuTru(anh.tep(), null, null, "cho_don")
+                        : anh);
+    }
+
+    @Override
+    public synchronized List<AnhChoDon> layAnhChoDon(int gioiHan) {
+        return anhBangChungTheoId.values().stream()
+                .filter(anh -> "cho_don".equals(anh.trangThai()))
+                .limit(gioiHan)
+                .map(anh -> new AnhChoDon(anh.id(), anh.tep().khoaTep()))
+                .toList();
+    }
+
+    @Override
+    public synchronized void xoaAnhChoDon(UUID id) {
+        AnhBangChungLuuTru anh = anhBangChungTheoId.get(id);
+        if (anh != null && "cho_don".equals(anh.trangThai())) {
+            anhBangChungTheoId.remove(id);
+            anhBangChungTaoLuc.remove(id);
         }
     }
 
@@ -255,6 +285,12 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
                             LoaiLoiBaoCao.ANH_BANG_CHUNG_KHONG_HOP_LE,
                             "Danh sách ảnh bằng chứng chứa ảnh không tồn tại, không ở trạng thái tạm hoặc không thuộc người gửi."
                     );
+                }
+                Instant taoLuc = anhBangChungTaoLuc.get(anhId);
+                if (taoLuc != null && KiemTraDauVaoBaoCao.anhTamDaHetHan(taoLuc, clock.instant())) {
+                    throw new LoiNghiepVuBaoCaoException(
+                            LoaiLoiBaoCao.ANH_BANG_CHUNG_KHONG_HOP_LE,
+                            "Ảnh bằng chứng đã quá hạn 1 giờ, vui lòng tải lại.");
                 }
             }
         }

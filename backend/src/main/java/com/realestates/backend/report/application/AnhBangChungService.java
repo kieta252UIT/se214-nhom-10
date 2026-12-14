@@ -1,5 +1,8 @@
 package com.realestates.backend.report.application;
 
+import org.springframework.scheduling.annotation.Scheduled;
+import java.time.Instant;
+import com.realestates.backend.report.domain.KiemTraDauVaoBaoCao;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
 import com.realestates.backend.auth.domain.ThaoTacNghiepVu;
@@ -76,6 +79,34 @@ public class AnhBangChungService {
 
         return new AnhTamKetQua(id, MaTranQuyenSprint2.ANH_TAM, dinhDang.getMimeType(),
                 tep.noiDung().length, "/api/report-images/" + id + "/content");
+    }
+
+    @Scheduled(
+            fixedDelayString = "${app.images.cleanup-interval-ms:300000}",
+            initialDelayString = "${app.images.cleanup-initial-delay-ms:60000}"
+    )
+    public void donDepAnhBangChungDinhKy() {
+        try {
+            donDepAnhQuaHan(Instant.now());
+        } catch (RuntimeException ex) {
+            log.warn("Lỗi định kỳ khi dọn ảnh bằng chứng: {}", ex.getMessage());
+        }
+    }
+
+    /** Xóa tệp và bản ghi ảnh chưa gắn đã quá hạn; tệp xóa lỗi thì giữ bản ghi để lần sau thử lại. */
+    public int donDepAnhQuaHan(Instant moc) {
+        repository.danhDauAnhQuaHanChoDon(moc.minus(KiemTraDauVaoBaoCao.TTL_ANH_TAM));
+        int soDaDon = 0;
+        for (AnhBangChungRepository.AnhChoDon anh : repository.layAnhChoDon(100)) {
+            try {
+                storage.xoaNeuTonTai(anh.khoaTep());
+                repository.xoaAnhChoDon(anh.id());
+                soDaDon++;
+            } catch (RuntimeException ex) {
+                log.warn("Chưa dọn được ảnh bằng chứng {}: {}", anh.id(), ex.getMessage());
+            }
+        }
+        return soDaDon;
     }
 
     public Optional<AnhDoc> docAnh(UUID id, String cookie) {

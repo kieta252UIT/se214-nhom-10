@@ -2,6 +2,9 @@ package com.realestates.backend.report.infrastructure;
 
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2.AnhBangChungBaoCaoTruyCap;
 import com.realestates.backend.report.domain.AnhBangChungRepository;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -25,6 +28,28 @@ public class PostgreSqlAnhBangChungRepository implements AnhBangChungRepository 
                     (id, nguoi_tai_id, khoa_tep_goc, mime_type, kich_thuoc_byte, trang_thai)
                 VALUES (?, ?, ?, ?, ?, 'tam')
                 """, anh.id(), anh.nguoiTaiId(), anh.khoaTep(), anh.mimeType(), anh.kichThuocByte());
+    }
+
+    @Override
+    public void danhDauAnhQuaHanChoDon(Instant mocHetHan) {
+        // Ảnh đang được gắn bị khóa hàng; sau khi gắn xong nó không còn là 'tam' nên không bị đánh dấu.
+        jdbc.update("""
+                UPDATE se214.anh_bang_chung SET trang_thai = 'cho_don'
+                WHERE trang_thai = 'tam' AND bao_cao_id IS NULL AND tao_luc <= ?
+                """, Timestamp.from(mocHetHan));
+    }
+
+    @Override
+    public List<AnhChoDon> layAnhChoDon(int gioiHan) {
+        return jdbc.query("""
+                SELECT id, khoa_tep_goc FROM se214.anh_bang_chung
+                WHERE trang_thai = 'cho_don' ORDER BY tao_luc, id LIMIT ?
+                """, (rs, row) -> new AnhChoDon(rs.getObject("id", UUID.class), rs.getString("khoa_tep_goc")), gioiHan);
+    }
+
+    @Override
+    public void xoaAnhChoDon(UUID id) {
+        jdbc.update("DELETE FROM se214.anh_bang_chung WHERE id = ? AND trang_thai = 'cho_don'", id);
     }
 
     @Override
