@@ -137,7 +137,7 @@ export function ReportListingModal({ listingId, listingTitle, onOpen }: {
             </label>
             <label>
               Mô tả (không bắt buộc)
-              <textarea rows={3} maxLength={2000} value={description} disabled={busy !== null}
+              <textarea rows={3} maxLength={1000} value={description} disabled={busy !== null}
                 onChange={event => { setDescription(event.target.value); setError(""); }} />
             </label>
             <label>

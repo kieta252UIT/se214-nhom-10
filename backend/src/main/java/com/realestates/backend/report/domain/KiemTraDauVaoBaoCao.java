@@ -17,8 +17,8 @@ public final class KiemTraDauVaoBaoCao {
     public static final String TRUONG_MO_TA = "moTa";
     public static final String TRUONG_ANH_IDS = "anhIds";
 
-    public static final int DO_DAI_LY_DO_TOI_DA = 1000;
-    public static final int DO_DAI_MO_TA_TOI_DA = 2000;
+    public static final int DO_DAI_LY_DO_TOI_DA = 200;
+    public static final int DO_DAI_MO_TA_TOI_DA = 1000;
     public static final int SO_ANH_BANG_CHUNG_TOI_DA = 5;
 
     public static final Set<String> CAC_TRUONG_CHO_PHEP = Set.of(
