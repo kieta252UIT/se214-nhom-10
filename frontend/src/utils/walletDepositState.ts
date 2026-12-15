@@ -274,17 +274,28 @@ export function isSafeCheckoutUrl(url?: string | null): boolean {
 /**
  * Quyết định xem khi người dùng bấm "Kiểm tra" một dòng trong bảng Lịch sử yêu cầu nạp
  * có nên cập nhật khung `activeDeposit` ở đầu trang hay KHÔNG:
+ * - Nếu đang gửi POST tạo phiên mới (`isCreatingSession === true`) -> KHÔNG chen ngang.
  * - Nếu dòng đó chính là phiên đang hiển thị ở khung `activeDeposit` -> đồng bộ cập nhật.
- * - Nếu KHÔNG có phiên `cho_thanh_toan` còn hạn nào đang mở VÀ dòng vừa kiểm tra đang `cho_thanh_toan` -> đưa lên theo dõi.
- * - Mọi trường hợp khác (đang có phiên B `cho_thanh_toan` còn hạn, hoặc đơn kiểm tra là đơn cũ đã đóng)
- *   -> KHÔNG ghi đè `activeDeposit`, chỉ cập nhật dòng trong bảng & khung xem chi tiết lịch sử.
+ * - Nếu KHÔNG có phiên `cho_thanh_toan` còn hạn nào đang mở VÀ dòng vừa kiểm tra đang
+ *   `cho_thanh_toan` **còn hạn theo giờ server** -> đưa lên theo dõi.
+ * - Mọi trường hợp khác (đang có phiên B `cho_thanh_toan` còn hạn, đơn cũ đã đóng, hoặc
+ *   đơn `cho_thanh_toan` đã quá hạn theo giờ server) -> KHÔNG ghi đè `activeDeposit`.
  */
 export function shouldPromoteHistoryDepositToActive(params: {
   currentActive: Pick<YeuCauNapViResponse, "id" | "trangThai" | "hanThanhToan"> | null;
   inspected: Pick<YeuCauNapViResponse, "id" | "trangThai" | "hanThanhToan">;
   serverNowMs?: number;
+  isCreatingSession?: boolean;
 }): boolean {
-  const { currentActive, inspected, serverNowMs = Date.now() } = params;
+  const {
+    currentActive,
+    inspected,
+    serverNowMs = Date.now(),
+    isCreatingSession = false,
+  } = params;
+  if (isCreatingSession) {
+    return false;
+  }
   if (currentActive && currentActive.id === inspected.id) {
     return true;
   }
@@ -296,7 +307,10 @@ export function shouldPromoteHistoryDepositToActive(params: {
   if (hasLivePendingActive) {
     return false;
   }
-  return inspected.trangThai === "cho_thanh_toan";
+  return (
+    inspected.trangThai === "cho_thanh_toan" &&
+    !isDepositExpiredAt(inspected.hanThanhToan, serverNowMs)
+  );
 }
 
 export function isRecoveryUsableForSession(
@@ -394,6 +408,7 @@ export class DepositSessionSyncGuard {
   private currentDepositId: string | null = null;
   private generation = 0;
   private inFlight: AbortController | null = null;
+  private inFlightDepositId: string | null = null;
   private creating = false;
 
   constructor(initialUserId?: string) {
@@ -412,11 +427,18 @@ export class DepositSessionSyncGuard {
     return this.creating;
   }
 
+  isSyncInFlight(depositId?: string): boolean {
+    if (!this.inFlight || this.inFlight.signal.aborted) return false;
+    if (depositId === undefined) return true;
+    return this.inFlightDepositId === depositId;
+  }
+
   abortInFlight(): void {
     if (this.inFlight) {
       this.inFlight.abort();
       this.inFlight = null;
     }
+    this.inFlightDepositId = null;
   }
 
   setUserId(nextUserId: string | undefined): boolean {
@@ -462,17 +484,28 @@ export class DepositSessionSyncGuard {
 
   /**
    * Bắt đầu một lượt GET trạng thái cho `depositId`.
-   * Nếu đang tạo phiên mới hoặc đang theo dõi phiên khác thì từ chối.
+   * - Nếu đang tạo phiên mới hoặc đang theo dõi phiên khác thì từ chối (`null`).
+   * - Nếu đã có sẵn một lượt GET đang chạy cho CHÍNH `depositId` này thì bỏ qua nhịp trùng (`null`)
+   *   để tránh nhịp polling 5 giây hoặc cặp sự kiện `visibilitychange` + `focus` hủy ngang yêu cầu
+   *   đang chờ phản hồi khi mạng chậm.
    */
   beginSync(depositId: string): SyncRequestToken | null {
     if (!depositId || this.creating) return null;
     if (this.currentDepositId !== null && this.currentDepositId !== depositId) {
       return null;
     }
+    if (
+      this.inFlight !== null &&
+      !this.inFlight.signal.aborted &&
+      this.inFlightDepositId === depositId
+    ) {
+      return null;
+    }
     this.abortInFlight();
     this.generation += 1;
     const controller = new AbortController();
     this.inFlight = controller;
+    this.inFlightDepositId = depositId;
     return {
       generation: this.generation,
       userId: this.currentUserId,
@@ -502,7 +535,18 @@ export class DepositSessionSyncGuard {
   finishSync(token: SyncRequestToken): void {
     if (this.inFlight === token.controller) {
       this.inFlight = null;
+      this.inFlightDepositId = null;
     }
+  }
+
+  /**
+   * Kết thúc một lượt GET đã nhận phản hồi hợp lệ mà không bắn tín hiệu `abort`
+   * lên chính `AbortController` vừa hoàn tất.
+   */
+  completeSync(token: SyncRequestToken, resolvedDepositId: string): void {
+    this.finishSync(token);
+    this.creating = false;
+    this.currentDepositId = resolvedDepositId;
   }
 }
 

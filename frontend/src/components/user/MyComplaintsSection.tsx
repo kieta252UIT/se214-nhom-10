@@ -10,6 +10,10 @@ import type {
   KhieuNaiItemResponse,
   TrangThaiKhieuNai,
 } from "@/types/complaint";
+import {
+  canResubmitComplaint,
+  type ComplaintSummaryForPending,
+} from "@/utils/complaintResubmitState";
 
 const PAGE_SIZE = 10;
 
@@ -68,6 +72,8 @@ export interface MyComplaintsSectionProps {
   pendingTransactionIds: Set<string>;
   initialDetailComplaintId?: string | null;
   onClearInitialDetail?: () => void;
+  onRefreshPending?: () => void | Promise<void>;
+  onComplaintsObserved?: (items: readonly ComplaintSummaryForPending[]) => void;
   onRequestResubmit: (
     complaint: KhieuNaiItemResponse | ChiTietKhieuNaiResponse
   ) => void;
@@ -82,6 +88,8 @@ export function MyComplaintsSection({
   pendingTransactionIds,
   initialDetailComplaintId,
   onClearInitialDetail,
+  onRefreshPending,
+  onComplaintsObserved,
   onRequestResubmit,
 }: MyComplaintsSectionProps) {
   const [statusFilter, setStatusFilter] = useState<"ALL" | TrangThaiKhieuNai>(
@@ -130,6 +138,7 @@ export function MyComplaintsSection({
         }
         setItems(res.noiDung);
         setTotal(res.tongSo);
+        onComplaintsObserved?.(res.noiDung);
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
@@ -140,7 +149,7 @@ export function MyComplaintsSection({
       });
 
     return () => controller.abort();
-  }, [page, statusFilter, reloadSignal, localRefresh]);
+  }, [page, statusFilter, reloadSignal, localRefresh, onComplaintsObserved]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -156,6 +165,7 @@ export function MyComplaintsSection({
       .getMyComplaintDetail(selectedId, controller.signal)
       .then((res) => {
         setDetail(res);
+        onComplaintsObserved?.([res]);
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
@@ -168,16 +178,13 @@ export function MyComplaintsSection({
       });
 
     return () => controller.abort();
-  }, [selectedId, reloadSignal]);
+  }, [selectedId, reloadSignal, onComplaintsObserved]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const canResubmit = (
     item: Pick<KhieuNaiItemResponse, "trangThai" | "giaoDichGocId">
-  ): boolean => {
-    if (item.trangThai === "cho_giai_quyet") return false;
-    return !pendingTransactionIds.has(item.giaoDichGocId);
-  };
+  ): boolean => canResubmitComplaint(item, pendingTransactionIds);
 
   return (
     <div className="wp-ledger-card">
@@ -208,7 +215,10 @@ export function MyComplaintsSection({
             type="button"
             className="wp-refresh-btn"
             disabled={isLoading}
-            onClick={() => setLocalRefresh((n) => n + 1)}
+            onClick={() => {
+              setLocalRefresh((n) => n + 1);
+              void onRefreshPending?.();
+            }}
           >
             {isLoading ? "Đang tải..." : "Làm mới"}
           </button>

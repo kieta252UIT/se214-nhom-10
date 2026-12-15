@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, type MutableRefObject } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from "react";
 import {
   generateDepositIntentKey,
   walletService,
@@ -678,10 +684,12 @@ export function WalletDepositForm({
 }
 
 export interface WalletDepositHistoryProps {
+  userId?: string;
   reloadSignal: number;
   onDepositRefreshed: (
     latest: YeuCauNapViResponse,
-    previousStatus: TrangThaiGiaoDichVi | null
+    previousStatus: TrangThaiGiaoDichVi | null,
+    requestUserId?: string
   ) => void;
 }
 
@@ -690,6 +698,7 @@ export interface WalletDepositHistoryProps {
  * Bấm "Kiểm tra" chỉ cập nhật dòng trong bảng & khung xem chi tiết lịch sử, không ghi đè phiên đang chờ ở đầu trang.
  */
 export function WalletDepositHistory({
+  userId,
   reloadSignal,
   onDepositRefreshed,
 }: WalletDepositHistoryProps) {
@@ -705,6 +714,29 @@ export function WalletDepositHistory({
   const [inspectedDeposit, setInspectedDeposit] =
     useState<YeuCauNapViResponse | null>(null);
   const [localRefresh, setLocalRefresh] = useState<number>(0);
+
+  const currentUserIdRef = useRef<string | undefined>(userId);
+  const refreshOneControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    currentUserIdRef.current = userId;
+    if (refreshOneControllerRef.current) {
+      refreshOneControllerRef.current.abort();
+      refreshOneControllerRef.current = null;
+    }
+    setInspectedDeposit(null);
+    setCheckingId(null);
+    setPage(0);
+  }, [userId]);
+
+  useEffect(() => {
+    return () => {
+      if (refreshOneControllerRef.current) {
+        refreshOneControllerRef.current.abort();
+        refreshOneControllerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -742,27 +774,52 @@ export function WalletDepositHistory({
       });
 
     return () => controller.abort();
-  }, [page, statusFilter, reloadSignal, localRefresh]);
+  }, [userId, page, statusFilter, reloadSignal, localRefresh]);
 
   const handleRefreshOne = async (row: YeuCauNapViResponse) => {
+    if (refreshOneControllerRef.current) {
+      refreshOneControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    refreshOneControllerRef.current = controller;
+    const requestUserId = userId;
+
     setCheckingId(row.id);
     const previousStatus = row.trangThai;
     try {
-      const latest = await walletService.getDepositDetail(row.id);
+      const latest = await walletService.getDepositDetail(
+        row.id,
+        controller.signal
+      );
+      if (
+        controller.signal.aborted ||
+        currentUserIdRef.current !== requestUserId
+      ) {
+        return;
+      }
       setItems((prev) =>
         prev.map((item) => (item.id === latest.id ? latest : item))
       );
       setInspectedDeposit(latest);
-      onDepositRefreshed(latest, previousStatus);
+      onDepositRefreshed(latest, previousStatus, requestUserId);
       toast.info(
         `Trạng thái thật từ máy chủ: ${formatDepositStatus(latest.trangThai)}${latest.thanhToanQuaHan ? " (Thanh toán quá hạn)" : ""}.`,
         "Đã đồng bộ trạng thái"
       );
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        currentUserIdRef.current !== requestUserId
+      ) {
+        return;
+      }
       const parsed = parseDepositError(err);
       toast.error(parsed.message, "Lỗi kiểm tra trạng thái");
     } finally {
-      setCheckingId(null);
+      if (refreshOneControllerRef.current === controller) {
+        refreshOneControllerRef.current = null;
+        setCheckingId(null);
+      }
     }
   };
 

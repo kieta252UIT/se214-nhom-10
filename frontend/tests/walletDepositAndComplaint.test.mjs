@@ -13,6 +13,11 @@ import {
   writeStoredActiveDepositId,
 } from "../src/utils/walletDepositState.ts";
 import {
+  buildPendingComplaintByTxId,
+  canResubmitComplaint,
+  reconcilePendingComplaintMapWithObserved,
+} from "../src/utils/complaintResubmitState.ts";
+import {
   computeFileSha256Hex,
   ContentHashedUploadKeyStore,
 } from "../src/utils/fileContentHash.ts";
@@ -320,6 +325,173 @@ describe("PR #61 — WalletDepositSection: chống phản hồi cũ, giờ serve
     assert.match(css, /\.mp-modal-backdrop\s*\{[^}]*position:\s*fixed/s);
     assert.match(css, /\.wp-loading-inline\s*\{/);
     assert.match(css, /\.wp-deposit-form\s*\{/);
+  });
+
+  it("P2 (vòng 2 #1): GET chậm 6 giây không bị nhịp poll 5 giây hay visibilitychange+focus hủy ngang; nhận thanh_cong và làm mới số dư", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const guard = new DepositSessionSyncGuard("user-01");
+    guard.switchToSession("dep-A");
+
+    let apiCallCount = 0;
+    let abortedCount = 0;
+    let balanceRefreshCount = 0;
+    let latestStatus = "cho_thanh_toan";
+
+    const syncOnce = () => {
+      const token = guard.beginSync("dep-A");
+      if (!token) return null;
+      apiCallCount += 1;
+      token.controller.signal.addEventListener("abort", () => {
+        abortedCount += 1;
+      });
+
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          if (guard.canApplySync(token)) {
+            latestStatus = "thanh_cong";
+            balanceRefreshCount += 1;
+            guard.completeSync(token, "dep-A");
+          } else {
+            guard.finishSync(token);
+          }
+          resolve(latestStatus);
+        }, 6_000);
+      });
+    };
+
+    // t = 0: bắt đầu GET chậm 6 giây
+    const firstPromise = syncOnce();
+    assert.ok(firstPromise);
+    assert.equal(guard.isSyncInFlight("dep-A"), true);
+
+    // Lên lịch polling 5 giây/lần giống WalletPage
+    const pollId = setInterval(() => {
+      void syncOnce();
+    }, 5_000);
+
+    // t = 3s: người dùng quay lại tab -> visibilitychange và focus bắn liên tiếp
+    t.mock.timers.tick(3_000);
+    assert.equal(syncOnce(), null);
+    assert.equal(syncOnce(), null);
+    assert.equal(abortedCount, 0);
+
+    // t = 5s: nhịp setInterval 5 giây bắn trong khi GET đầu (6s) vẫn đang chờ
+    t.mock.timers.tick(2_000);
+    assert.equal(apiCallCount, 1, "không gọi chồng hay hủy ngang GET cùng phiên");
+    assert.equal(abortedCount, 0);
+
+    // t = 6s: GET đầu hoàn tất và trả thanh_cong -> số dư được làm mới đúng 1 lần
+    t.mock.timers.tick(1_000);
+    await firstPromise;
+    clearInterval(pollId);
+
+    assert.equal(latestStatus, "thanh_cong");
+    assert.equal(balanceRefreshCount, 1);
+    assert.equal(abortedCount, 0);
+    assert.equal(guard.isSyncInFlight("dep-A"), false);
+  });
+
+  it("P2 (vòng 2 #2a): phản hồi Kiểm tra từ lịch sử KHÔNG được chen ngang hoặc hạ cờ creating khi đang POST tạo phiên mới B", () => {
+    const storage = createMemoryStorage();
+    const userId = "user-01";
+    const guard = new DepositSessionSyncGuard(userId);
+    const serverNowMs = Date.parse("2026-12-15T08:01:00Z");
+
+    // Bắt đầu POST tạo phiên mới B -> guard đặt creating = true
+    guard.beginCreate();
+    assert.equal(guard.isCreatingSession(), true);
+
+    const historyPendingC = {
+      id: "dep-C",
+      trangThai: "cho_thanh_toan",
+      hanThanhToan: "2026-12-15T08:04:00Z",
+    };
+
+    const promote = shouldPromoteHistoryDepositToActive({
+      currentActive: null,
+      inspected: historyPendingC,
+      serverNowMs,
+      isCreatingSession: guard.isCreatingSession(),
+    });
+    assert.equal(promote, false);
+    assert.equal(guard.isCreatingSession(), true);
+    assert.equal(readStoredActiveDepositId(userId, storage), null);
+  });
+
+  it("P2 (vòng 2 #2b): bấm Kiểm tra đơn cho_thanh_toan đã quá hạn 10 phút ở lịch sử KHÔNG đẩy lên activeDeposit", () => {
+    const serverNowMs = Date.parse("2026-12-15T08:15:00Z");
+    const expiredPendingOld = {
+      id: "dep-old-expired",
+      trangThai: "cho_thanh_toan",
+      hanThanhToan: "2026-12-15T08:05:00Z",
+    };
+    const stillValidPending = {
+      id: "dep-valid",
+      trangThai: "cho_thanh_toan",
+      hanThanhToan: "2026-12-15T08:18:00Z",
+    };
+
+    assert.equal(
+      shouldPromoteHistoryDepositToActive({
+        currentActive: null,
+        inspected: expiredPendingOld,
+        serverNowMs,
+      }),
+      false
+    );
+    assert.equal(
+      shouldPromoteHistoryDepositToActive({
+        currentActive: null,
+        inspected: stillValidPending,
+        serverNowMs,
+      }),
+      true
+    );
+  });
+
+  it("P2 (vòng 2 #3): sau khi QTV chuyển phiếu từ cho_giai_quyet sang da_tu_choi và bấm Làm mới, canResubmitComplaint chuyển sang true", () => {
+    const pendingBefore = buildPendingComplaintByTxId([
+      { id: "cmp-1", giaoDichGocId: "tx-1", trangThai: "cho_giai_quyet" },
+    ]);
+    const pendingSetBefore = new Set(Object.keys(pendingBefore));
+
+    assert.equal(
+      canResubmitComplaint(
+        { trangThai: "cho_giai_quyet", giaoDichGocId: "tx-1" },
+        pendingSetBefore
+      ),
+      false
+    );
+
+    // QTV đã từ chối cmp-1; khi bấm Làm mới tab Khiếu nại -> danh sách trả cmp-1 ở trạng thái da_tu_choi
+    const resolvedItem = {
+      id: "cmp-1",
+      giaoDichGocId: "tx-1",
+      trangThai: "da_tu_choi",
+    };
+    const reconciled = reconcilePendingComplaintMapWithObserved(pendingBefore, [
+      resolvedItem,
+    ]);
+    assert.equal(reconciled.changed, true);
+    assert.equal(reconciled.needsServerRefresh, true);
+
+    const pendingSetAfter = new Set(Object.keys(reconciled.nextMap));
+    assert.equal(canResubmitComplaint(resolvedItem, pendingSetAfter), true);
+
+    // Trường hợp biên: nếu giao dịch tx-1 đang có phiếu mới hơn cmp-2 chờ xử lý,
+    // nhìn thấy phiếu cũ cmp-1 (da_tu_choi) KHÔNG được gỡ khóa tx-1
+    const withNewerPending = buildPendingComplaintByTxId([
+      { id: "cmp-2", giaoDichGocId: "tx-1", trangThai: "cho_giai_quyet" },
+    ]);
+    const kept = reconcilePendingComplaintMapWithObserved(withNewerPending, [
+      resolvedItem,
+    ]);
+    assert.equal(kept.changed, false);
+    assert.equal(kept.needsServerRefresh, false);
+    assert.equal(
+      canResubmitComplaint(resolvedItem, new Set(Object.keys(kept.nextMap))),
+      false
+    );
   });
 });
 

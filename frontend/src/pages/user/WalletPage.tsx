@@ -27,6 +27,11 @@ import type {
   YeuCauNapViResponse,
 } from "@/types/wallet";
 import {
+  buildPendingComplaintByTxId,
+  reconcilePendingComplaintMapWithObserved,
+  type ComplaintSummaryForPending,
+} from "@/utils/complaintResubmitState";
+import {
   clearStoredActiveDepositIdIfMatches,
   DepositSessionSyncGuard,
   parseDepositError,
@@ -172,6 +177,7 @@ export function WalletPage() {
   const [pendingComplaintByTxId, setPendingComplaintByTxId] = useState<
     Record<string, string>
   >({});
+  const pendingComplaintByTxIdRef = useRef<Record<string, string>>({});
   const [complaintModalTarget, setComplaintModalTarget] =
     useState<ComplaintModalTarget | null>(null);
   const [inspectComplaintId, setInspectComplaintId] = useState<string | null>(
@@ -181,6 +187,10 @@ export function WalletPage() {
   useEffect(() => {
     activeDepositRef.current = activeDeposit;
   }, [activeDeposit]);
+
+  useEffect(() => {
+    pendingComplaintByTxIdRef.current = pendingComplaintByTxId;
+  }, [pendingComplaintByTxId]);
 
   useEffect(() => {
     const guard = depositSyncGuardRef.current;
@@ -211,15 +221,30 @@ export function WalletPage() {
         trang: 0,
         kichThuoc: 100,
       });
-      const map: Record<string, string> = {};
-      for (const item of res.noiDung) {
-        map[item.giaoDichGocId] = item.id;
-      }
-      setPendingComplaintByTxId(map);
+      const nextMap = buildPendingComplaintByTxId(res.noiDung);
+      pendingComplaintByTxIdRef.current = nextMap;
+      setPendingComplaintByTxId(nextMap);
     } catch {
       // Giữ trạng thái hiện tại nếu backend khiếu nại chưa khả dụng
     }
   }, [isAuthenticated]);
+
+  const handleComplaintsObserved = useCallback(
+    (observedItems: readonly ComplaintSummaryForPending[]) => {
+      const reconciled = reconcilePendingComplaintMapWithObserved(
+        pendingComplaintByTxIdRef.current,
+        observedItems
+      );
+      if (reconciled.changed) {
+        pendingComplaintByTxIdRef.current = reconciled.nextMap;
+        setPendingComplaintByTxId(reconciled.nextMap);
+      }
+      if (reconciled.needsServerRefresh) {
+        void loadPendingComplaintsMap();
+      }
+    },
+    [loadPendingComplaintsMap]
+  );
 
   const loadWalletAndListings = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -333,7 +358,7 @@ export function WalletPage() {
         const prev = activeDepositRef.current;
         const prevStatus = prev && prev.id === latest.id ? prev.trangThai : null;
 
-        depositSyncGuardRef.current.switchToSession(latest.id);
+        depositSyncGuardRef.current.completeSync(token, latest.id);
         setActiveDeposit(latest);
         activeDepositRef.current = latest;
 
@@ -487,18 +512,32 @@ export function WalletPage() {
   ]);
 
   const handleHistoryDepositRefreshed = useCallback(
-    (latest: YeuCauNapViResponse, previousStatus: TrangThaiGiaoDichVi | null) => {
+    (
+      latest: YeuCauNapViResponse,
+      previousStatus: TrangThaiGiaoDichVi | null,
+      requestUserId?: string
+    ) => {
+      // Bỏ qua phản hồi đến muộn sau khi đã đổi tài khoản
+      if (
+        requestUserId !== undefined &&
+        depositSyncGuardRef.current.getCurrentUserId() !== requestUserId
+      ) {
+        return;
+      }
       // Nếu đơn này vừa chuyển sang thành công -> đồng bộ lại số dư & báo giá gói
       if (latest.trangThai === "thanh_cong" && previousStatus !== "thanh_cong") {
         lastConfirmedDepositIdRef.current = latest.id;
         handleDepositConfirmedRef.current();
       }
-      // Chỉ cập nhật khung `activeDeposit` nếu trùng phiên hiện hành hoặc không có phiên `cho_thanh_toan` còn hạn nào
+      // Không chen ngang lúc đang gửi POST tạo phiên mới; chỉ promote khi còn hạn theo giờ server
+      const isCreating = depositSyncGuardRef.current.isCreatingSession();
       if (
+        !isCreating &&
         shouldPromoteHistoryDepositToActive({
           currentActive: activeDepositRef.current,
           inspected: latest,
           serverNowMs: walletServerClock.getServerNowMs(),
+          isCreatingSession: isCreating,
         })
       ) {
         depositSyncGuardRef.current.switchToSession(latest.id);
@@ -1068,6 +1107,7 @@ export function WalletPage() {
 
       {bottomTab === "deposits" && (
         <WalletDepositHistory
+          userId={userId}
           reloadSignal={depositReloadSignal}
           onDepositRefreshed={handleHistoryDepositRefreshed}
         />
@@ -1079,6 +1119,8 @@ export function WalletPage() {
           pendingTransactionIds={pendingTransactionIds}
           initialDetailComplaintId={inspectComplaintId}
           onClearInitialDetail={handleClearInspectComplaint}
+          onRefreshPending={loadPendingComplaintsMap}
+          onComplaintsObserved={handleComplaintsObserved}
           onRequestResubmit={(complaint) =>
             setComplaintModalTarget({
               mode: "resubmit",

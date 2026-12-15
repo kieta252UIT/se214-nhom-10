@@ -29,12 +29,25 @@ export interface LayDanhSachNapViParams {
   trangThai?: TrangThaiGiaoDichVi;
 }
 
+function syncClockFromHeaders(
+  headers: Record<string, unknown> | undefined,
+  extra?: { taoLuc?: string | null; isNewlyCreated?: boolean }
+): void {
+  const dateHeader = typeof headers?.date === "string" ? headers.date : null;
+  walletServerClock.updateFromResponse({
+    dateHeader,
+    taoLuc: extra?.taoLuc,
+    isNewlyCreated: extra?.isNewlyCreated,
+  });
+}
+
 export const walletService = {
   /**
    * Lấy thông tin ví điện tử và sổ giao dịch gần đây của người dùng đăng nhập (GET /api/me/wallet)
    */
   async getMyWallet(): Promise<ViDienTuResponse> {
     const response = await api.get<ViDienTuResponse>("/me/wallet");
+    syncClockFromHeaders(response.headers as Record<string, unknown> | undefined);
     return response.data;
   },
 
@@ -110,13 +123,13 @@ export const walletService = {
         },
       }
     );
-    const dateHeader =
-      typeof response.headers?.date === "string" ? response.headers.date : null;
-    walletServerClock.updateFromResponse({
-      dateHeader,
-      taoLuc: response.data.taoLuc,
-      isNewlyCreated: response.status === 201,
-    });
+    syncClockFromHeaders(
+      response.headers as Record<string, unknown> | undefined,
+      {
+        taoLuc: response.data.taoLuc,
+        isNewlyCreated: response.status === 201,
+      }
+    );
     return response.data;
   },
 
@@ -141,9 +154,7 @@ export const walletService = {
         signal,
       }
     );
-    const dateHeader =
-      typeof response.headers?.date === "string" ? response.headers.date : null;
-    walletServerClock.updateFromResponse({ dateHeader });
+    syncClockFromHeaders(response.headers as Record<string, unknown> | undefined);
     return response.data;
   },
 
@@ -158,9 +169,7 @@ export const walletService = {
       `/me/wallet/deposits/${encodeURIComponent(depositId)}`,
       { signal }
     );
-    const dateHeader =
-      typeof response.headers?.date === "string" ? response.headers.date : null;
-    walletServerClock.updateFromResponse({ dateHeader });
+    syncClockFromHeaders(response.headers as Record<string, unknown> | undefined);
     return response.data;
   },
 };
