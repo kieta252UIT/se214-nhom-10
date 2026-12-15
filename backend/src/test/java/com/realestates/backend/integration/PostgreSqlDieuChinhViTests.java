@@ -85,6 +85,7 @@ class PostgreSqlDieuChinhViTests {
                 body("cong", 1000, "abc", null, null),
                 body("cong", 0, "Điều chỉnh thử", null, null),
                 body("cong", -5, "Điều chỉnh thử", null, null),
+                body("cong", 1_000_000_000_001L, "Điều chỉnh thử", null, null),
                 body("tang", 1000, "Điều chỉnh thử", null, null),
                 Map.<String, Object>of("chieuBienDong", "cong", "soTienVnd", 1.5, "lyDo", "Điều chỉnh thử"),
                 Map.<String, Object>of("chieuBienDong", "cong", "soTienVnd", 1000, "lyDo", "Điều chỉnh thử", "la", 1)
@@ -198,6 +199,35 @@ class PostgreSqlDieuChinhViTests {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'",
                 Integer.class, chu.id())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Review #57: cùng Idempotency-Key cho tài khoản khác 409; bù trên giao dịch cộng 409; cộng tràn số dư 409")
+    void chanReplayKhacTaiKhoanGocKhongPhaiTruVaTranSoDu() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        Phien chuKhac = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id(), 100000);
+        UUID viKhac = taoVi(chuKhac.id(), 0);
+
+        dieuChinh(admin, chu.id(), "rv-1", body("cong", 1000, "Hoàn tiền thủ công", null, null));
+        assertThatThrownBy(() -> dieuChinh(admin, chuKhac.id(), "rv-1", body("cong", 1000, "Hoàn tiền thủ công", null, null)))
+                .isInstanceOf(AdminConflictException.class)
+                .extracting("maLoi").isEqualTo("XUNG_DOT_MA_Y_DINH");
+        assertThat(soDu(viKhac)).isZero();
+
+        UUID napTien = jdbcTemplate.queryForObject(
+                "SELECT id FROM se214.giao_dich_vi WHERE vi_id = ? AND loai = 'khoi_tao_thu_nghiem'", UUID.class, vi);
+        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "rv-2", body("cong", 1000, "Bù trên giao dịch cộng", true, napTien)))
+                .isInstanceOf(AdminConflictException.class)
+                .extracting("maLoi").isEqualTo("TRANG_THAI_KHONG_HOP_LE");
+
+        Phien chuGiau = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID viGiau = taoVi(chuGiau.id(), Long.MAX_VALUE - 5);
+        assertThatThrownBy(() -> dieuChinh(admin, chuGiau.id(), "rv-3", body("cong", 10, "Cộng vượt giới hạn", null, null)))
+                .isInstanceOf(AdminConflictException.class)
+                .extracting("maLoi").isEqualTo("TRANG_THAI_KHONG_HOP_LE");
+        assertThat(soDu(viGiau)).isEqualTo(Long.MAX_VALUE - 5);
     }
 
     @Test

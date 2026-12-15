@@ -28,11 +28,19 @@ public class PostgreSqlDieuChinhViRepository implements DieuChinhViRepository {
     }
 
     @Override
-    public Optional<GiaoDichVi> khoaGiaoDichGoc(UUID viId, UUID giaoDichGocId) {
+    public Optional<GiaoDichVi> timTheoMaYDinh(String maYDinh) {
         String sql = "SELECT " + COT_GIAO_DICH + " FROM se214.giao_dich_vi g"
-                + " WHERE g.id = ? AND g.vi_id = ? AND g.trang_thai = 'thanh_cong' FOR UPDATE";
-        return jdbcTemplate.query(sql, PostgreSqlGiaoDichViRepository.ROW_MAPPER, giaoDichGocId, viId)
-                .stream().findFirst();
+                + " WHERE g.loai = 'dieu_chinh_admin' AND g.ma_y_dinh = ? AND g.trang_thai = 'thanh_cong' LIMIT 1";
+        return jdbcTemplate.query(sql, PostgreSqlGiaoDichViRepository.ROW_MAPPER, maYDinh).stream().findFirst();
+    }
+
+    @Override
+    public Optional<GiaoDichGoc> khoaGiaoDichGoc(UUID viId, UUID giaoDichGocId) {
+        return jdbcTemplate.query("""
+                SELECT id, chieu_bien_dong, so_tien FROM se214.giao_dich_vi
+                WHERE id = ? AND vi_id = ? AND trang_thai = 'thanh_cong' FOR UPDATE
+                """, (rs, i) -> new GiaoDichGoc(UUID.fromString(rs.getString("id")), rs.getString("chieu_bien_dong"),
+                rs.getBigDecimal("so_tien")), giaoDichGocId, viId).stream().findFirst();
     }
 
     @Override

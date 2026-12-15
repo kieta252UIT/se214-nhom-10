@@ -46,6 +46,9 @@ public class DieuChinhViService {
     static final String MA_LOI_VUOT_THIET_HAI_CHUA_BU = "VUOT_THIET_HAI_CHUA_BU";
     private static final List<String> TRUONG_CHO_PHEP =
             List.of("chieuBienDong", "soTienVnd", "lyDo", "laBuThietHai", "giaoDichGocId");
+    // Trần chống tràn số khi ánh xạ số dư sang long (hợp đồng không đặt trần; 1.000 tỷ VND đủ rộng cho nghiệp vụ).
+    static final BigInteger SO_TIEN_TOI_DA = BigInteger.valueOf(1_000_000_000_000L);
+    private static final BigDecimal SO_DU_TOI_DA = BigDecimal.valueOf(Long.MAX_VALUE);
     private static final int LY_DO_TOI_THIEU = 5;
     private static final int LY_DO_TOI_DA = 2000;
 
@@ -137,17 +140,23 @@ public class DieuChinhViService {
     }
 
     private KetQuaDieuChinh ghiDieuChinh(UUID adminId, UUID accountId, YeuCau yc, String maYDinh, String duLieuBam) {
-        UUID viId = viDienTuRepository.createIfAbsent(accountId).id();
-
-        Optional<GiaoDichVi> daGhi = giaoDichViRepository.findByViIdAndLoaiAndMaYDinh(viId, LOAI_GIAO_DICH, maYDinh);
+        // Replay tra theo khóa của Admin trên mọi ví: cùng khóa gọi cho tài khoản khác phải 409 (du_lieu_bam có accountId).
+        // Khóa dòng tai_khoan của Admin gọi (Bậc 1) đã tuần tự hóa các yêu cầu cùng khóa.
+        Optional<GiaoDichVi> daGhi = dieuChinhViRepository.timTheoMaYDinh(maYDinh);
         if (daGhi.isPresent()) {
             return phatLai(daGhi.get(), duLieuBam);
         }
+        UUID viId = viDienTuRepository.createIfAbsent(accountId).id();
 
         // [Bậc 2] Khóa giao dịch gốc rồi mới tính phần thiệt hại chưa bù (AC-14.3, TS3-018/026).
         if (yc.laBu()) {
-            GiaoDichVi goc = dieuChinhViRepository.khoaGiaoDichGoc(viId, yc.gocId())
+            DieuChinhViRepository.GiaoDichGoc goc = dieuChinhViRepository.khoaGiaoDichGoc(viId, yc.gocId())
                     .orElseThrow(() -> new AdminNotFoundException("Không tìm thấy giao dịch gốc thuộc ví này."));
+            // Chỉ giao dịch đã trừ ví mới có thiệt hại để bù; giao dịch cộng (nạp, điều chỉnh cộng) thì không.
+            if (!"tru".equals(goc.chieuBienDong())) {
+                throw new AdminConflictException(AdminConflictException.MA_LOI_TRANG_THAI_KHONG_HOP_LE,
+                        "Chỉ được bù thiệt hại cho giao dịch đã trừ tiền ví.");
+            }
             BigDecimal conLai = goc.soTien().subtract(dieuChinhViRepository.tongDaBuThietHai(goc.id()));
             if (yc.soTien().compareTo(conLai) > 0) {
                 throw new AdminConflictException(MA_LOI_VUOT_THIET_HAI_CHUA_BU,
@@ -162,6 +171,10 @@ public class DieuChinhViService {
         boolean cong = "cong".equals(yc.chieu());
         if (!cong && vi.soDuVnd().compareTo(yc.soTien()) < 0) {
             throw new AdminConflictException(MA_LOI_SO_DU_KHONG_DU, "Số dư ví không đủ để trừ.");
+        }
+        if (cong && vi.soDuVnd().add(yc.soTien()).compareTo(SO_DU_TOI_DA) > 0) {
+            throw new AdminConflictException(AdminConflictException.MA_LOI_TRANG_THAI_KHONG_HOP_LE,
+                    "Số dư ví sau điều chỉnh vượt giới hạn cho phép.");
         }
         ViDienTu sau = cong ? vi.congTien(yc.soTien(), moc) : vi.truTien(yc.soTien(), moc);
         viDienTuRepository.save(sau);
@@ -220,8 +233,8 @@ public class DieuChinhViService {
         BigInteger soTien = rawSoTien instanceof Integer || rawSoTien instanceof Long
                 ? BigInteger.valueOf(((Number) rawSoTien).longValue())
                 : rawSoTien instanceof BigInteger b ? b : null;
-        if (soTien == null || soTien.signum() <= 0 || soTien.bitLength() > 63) {
-            throw QuanTriDauVao.loi("soTienVnd", "soTienVnd phải là số nguyên VND lớn hơn 0.");
+        if (soTien == null || soTien.signum() <= 0 || soTien.compareTo(SO_TIEN_TOI_DA) > 0) {
+            throw QuanTriDauVao.loi("soTienVnd", "soTienVnd phải là số nguyên VND từ 1 đến " + SO_TIEN_TOI_DA + ".");
         }
 
         Object rawLyDo = payload.get("lyDo");

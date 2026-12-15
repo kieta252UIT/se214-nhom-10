@@ -25,11 +25,18 @@ public interface DieuChinhViRepository {
     ) {
     }
 
+    /** Phần giao dịch gốc cần cho kiểm trần bù (không đọc ma_y_dinh: bút toán nạp/khởi tạo có thể không có). */
+    record GiaoDichGoc(UUID id, String chieuBienDong, BigDecimal soTien) {
+    }
+
     record DongDieuChinh(GiaoDichVi giaoDich, UUID nguoiThucHienId, boolean laBuThietHai, String lyDo) {
     }
 
+    /** Bút toán điều chỉnh Admin đã ghi theo mã ý định (mã đã gắn id Admin), trên mọi ví — phục vụ Replay. */
+    Optional<GiaoDichVi> timTheoMaYDinh(String maYDinh);
+
     /** [Bậc 2] Khóa giao dịch gốc thành công thuộc đúng ví (FOR UPDATE), trước khi khóa ví. */
-    Optional<GiaoDichVi> khoaGiaoDichGoc(UUID viId, UUID giaoDichGocId);
+    Optional<GiaoDichGoc> khoaGiaoDichGoc(UUID viId, UUID giaoDichGocId);
 
     /** Tổng đã bù cho giao dịch gốc: mọi bồi hoàn qua phiếu + điều chỉnh bù (FR-13, AC-13.3, AC-14.3). */
     BigDecimal tongDaBuThietHai(UUID giaoDichGocId);

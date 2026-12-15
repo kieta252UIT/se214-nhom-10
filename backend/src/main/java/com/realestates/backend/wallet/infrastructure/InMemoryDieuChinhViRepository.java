@@ -25,8 +25,17 @@ public class InMemoryDieuChinhViRepository implements DieuChinhViRepository {
     }
 
     @Override
-    public Optional<GiaoDichVi> khoaGiaoDichGoc(UUID viId, UUID giaoDichGocId) {
-        return timGiaoDich(viId, giaoDichGocId).filter(g -> "thanh_cong".equals(g.trangThai()));
+    public synchronized Optional<GiaoDichVi> timTheoMaYDinh(String maYDinh) {
+        return lienKet.stream()
+                .map(lk -> timGiaoDich(lk.viId(), lk.giaoDichViId()).orElseThrow())
+                .filter(g -> maYDinh.equals(g.maYDinh()))
+                .findFirst();
+    }
+
+    @Override
+    public Optional<GiaoDichGoc> khoaGiaoDichGoc(UUID viId, UUID giaoDichGocId) {
+        return timGiaoDich(viId, giaoDichGocId).filter(g -> "thanh_cong".equals(g.trangThai()))
+                .map(g -> new GiaoDichGoc(g.id(), g.chieuBienDong(), g.soTien()));
     }
 
     @Override
