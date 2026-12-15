@@ -12,6 +12,52 @@ export interface ComplaintDecisionDraft {
   decisionError: string | null;
 }
 
+export type ComplaintDetailViewState = "empty" | "loading" | "error" | "ready";
+
+/**
+ * Quyết định trạng thái hiển thị của cột chi tiết phiếu khiếu nại:
+ * - Không chọn phiếu -> `empty`
+ * - Đang gọi API chi tiết -> `loading`
+ * - Có lỗi tải chi tiết (khi đã kết thúc loading) -> `error` (phải đứng TRƯỚC kiểm tra khớp `detail.id`
+ *   để tránh kẹt "Đang tải..." vĩnh viễn khi API trả lỗi và `detail === null`)
+ * - Đã tải xong đúng phiếu đang chọn -> `ready`
+ */
+export function resolveComplaintDetailViewState(params: {
+  selectedId: string | null;
+  detail: Pick<ChiTietKhieuNaiResponse, "id"> | null;
+  detailLoading: boolean;
+  detailError: string | null;
+}): ComplaintDetailViewState {
+  const { selectedId, detail, detailLoading, detailError } = params;
+  if (!selectedId) return "empty";
+  if (detailLoading) return "loading";
+  if (detailError) return "error";
+  if (detail && detail.id === selectedId) return "ready";
+  return "loading";
+}
+
+/**
+ * Chỉ cập nhật từ khóa tìm kiếm và đặt lại `page = 0` khi giá trị sau `trim()` thực sự thay đổi.
+ */
+export function shouldApplyDebouncedSearch(
+  rawSearchInput: string,
+  currentSearchQuery: string
+): boolean {
+  return rawSearchInput.trim() !== currentSearchQuery;
+}
+
+/**
+ * Chặn chuyển sang phiếu khác trong lúc đang gửi quyết định cho phiếu hiện tại.
+ */
+export function canChangeComplaintSelection(params: {
+  submitting: boolean;
+  currentSelectedId: string | null;
+  nextComplaintId: string;
+}): boolean {
+  if (params.submitting) return false;
+  return params.nextComplaintId !== params.currentSelectedId;
+}
+
 export function createEmptyDecisionDraft(
   complaintId: string | null
 ): ComplaintDecisionDraft {

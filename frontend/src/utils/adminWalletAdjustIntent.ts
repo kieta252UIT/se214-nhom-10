@@ -241,21 +241,29 @@ export function listPendingWalletAdjustIntents(
 ): PendingWalletAdjustIntent[] {
   if (!storage) return [];
   const scopePrefix = `${WALLET_ADJUST_PENDING_PREFIX}${normalizeAdminScope(adminUserId)}.`;
-  const results: PendingWalletAdjustIntent[] = [];
+  // Gom toàn bộ khóa khớp tiền tố vào mảng trước khi đọc để việc xóa bản ghi JSON hỏng
+  // bên trong readPendingWalletAdjustIntent không làm dịch chỉ số và bỏ sót khóa hợp lệ kế tiếp.
+  const matchingKeys: string[] = [];
   try {
     for (let i = 0; i < storage.length; i += 1) {
       const k = storage.key(i);
-      if (!k || !k.startsWith(scopePrefix)) continue;
-      const accountId = k.slice(scopePrefix.length);
-      const parsed = readPendingWalletAdjustIntent(
-        adminUserId,
-        accountId,
-        storage
-      );
-      if (parsed) results.push(parsed);
+      if (k && k.startsWith(scopePrefix)) {
+        matchingKeys.push(k);
+      }
     }
   } catch {
     return [];
+  }
+
+  const results: PendingWalletAdjustIntent[] = [];
+  for (const k of matchingKeys) {
+    const accountId = k.slice(scopePrefix.length);
+    const parsed = readPendingWalletAdjustIntent(
+      adminUserId,
+      accountId,
+      storage
+    );
+    if (parsed) results.push(parsed);
   }
   return results;
 }

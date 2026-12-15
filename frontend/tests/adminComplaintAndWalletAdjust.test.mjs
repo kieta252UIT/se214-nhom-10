@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildValidatedDecisionPayload,
+  canChangeComplaintSelection,
   canSubmitDecisionDraft,
   createEmptyDecisionDraft,
   reconcileSelectionAndDraft,
+  resolveComplaintDetailViewState,
+  shouldApplyDebouncedSearch,
 } from "../src/utils/adminComplaintDraft.ts";
 import {
   clearPendingWalletAdjustIntent,
@@ -13,6 +16,7 @@ import {
   listPendingWalletAdjustIntents,
   readPendingWalletAdjustIntent,
   savePendingWalletAdjustIntent,
+  walletAdjustPendingStorageKey,
 } from "../src/utils/adminWalletAdjustIntent.ts";
 
 function createMemoryStorage() {
@@ -181,6 +185,93 @@ describe("PR #62 — ComplaintResolutionPage: đặt lại bản nháp khi phân
       assert.equal(validB.body.quyetDinh, "da_chap_thuan");
       assert.equal(validB.body.soTienBuVnd, 150_000);
     }
+  });
+
+  it("P1 (vòng 3 #1): khi gọi API chi tiết lỗi (detail=null, detailLoading=false, detailError!=null) phải hiển thị nhánh error thay vì kẹt loading", () => {
+    assert.equal(
+      resolveComplaintDetailViewState({
+        selectedId: null,
+        detail: null,
+        detailLoading: false,
+        detailError: null,
+      }),
+      "empty"
+    );
+
+    assert.equal(
+      resolveComplaintDetailViewState({
+        selectedId: "complaint-A",
+        detail: null,
+        detailLoading: true,
+        detailError: null,
+      }),
+      "loading"
+    );
+
+    // Nhánh lỗi: API trả 404/403/500/mạng -> detail=null, detailLoading=false, detailError có thông điệp
+    assert.equal(
+      resolveComplaintDetailViewState({
+        selectedId: "complaint-A",
+        detail: null,
+        detailLoading: false,
+        detailError: "Không tìm thấy phiếu khiếu nại (404).",
+      }),
+      "error"
+    );
+
+    // Chưa kịp tải chi tiết phiếu mới (detail vẫn là phiếu cũ hoặc null, chưa có lỗi) -> loading
+    assert.equal(
+      resolveComplaintDetailViewState({
+        selectedId: "complaint-B",
+        detail: { id: "complaint-A" },
+        detailLoading: false,
+        detailError: null,
+      }),
+      "loading"
+    );
+
+    // Khớp đúng phiếu đang chọn -> ready
+    assert.equal(
+      resolveComplaintDetailViewState({
+        selectedId: "complaint-B",
+        detail: { id: "complaint-B" },
+        detailLoading: false,
+        detailError: null,
+      }),
+      "ready"
+    );
+  });
+
+  it("P2 (vòng 3 #3): chặn đổi phiếu khi đang gửi quyết định và không reset trang khi từ khóa sau trim không đổi", () => {
+    assert.equal(
+      canChangeComplaintSelection({
+        submitting: true,
+        currentSelectedId: "complaint-A",
+        nextComplaintId: "complaint-B",
+      }),
+      false
+    );
+    assert.equal(
+      canChangeComplaintSelection({
+        submitting: false,
+        currentSelectedId: "complaint-A",
+        nextComplaintId: "complaint-B",
+      }),
+      true
+    );
+    assert.equal(
+      canChangeComplaintSelection({
+        submitting: false,
+        currentSelectedId: "complaint-A",
+        nextComplaintId: "complaint-A",
+      }),
+      false
+    );
+
+    // Gõ hoặc xóa khoảng trắng đầu/cuối khi từ khóa sau trim không đổi -> không kích hoạt reset page
+    assert.equal(shouldApplyDebouncedSearch("  khieu-nai  ", "khieu-nai"), false);
+    assert.equal(shouldApplyDebouncedSearch("   ", ""), false);
+    assert.equal(shouldApplyDebouncedSearch("khieu-nai-moi", "khieu-nai"), true);
   });
 });
 
@@ -931,6 +1022,46 @@ describe("PR #62 — DieuChinhViModal: lưu bền khóa ngoài modal, an toàn s
     assert.equal(
       readPendingWalletAdjustIntent(adminId, accountId, storage),
       null
+    );
+  });
+
+  it("P2 (vòng 3 #2): listPendingWalletAdjustIntents không bỏ sót bản ghi hợp lệ đứng liền sau bản ghi JSON hỏng trong storage", () => {
+    const storage = createMemoryStorage();
+    const adminId = "admin-01";
+
+    // Đặt 2 bản ghi hỏng (JSON hỏng & sai cấu trúc) đứng NGAY TRƯỚC bản ghi hợp lệ
+    const corruptKey1 = walletAdjustPendingStorageKey(adminId, "acc-corrupt-1");
+    const corruptKey2 = walletAdjustPendingStorageKey(adminId, "acc-corrupt-2");
+    storage.setItem(corruptKey1, "{broken-json");
+    storage.setItem(corruptKey2, JSON.stringify({ key: "", accountId: "wrong" }));
+
+    const validIntent = {
+      key: "K-valid-after-corrupt",
+      body: {
+        chieuBienDong: "cong",
+        soTienVnd: 250_000,
+        lyDo: "Khôi phục sau khi xóa bản ghi hỏng liền trước",
+        laBuThietHai: false,
+      },
+      accountId: "acc-valid-3",
+      accountEmail: "valid@example.com",
+      accountName: "Người dùng hợp lệ",
+      savedAt: "2026-12-15T10:30:00Z",
+    };
+    const saved = savePendingWalletAdjustIntent(adminId, validIntent, storage);
+    assert.equal(saved.ok, true);
+
+    const listed = listPendingWalletAdjustIntents(adminId, storage);
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].accountId, "acc-valid-3");
+    assert.equal(listed[0].key, "K-valid-after-corrupt");
+
+    // 2 bản ghi hỏng đã bị dọn sạch, còn bản ghi hợp lệ vẫn nguyên vẹn trong storage
+    assert.equal(storage.getItem(corruptKey1), null);
+    assert.equal(storage.getItem(corruptKey2), null);
+    assert.equal(
+      readPendingWalletAdjustIntent(adminId, "acc-valid-3", storage)?.key,
+      "K-valid-after-corrupt"
     );
   });
 });

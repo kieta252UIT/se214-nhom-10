@@ -21,9 +21,12 @@ import type {
 } from "@/types/complaint";
 import {
   buildValidatedDecisionPayload,
+  canChangeComplaintSelection,
   canSubmitDecisionDraft,
   createEmptyDecisionDraft,
   reconcileSelectionAndDraft,
+  resolveComplaintDetailViewState,
+  shouldApplyDebouncedSearch,
   type ComplaintDecisionDraft,
 } from "@/utils/adminComplaintDraft";
 import {
@@ -175,14 +178,18 @@ export function ComplaintResolutionPage() {
     draftRef.current = draft;
   }, [draft]);
 
-  // Debounce từ khóa tìm kiếm
+  // Debounce từ khóa tìm kiếm (chỉ đổi searchQuery & reset page về 0 khi giá trị sau trim thực sự đổi)
   useEffect(() => {
+    if (!shouldApplyDebouncedSearch(searchInput, searchQuery)) {
+      return;
+    }
+    const trimmed = searchInput.trim();
     const timer = window.setTimeout(() => {
-      setSearchQuery(searchInput.trim());
+      setSearchQuery(trimmed);
       setPage(0);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, searchQuery]);
 
   const reloadAll = useCallback(() => {
     setReloadTick((n) => n + 1);
@@ -289,7 +296,15 @@ export function ComplaintResolutionPage() {
   }, [selectedId, detailReloadTick]);
 
   const handleSelectComplaint = (complaintId: string) => {
-    if (complaintId === selectedId) return;
+    if (
+      !canChangeComplaintSelection({
+        submitting,
+        currentSelectedId: selectedId,
+        nextComplaintId: complaintId,
+      })
+    ) {
+      return;
+    }
     applySelectedComplaint(complaintId);
   };
 
@@ -332,9 +347,13 @@ export function ComplaintResolutionPage() {
         req.body,
         req.key
       );
-      setPendingDecision(null);
-      setLastDecisionResult(result);
-      setDraft(createEmptyDecisionDraft(selectedIdRef.current));
+      setPendingDecision((prev) =>
+        prev?.complaintId === req.complaintId ? null : prev
+      );
+      if (selectedIdRef.current === req.complaintId) {
+        setLastDecisionResult(result);
+        setDraft(createEmptyDecisionDraft(req.complaintId));
+      }
       if (result.trangThai === "da_chap_thuan") {
         toast.success(
           `Đã chấp thuận bồi hoàn ${formatVnd(result.soTienDaBuPhieuNayVnd)}. Phần thiệt hại chưa bù còn lại: ${formatVnd(result.phanThietHaiChuaBuConLaiVnd)}.`,
@@ -384,6 +403,12 @@ export function ComplaintResolutionPage() {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const detailMatchesSelection = Boolean(detail && detail.id === selectedId);
+  const detailViewState = resolveComplaintDetailViewState({
+    selectedId,
+    detail,
+    detailLoading,
+    detailError,
+  });
   const submitGuard = canSubmitDecisionDraft({
     selectedId,
     detail,
@@ -466,6 +491,7 @@ export function ComplaintResolutionPage() {
         <button
           type="button"
           className={`staff-subtab-btn ${filterStatus === "ALL" ? "active" : ""}`}
+          disabled={submitting}
           onClick={() => {
             setFilterStatus("ALL");
             setPage(0);
@@ -476,6 +502,7 @@ export function ComplaintResolutionPage() {
         <button
           type="button"
           className={`staff-subtab-btn ${filterStatus === "cho_giai_quyet" ? "active" : ""}`}
+          disabled={submitting}
           onClick={() => {
             setFilterStatus("cho_giai_quyet");
             setPage(0);
@@ -486,6 +513,7 @@ export function ComplaintResolutionPage() {
         <button
           type="button"
           className={`staff-subtab-btn ${filterStatus === "da_chap_thuan" ? "active" : ""}`}
+          disabled={submitting}
           onClick={() => {
             setFilterStatus("da_chap_thuan");
             setPage(0);
@@ -496,6 +524,7 @@ export function ComplaintResolutionPage() {
         <button
           type="button"
           className={`staff-subtab-btn ${filterStatus === "da_tu_choi" ? "active" : ""}`}
+          disabled={submitting}
           onClick={() => {
             setFilterStatus("da_tu_choi");
             setPage(0);
@@ -517,6 +546,7 @@ export function ComplaintResolutionPage() {
             className="staff-input"
             placeholder="Nhập từ khóa tìm kiếm..."
             value={searchInput}
+            disabled={submitting}
             onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
@@ -565,7 +595,10 @@ export function ComplaintResolutionPage() {
                   <tr
                     key={item.id}
                     className={selectedId === item.id ? "selected-row" : ""}
-                    style={{ cursor: "pointer" }}
+                    style={{
+                      cursor: submitting ? "not-allowed" : "pointer",
+                      opacity: submitting && selectedId !== item.id ? 0.65 : 1,
+                    }}
                     onClick={() => handleSelectComplaint(item.id)}
                   >
                     <td>
@@ -628,7 +661,7 @@ export function ComplaintResolutionPage() {
               <button
                 type="button"
                 className="staff-btn staff-btn-outline staff-btn-sm"
-                disabled={listLoading || page === 0}
+                disabled={submitting || listLoading || page === 0}
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
               >
                 Trang trước
@@ -639,7 +672,7 @@ export function ComplaintResolutionPage() {
               <button
                 type="button"
                 className="staff-btn staff-btn-outline staff-btn-sm"
-                disabled={listLoading || page + 1 >= totalPages}
+                disabled={submitting || listLoading || page + 1 >= totalPages}
                 onClick={() => setPage((p) => p + 1)}
               >
                 Trang sau
@@ -650,18 +683,27 @@ export function ComplaintResolutionPage() {
 
         {/* Cột phải: Chi tiết phiếu, ảnh bằng chứng & xử lý bồi hoàn */}
         <div className="staff-card">
-          {!selectedId ? (
+          {detailViewState === "empty" ? (
             <div style={{ padding: "1.5rem", color: "#64748b", fontSize: "0.88rem" }}>
               Chọn một phiếu khiếu nại ở danh sách bên trái để thẩm tra chi tiết.
             </div>
-          ) : detailLoading || !detailMatchesSelection ? (
+          ) : detailViewState === "loading" ? (
             <div style={{ padding: "1.5rem", color: "#64748b", fontSize: "0.88rem" }}>
               Đang tải chi tiết phiếu khiếu nại từ máy chủ...
             </div>
-          ) : detailError ? (
-            <div style={{ padding: "1.25rem" }}>
+          ) : detailViewState === "error" ? (
+            <div style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
               <div className="adm-alert-error" role="alert">
                 {detailError}
+              </div>
+              <div>
+                <button
+                  type="button"
+                  className="staff-btn staff-btn-outline staff-btn-sm"
+                  onClick={() => setDetailReloadTick((n) => n + 1)}
+                >
+                  Thử tải lại chi tiết
+                </button>
               </div>
             </div>
           ) : detail ? (
@@ -846,6 +888,7 @@ export function ComplaintResolutionPage() {
                             <button
                               type="button"
                               className="adm-link-btn"
+                              disabled={submitting}
                               onClick={() => handleSelectComplaint(hist.id)}
                             >
                               <code>{hist.id.slice(0, 8)}...</code>
