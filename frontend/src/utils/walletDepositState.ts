@@ -1,3 +1,4 @@
+import type { ApiErrorResponse } from "@/types/api";
 import type { YeuCauNapViResponse } from "@/types/wallet";
 
 export interface UnresolvedDepositIntent {
@@ -174,6 +175,128 @@ export function isDepositExpiredAt(
   const deadlineMs = new Date(hanThanhToan).getTime();
   if (Number.isNaN(deadlineMs)) return true;
   return nowMs >= deadlineMs;
+}
+
+/**
+ * Tính độ lệch giờ server = (giờ server) - (giờ máy người dùng).
+ * Ưu tiên header HTTP `Date`; nếu proxy không phơi bày header `Date` khi tạo phiên mới (HTTP 201)
+ * thì dùng `taoLuc` của phiên vừa tạo.
+ */
+export function computeServerClockOffsetMs(params: {
+  dateHeader?: string | null;
+  taoLuc?: string | null;
+  isNewlyCreated?: boolean;
+  clientNowMs?: number;
+}): number | null {
+  const clientNowMs = params.clientNowMs ?? Date.now();
+  if (params.dateHeader && params.dateHeader.trim()) {
+    const serverDateMs = Date.parse(params.dateHeader.trim());
+    if (!Number.isNaN(serverDateMs)) {
+      return serverDateMs - clientNowMs;
+    }
+  }
+  if (params.isNewlyCreated && params.taoLuc && params.taoLuc.trim()) {
+    const createdMs = Date.parse(params.taoLuc.trim());
+    if (!Number.isNaN(createdMs)) {
+      return createdMs - clientNowMs;
+    }
+  }
+  return null;
+}
+
+export class ServerClockTracker {
+  private offsetMs = 0;
+
+  getOffsetMs(): number {
+    return this.offsetMs;
+  }
+
+  reset(): void {
+    this.offsetMs = 0;
+  }
+
+  updateFromResponse(params: {
+    dateHeader?: string | null;
+    taoLuc?: string | null;
+    isNewlyCreated?: boolean;
+    clientNowMs?: number;
+  }): number {
+    const computed = computeServerClockOffsetMs(params);
+    if (computed !== null) {
+      this.offsetMs = computed;
+    }
+    return this.offsetMs;
+  }
+
+  getServerNowMs(clientNowMs: number = Date.now()): number {
+    return clientNowMs + this.offsetMs;
+  }
+
+  getRemainingSeconds(
+    hanThanhToan: string | null | undefined,
+    clientNowMs: number = Date.now()
+  ): number {
+    if (!hanThanhToan) return 0;
+    const deadlineMs = new Date(hanThanhToan).getTime();
+    if (Number.isNaN(deadlineMs)) return 0;
+    return Math.max(0, Math.ceil((deadlineMs - this.getServerNowMs(clientNowMs)) / 1000));
+  }
+
+  isExpired(
+    hanThanhToan: string | null | undefined,
+    clientNowMs: number = Date.now()
+  ): boolean {
+    return isDepositExpiredAt(hanThanhToan, this.getServerNowMs(clientNowMs));
+  }
+}
+
+export const walletServerClock = new ServerClockTracker();
+
+/**
+ * Chỉ chấp nhận đường dẫn tương đối nội bộ (`/path`, chặn protocol-relative `//host` và `/\host`)
+ * hoặc URL tuyệt đối HTTPS (`https://...`). Chặn `http:`, `javascript:`, `data:`.
+ */
+export function isSafeCheckoutUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/")) {
+    return !trimmed.startsWith("//") && !trimmed.startsWith("/\\");
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Quyết định xem khi người dùng bấm "Kiểm tra" một dòng trong bảng Lịch sử yêu cầu nạp
+ * có nên cập nhật khung `activeDeposit` ở đầu trang hay KHÔNG:
+ * - Nếu dòng đó chính là phiên đang hiển thị ở khung `activeDeposit` -> đồng bộ cập nhật.
+ * - Nếu KHÔNG có phiên `cho_thanh_toan` còn hạn nào đang mở VÀ dòng vừa kiểm tra đang `cho_thanh_toan` -> đưa lên theo dõi.
+ * - Mọi trường hợp khác (đang có phiên B `cho_thanh_toan` còn hạn, hoặc đơn kiểm tra là đơn cũ đã đóng)
+ *   -> KHÔNG ghi đè `activeDeposit`, chỉ cập nhật dòng trong bảng & khung xem chi tiết lịch sử.
+ */
+export function shouldPromoteHistoryDepositToActive(params: {
+  currentActive: Pick<YeuCauNapViResponse, "id" | "trangThai" | "hanThanhToan"> | null;
+  inspected: Pick<YeuCauNapViResponse, "id" | "trangThai" | "hanThanhToan">;
+  serverNowMs?: number;
+}): boolean {
+  const { currentActive, inspected, serverNowMs = Date.now() } = params;
+  if (currentActive && currentActive.id === inspected.id) {
+    return true;
+  }
+  const hasLivePendingActive = Boolean(
+    currentActive &&
+      currentActive.trangThai === "cho_thanh_toan" &&
+      !isDepositExpiredAt(currentActive.hanThanhToan, serverNowMs)
+  );
+  if (hasLivePendingActive) {
+    return false;
+  }
+  return inspected.trangThai === "cho_thanh_toan";
 }
 
 export function isRecoveryUsableForSession(
@@ -381,4 +504,39 @@ export class DepositSessionSyncGuard {
       this.inFlight = null;
     }
   }
+}
+
+export function parseDepositError(err: unknown): {
+  status?: number;
+  code?: string;
+  message: string;
+} {
+  const apiErr = (err ?? {}) as Partial<ApiErrorResponse>;
+  const fieldMsg = apiErr.truongLoi?.[0]?.thongDiep;
+  if (apiErr.code === "CONG_THANH_TOAN_CHUA_CAU_HINH") {
+    return {
+      status: apiErr.status,
+      code: apiErr.code,
+      message:
+        apiErr.message ||
+        "Cổng thanh toán hiện chưa được cấu hình trên máy chủ. Vui lòng thử lại sau.",
+    };
+  }
+  if (apiErr.code === "XUNG_DOT_MA_Y_DINH") {
+    return {
+      status: apiErr.status,
+      code: apiErr.code,
+      message:
+        apiErr.message ||
+        "Mã ý định nạp tiền đã được sử dụng cho số tiền khác. Hệ thống đã làm mới mã ý định.",
+    };
+  }
+  return {
+    status: apiErr.status,
+    code: apiErr.code,
+    message:
+      fieldMsg ||
+      apiErr.message ||
+      "Chưa xác nhận được phản hồi từ máy chủ. Bạn có thể thử lại để kiểm tra hoặc khôi phục phiên nạp.",
+  };
 }

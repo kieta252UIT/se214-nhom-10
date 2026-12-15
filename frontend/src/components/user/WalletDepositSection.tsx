@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import {
   generateDepositIntentKey,
   walletService,
 } from "@/services/walletService";
 import { toast } from "@/stores/useToastStore";
-import type { ApiErrorResponse } from "@/types/api";
 import type {
   TrangThaiGiaoDichVi,
   YeuCauNapViResponse,
@@ -12,12 +11,12 @@ import type {
 import {
   clearStoredActiveDepositIdIfMatches,
   DepositSessionSyncGuard,
-  isDepositExpiredAt,
   isRecoveryUsableForSession,
-  readMissingLinkRecovery,
-  readStoredActiveDepositId,
+  isSafeCheckoutUrl,
+  parseDepositError,
   readUnresolvedDepositIntent,
   resolveDepositSubmission,
+  walletServerClock,
   writeMissingLinkRecovery,
   writeStoredActiveDepositId,
   writeUnresolvedDepositIntent,
@@ -30,7 +29,6 @@ const MIN_DEPOSIT_VND = 10_000;
 const MAX_DEPOSIT_VND = 10_000_000;
 const DEPOSIT_STEP_VND = 10_000;
 const DEPOSIT_PAGE_SIZE = 10;
-const POLL_INTERVAL_MS = 5_000;
 
 function formatVnd(amount?: number | string | null): string {
   const num = Number(amount ?? 0);
@@ -88,69 +86,36 @@ function depositStatusClass(status: TrangThaiGiaoDichVi | string): string {
   }
 }
 
-function isSafeCheckoutUrl(url?: string | null): boolean {
-  if (!url) return false;
-  const trimmed = url.trim();
-  if (trimmed.startsWith("/")) return true;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
-
-function parseDepositError(err: unknown): {
-  status?: number;
-  code?: string;
-  message: string;
-} {
-  const apiErr = (err ?? {}) as Partial<ApiErrorResponse>;
-  const fieldMsg = apiErr.truongLoi?.[0]?.thongDiep;
-  if (apiErr.code === "CONG_THANH_TOAN_CHUA_CAU_HINH") {
-    return {
-      status: apiErr.status,
-      code: apiErr.code,
-      message:
-        apiErr.message ||
-        "Cổng thanh toán hiện chưa được cấu hình trên máy chủ. Vui lòng thử lại sau.",
-    };
-  }
-  if (apiErr.code === "XUNG_DOT_MA_Y_DINH") {
-    return {
-      status: apiErr.status,
-      code: apiErr.code,
-      message:
-        apiErr.message ||
-        "Mã ý định nạp tiền đã được sử dụng cho số tiền khác. Hệ thống đã làm mới mã ý định.",
-    };
-  }
-  return {
-    status: apiErr.status,
-    code: apiErr.code,
-    message:
-      fieldMsg ||
-      apiErr.message ||
-      "Chưa xác nhận được phản hồi từ máy chủ. Bạn có thể thử lại để kiểm tra hoặc khôi phục phiên nạp.",
-  };
-}
-
 export interface WalletDepositFormProps {
   userId?: string;
   activeDeposit: YeuCauNapViResponse | null;
+  missingLinkRecovery: MissingLinkRecovery | null;
+  syncGuardRef: MutableRefObject<DepositSessionSyncGuard>;
+  isCheckingStatus: boolean;
+  syncError: string | null;
   onActiveDepositChange: (deposit: YeuCauNapViResponse | null) => void;
+  onMissingLinkRecoveryChange: (recovery: MissingLinkRecovery | null) => void;
+  onCheckStatus: (depositId: string) => void;
+  onClearSyncError: () => void;
   onDepositConfirmed: () => void;
   onHistoryMutated: () => void;
 }
 
 /**
- * Khối tạo yêu cầu nạp ví + theo dõi phiên đang chờ với đồng hồ đếm ngược 5 phút (S3-05, UC-10).
- * Trạng thái luôn được đọc lại từ GET /api/me/wallet/deposits/{depositId}, không tin query redirect URL.
+ * Khối tạo yêu cầu nạp ví + hiển thị đồng hồ đếm ngược 5 phút đồng bộ theo giờ server (S3-05, UC-10).
+ * Vòng lặp polling nằm ở WalletPage để vẫn chạy nền kể cả khi người dùng chuyển sang tab "Mua gói".
  */
 export function WalletDepositForm({
   userId,
   activeDeposit,
+  missingLinkRecovery,
+  syncGuardRef,
+  isCheckingStatus,
+  syncError,
   onActiveDepositChange,
+  onMissingLinkRecoveryChange,
+  onCheckStatus,
+  onClearSyncError,
   onDepositConfirmed,
   onHistoryMutated,
 }: WalletDepositFormProps) {
@@ -159,150 +124,18 @@ export function WalletDepositForm({
     useState<UnresolvedDepositIntent | null>(() =>
       readUnresolvedDepositIntent(userId)
     );
-  const [missingLinkRecovery, setMissingLinkRecovery] =
-    useState<MissingLinkRecovery | null>(() => readMissingLinkRecovery(userId));
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [isCheckingStatus, setIsCheckingStatus] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const syncGuardRef = useRef<DepositSessionSyncGuard>(
-    new DepositSessionSyncGuard(userId)
-  );
-  const expiredCheckedRef = useRef<string | null>(null);
-  const lastConfirmedIdRef = useRef<string | null>(null);
-
-  // Hủy mọi request kiểm tra đang chạy khi unmount
   useEffect(() => {
-    const guard = syncGuardRef.current;
-    return () => {
-      guard.abortInFlight();
-    };
-  }, []);
-
-  // Đồng bộ lại trạng thái khi đổi tài khoản đăng nhập (hủy mọi yêu cầu cũ của tài khoản trước)
-  useEffect(() => {
-    const changed = syncGuardRef.current.setUserId(userId);
-    if (changed) {
-      onActiveDepositChange(null);
-      expiredCheckedRef.current = null;
-      lastConfirmedIdRef.current = null;
-      setFormError(null);
-      setIsCheckingStatus(false);
-    }
     setUnresolvedIntent(readUnresolvedDepositIntent(userId));
-    setMissingLinkRecovery(readMissingLinkRecovery(userId));
-  }, [onActiveDepositChange, userId]);
-
-  // Khi phiên đang hiển thị thay đổi từ bên ngoài (ví dụ chọn kiểm tra từ Lịch sử), hủy yêu cầu GET phiên cũ
-  useEffect(() => {
-    const nextId = activeDeposit?.id ?? null;
-    if (
-      !syncGuardRef.current.isCreatingSession() &&
-      syncGuardRef.current.getActiveDepositId() !== nextId
-    ) {
-      syncGuardRef.current.switchToSession(nextId);
-    }
-  }, [activeDeposit?.id]);
-
-  const remainingSeconds = useMemo(() => {
-    if (!activeDeposit?.hanThanhToan) return 0;
-    const deadlineMs = new Date(activeDeposit.hanThanhToan).getTime();
-    if (Number.isNaN(deadlineMs)) return 0;
-    return Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000));
-  }, [activeDeposit?.hanThanhToan, nowMs]);
+    setFormError(null);
+  }, [userId]);
 
   const isPendingPayment = activeDeposit?.trangThai === "cho_thanh_toan";
-  const isExpiredOnClient = isPendingPayment && remainingSeconds <= 0;
 
-  // Khi phiên hết hạn trên client -> tự xóa recovery link cũ gắn với phiên này
-  useEffect(() => {
-    if (!activeDeposit || !isExpiredOnClient) return;
-    if (missingLinkRecovery?.depositId === activeDeposit.id) {
-      writeMissingLinkRecovery(userId, null);
-      setMissingLinkRecovery(null);
-    }
-  }, [activeDeposit, isExpiredOnClient, missingLinkRecovery?.depositId, userId]);
-
-  const syncDepositFromServer = useCallback(
-    async (depositId: string, silent = false) => {
-      if (!depositId) return;
-      const token = syncGuardRef.current.beginSync(depositId);
-      if (!token) return;
-
-      if (!silent) setIsCheckingStatus(true);
-      try {
-        const latest = await walletService.getDepositDetail(
-          depositId,
-          token.controller.signal
-        );
-        // Chặn phản hồi cũ (ví dụ `da_huy` của phiên A đến sau khi đã tạo phiên B hoặc đổi tài khoản)
-        if (!syncGuardRef.current.canApplySync(token)) {
-          return;
-        }
-
-        syncGuardRef.current.switchToSession(latest.id);
-        onActiveDepositChange(latest);
-
-        if (latest.trangThai === "thanh_cong") {
-          clearStoredActiveDepositIdIfMatches(token.userId, latest.id);
-          if (readMissingLinkRecovery(token.userId)?.depositId === latest.id) {
-            writeMissingLinkRecovery(token.userId, null);
-            setMissingLinkRecovery(null);
-          }
-          if (lastConfirmedIdRef.current !== latest.id) {
-            lastConfirmedIdRef.current = latest.id;
-            toast.success(
-              latest.thanhToanQuaHan
-                ? `Đã xác minh khoản nạp ${formatVnd(latest.soTienVnd)} (thanh toán quá hạn) và cộng vào ví.`
-                : `Nạp ${formatVnd(latest.soTienVnd)} vào ví thành công!`,
-              "Nạp tiền thành công"
-            );
-            onDepositConfirmed();
-            onHistoryMutated();
-          }
-        } else if (
-          latest.trangThai === "da_huy" ||
-          latest.trangThai === "that_bai"
-        ) {
-          clearStoredActiveDepositIdIfMatches(token.userId, latest.id);
-          if (readMissingLinkRecovery(token.userId)?.depositId === latest.id) {
-            writeMissingLinkRecovery(token.userId, null);
-            setMissingLinkRecovery(null);
-          }
-          onHistoryMutated();
-        } else if (latest.urlThanhToan) {
-          if (readMissingLinkRecovery(token.userId)?.depositId === latest.id) {
-            writeMissingLinkRecovery(token.userId, null);
-            setMissingLinkRecovery(null);
-          }
-        }
-      } catch (err) {
-        if (!syncGuardRef.current.canApplySync(token)) {
-          return;
-        }
-        if (!silent) {
-          const parsed = parseDepositError(err);
-          setFormError(parsed.message);
-          toast.error(parsed.message, "Không thể kiểm tra trạng thái nạp");
-        }
-      } finally {
-        syncGuardRef.current.finishSync(token);
-        if (!silent) setIsCheckingStatus(false);
-      }
-    },
-    [onActiveDepositChange, onDepositConfirmed, onHistoryMutated]
-  );
-
-  // Khi vào trang /vi-tien (kể cả vừa quay về từ cổng thanh toán), luôn đọc trạng thái thật theo depositId đã lưu
-  useEffect(() => {
-    const storedId = readStoredActiveDepositId(userId);
-    if (storedId && !activeDeposit) {
-      void syncDepositFromServer(storedId, true);
-    }
-  }, [activeDeposit, syncDepositFromServer, userId]);
-
-  // Đồng hồ đếm ngược 1 giây/lần khi phiên đang ở trạng thái chờ thanh toán
+  // Đồng hồ đếm ngược 1 giây/lần khi phiên đang chờ thanh toán (tính theo giờ server qua walletServerClock)
   useEffect(() => {
     if (!isPendingPayment) return;
     setNowMs(Date.now());
@@ -312,44 +145,30 @@ export function WalletDepositForm({
     return () => window.clearInterval(timer);
   }, [isPendingPayment]);
 
-  // Khi đồng hồ chạm 0 -> gọi server kiểm tra trạng thái thật ngay lập tức
+  const serverNowMs = walletServerClock.getServerNowMs(nowMs);
+  const remainingSeconds = activeDeposit?.hanThanhToan
+    ? walletServerClock.getRemainingSeconds(activeDeposit.hanThanhToan, nowMs)
+    : 0;
+  const isExpiredOnServerClock = isPendingPayment && remainingSeconds <= 0;
+
+  // Khi phiên hết hạn theo giờ server -> tự dọn khóa khôi phục link của phiên cũ
   useEffect(() => {
-    if (!activeDeposit || !isExpiredOnClient) return;
-    if (expiredCheckedRef.current === activeDeposit.id) return;
-    expiredCheckedRef.current = activeDeposit.id;
-    void syncDepositFromServer(activeDeposit.id, true);
-  }, [activeDeposit, isExpiredOnClient, syncDepositFromServer]);
+    if (!activeDeposit || !isExpiredOnServerClock) return;
+    if (missingLinkRecovery?.depositId === activeDeposit.id) {
+      writeMissingLinkRecovery(userId, null);
+      onMissingLinkRecoveryChange(null);
+    }
+  }, [
+    activeDeposit,
+    isExpiredOnServerClock,
+    missingLinkRecovery?.depositId,
+    onMissingLinkRecoveryChange,
+    userId,
+  ]);
 
-  // Polling trạng thái thật từ server mỗi 5 giây khi còn đang chờ thanh toán
-  useEffect(() => {
-    if (!activeDeposit || !isPendingPayment) return;
-    const targetDepositId = activeDeposit.id;
-    const deadlineMs = new Date(activeDeposit.hanThanhToan).getTime();
-
-    const poll = window.setInterval(() => {
-      // Dừng auto-poll sau khi đã quá hạn 60 giây để tránh gọi nền mãi (người dùng vẫn bấm nút Kiểm tra lại được)
-      if (!Number.isNaN(deadlineMs) && Date.now() - deadlineMs > 60_000) {
-        return;
-      }
-      void syncDepositFromServer(targetDepositId, true);
-    }, POLL_INTERVAL_MS);
-
-    const handleVisible = () => {
-      if (document.visibilityState === "visible") {
-        void syncDepositFromServer(targetDepositId, true);
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisible);
-    window.addEventListener("focus", handleVisible);
-
-    return () => {
-      window.clearInterval(poll);
-      document.removeEventListener("visibilitychange", handleVisible);
-      window.removeEventListener("focus", handleVisible);
-    };
-  }, [activeDeposit, isPendingPayment, syncDepositFromServer]);
-
-  const validateAmount = (raw: string): { value: number | null; error: string | null } => {
+  const validateAmount = (
+    raw: string
+  ): { value: number | null; error: string | null } => {
     const compact = raw.replace(/\s+/g, "").trim();
     const isPlainInteger = /^\d+$/.test(compact);
     const isGroupedVnd = /^\d{1,3}(\.\d{3})+$/.test(compact);
@@ -389,14 +208,16 @@ export function WalletDepositForm({
   ) => {
     if (isSubmitting) return;
     setFormError(null);
+    onClearSyncError();
 
     const submitUserId = userId;
+    const currentServerNow = walletServerClock.getServerNowMs();
     let resolved;
 
     if (kind === "create_new") {
       if (unresolvedIntent) {
         setFormError(
-          "Đang có yêu cầu nạp trước đó chưa rõ phản hồi. Hãy bấm \"Gửi lại cùng mã ý định\" để khôi phục hoặc \"Hủy ý định cũ\" trước khi tạo mới."
+          'Đang có yêu cầu nạp trước đó chưa rõ phản hồi. Hãy bấm "Gửi lại cùng mã ý định" để khôi phục hoặc "Hủy ý định cũ" trước khi tạo mới.'
         );
         return;
       }
@@ -415,6 +236,7 @@ export function WalletDepositForm({
         missingLinkRecovery: null,
         activeDeposit,
         generateKey: generateDepositIntentKey,
+        nowMs: currentServerNow,
       });
     } else if (kind === "retry_unresolved") {
       resolved = resolveDepositSubmission({
@@ -423,6 +245,7 @@ export function WalletDepositForm({
         missingLinkRecovery: null,
         activeDeposit,
         generateKey: generateDepositIntentKey,
+        nowMs: currentServerNow,
       });
     } else {
       resolved = resolveDepositSubmission({
@@ -431,6 +254,7 @@ export function WalletDepositForm({
         missingLinkRecovery,
         activeDeposit,
         generateKey: generateDepositIntentKey,
+        nowMs: currentServerNow,
       });
     }
 
@@ -446,7 +270,7 @@ export function WalletDepositForm({
     if (kind === "create_new") {
       syncGuardRef.current.beginCreate();
       writeMissingLinkRecovery(submitUserId, null);
-      setMissingLinkRecovery(null);
+      onMissingLinkRecoveryChange(null);
     }
 
     const intentRecord: UnresolvedDepositIntent = {
@@ -471,7 +295,6 @@ export function WalletDepositForm({
         resolved.key
       );
 
-      // Chặn cập nhật nếu người dùng đã chuyển tài khoản trong lúc chờ phản hồi
       if (syncGuardRef.current.getCurrentUserId() !== submitUserId) {
         return;
       }
@@ -480,13 +303,13 @@ export function WalletDepositForm({
       writeUnresolvedDepositIntent(submitUserId, null);
       setUnresolvedIntent(null);
       syncGuardRef.current.switchToSession(res.id);
-      expiredCheckedRef.current = null;
+      setNowMs(Date.now());
       onActiveDepositChange(res);
       onHistoryMutated();
 
       if (res.trangThai === "cho_thanh_toan") {
         writeStoredActiveDepositId(submitUserId, res.id);
-        if (!res.urlThanhToan && !isDepositExpiredAt(res.hanThanhToan)) {
+        if (!res.urlThanhToan && !walletServerClock.isExpired(res.hanThanhToan)) {
           const recovery: MissingLinkRecovery = {
             depositId: res.id,
             key: resolved.key,
@@ -495,10 +318,10 @@ export function WalletDepositForm({
             hanThanhToan: res.hanThanhToan,
           };
           writeMissingLinkRecovery(submitUserId, recovery);
-          setMissingLinkRecovery(recovery);
+          onMissingLinkRecoveryChange(recovery);
         } else {
           writeMissingLinkRecovery(submitUserId, null);
-          setMissingLinkRecovery(null);
+          onMissingLinkRecoveryChange(null);
         }
         toast.info(
           `Đã tạo phiên nạp ${formatVnd(res.soTienVnd)}. Vui lòng hoàn tất trong 5 phút.`,
@@ -507,12 +330,12 @@ export function WalletDepositForm({
       } else if (res.trangThai === "thanh_cong") {
         clearStoredActiveDepositIdIfMatches(submitUserId, res.id);
         writeMissingLinkRecovery(submitUserId, null);
-        setMissingLinkRecovery(null);
+        onMissingLinkRecoveryChange(null);
         onDepositConfirmed();
       } else {
         clearStoredActiveDepositIdIfMatches(submitUserId, res.id);
         writeMissingLinkRecovery(submitUserId, null);
-        setMissingLinkRecovery(null);
+        onMissingLinkRecoveryChange(null);
       }
     } catch (err) {
       if (syncGuardRef.current.getCurrentUserId() !== submitUserId) {
@@ -524,7 +347,6 @@ export function WalletDepositForm({
       const parsed = parseDepositError(err);
       const isCsrf =
         parsed.code === "CSRF_KHONG_HOP_LE" || parsed.code === "CSRF_INVALID";
-      // Lỗi 4xx chắc chắn chưa áp dụng (trừ CSRF) -> giải phóng intent cũ để người dùng sửa
       if (
         !isCsrf &&
         parsed.status !== undefined &&
@@ -549,10 +371,10 @@ export function WalletDepositForm({
     writeMissingLinkRecovery(userId, null);
     writeStoredActiveDepositId(userId, null);
     setUnresolvedIntent(null);
-    setMissingLinkRecovery(null);
+    onMissingLinkRecoveryChange(null);
     onActiveDepositChange(null);
     setFormError(null);
-    expiredCheckedRef.current = null;
+    onClearSyncError();
   };
 
   const numericPreview = useMemo(() => {
@@ -563,14 +385,15 @@ export function WalletDepositForm({
   const canRecoverMissingLink = isRecoveryUsableForSession(
     missingLinkRecovery,
     activeDeposit,
-    nowMs
+    serverNowMs
   );
+  const displayedError = formError || syncError;
 
   return (
     <div className="wp-deposit-wrap">
       <h2>Nạp tiền vào ví điện tử</h2>
 
-      {/* Khối theo dõi phiên nạp đang hoạt động / vừa kiểm tra */}
+      {/* Khối theo dõi phiên nạp đang hoạt động */}
       {activeDeposit && (
         <div
           className={`wp-deposit-session ${depositStatusClass(activeDeposit.trangThai)}`}
@@ -609,17 +432,17 @@ export function WalletDepositForm({
             <div className="wp-countdown-box">
               <div>
                 <div className="wp-countdown-label">
-                  {isExpiredOnClient
+                  {isExpiredOnServerClock
                     ? "Phiên thanh toán đã hết hạn 5 phút"
                     : "Thời gian còn lại để hoàn tất thanh toán"}
                 </div>
                 <div className="wp-countdown-sub">
-                  Hạn thanh toán (theo server):{" "}
+                  Hạn thanh toán (đồng bộ giờ server):{" "}
                   <strong>{formatDateTimeVi(activeDeposit.hanThanhToan)}</strong>
                 </div>
               </div>
               <div
-                className={`wp-countdown-timer ${isExpiredOnClient ? "expired" : remainingSeconds <= 60 ? "urgent" : ""}`}
+                className={`wp-countdown-timer ${isExpiredOnServerClock ? "expired" : remainingSeconds <= 60 ? "urgent" : ""}`}
                 aria-live="polite"
               >
                 {formatCountdown(remainingSeconds)}
@@ -671,7 +494,7 @@ export function WalletDepositForm({
             </div>
           )}
 
-          {isExpiredOnClient && (
+          {isExpiredOnServerClock && (
             <div className="wp-deposit-warn-box">
               Đã quá hạn 5 phút — liên kết thanh toán của phiên này đã đóng trên
               giao diện. Nếu bạn đã chuyển tiền thành công, hệ thống vẫn tự xác
@@ -680,17 +503,19 @@ export function WalletDepositForm({
             </div>
           )}
 
-          {isPendingPayment && !isExpiredOnClient && !activeDeposit.urlThanhToan && (
-            <div className="wp-deposit-warn-box">
-              Chưa nhận được liên kết thanh toán từ cổng. Bạn có thể bấm{" "}
-              <strong>Khôi phục liên kết</strong> (dùng lại đúng mã ý định của
-              phiên này, không tạo trùng yêu cầu) hoặc kiểm tra lại trạng thái.
-            </div>
-          )}
+          {isPendingPayment &&
+            !isExpiredOnServerClock &&
+            !activeDeposit.urlThanhToan && (
+              <div className="wp-deposit-warn-box">
+                Chưa nhận được liên kết thanh toán từ cổng. Bạn có thể bấm{" "}
+                <strong>Khôi phục liên kết</strong> (dùng lại đúng mã ý định của
+                phiên này, không tạo trùng yêu cầu) hoặc kiểm tra lại trạng thái.
+              </div>
+            )}
 
           <div className="wp-deposit-session-actions">
             {isPendingPayment &&
-              !isExpiredOnClient &&
+              !isExpiredOnServerClock &&
               isSafeCheckoutUrl(activeDeposit.urlThanhToan) && (
                 <a
                   href={activeDeposit.urlThanhToan!}
@@ -717,14 +542,14 @@ export function WalletDepositForm({
               type="button"
               className="mp-secondary-btn"
               disabled={isCheckingStatus}
-              onClick={() => void syncDepositFromServer(activeDeposit.id, false)}
+              onClick={() => onCheckStatus(activeDeposit.id)}
             >
               {isCheckingStatus
                 ? "Đang kiểm tra..."
                 : "Kiểm tra trạng thái từ server"}
             </button>
 
-            {(!isPendingPayment || isExpiredOnClient) && (
+            {(!isPendingPayment || isExpiredOnServerClock) && (
               <button
                 type="button"
                 className="wp-refresh-btn"
@@ -738,7 +563,7 @@ export function WalletDepositForm({
       )}
 
       {/* Biểu mẫu tạo yêu cầu nạp mới (ẩn khi đang có phiên còn hạn chờ thanh toán) */}
-      {(!activeDeposit || !isPendingPayment || isExpiredOnClient) && (
+      {(!activeDeposit || !isPendingPayment || isExpiredOnServerClock) && (
         <div className="wp-deposit-form">
           <div className="wp-field">
             <label>Chọn nhanh mệnh giá nạp</label>
@@ -820,9 +645,9 @@ export function WalletDepositForm({
             </div>
           )}
 
-          {formError && (
+          {displayedError && (
             <div className="wp-error-box" role="alert">
-              {formError}
+              {displayedError}
             </div>
           )}
 
@@ -854,17 +679,19 @@ export function WalletDepositForm({
 
 export interface WalletDepositHistoryProps {
   reloadSignal: number;
-  onInspectDeposit: (deposit: YeuCauNapViResponse) => void;
-  onWalletBalanceChanged: () => void;
+  onDepositRefreshed: (
+    latest: YeuCauNapViResponse,
+    previousStatus: TrangThaiGiaoDichVi | null
+  ) => void;
 }
 
 /**
  * Bảng Lịch sử yêu cầu nạp ví (GET /api/me/wallet/deposits), tách riêng khỏi Sổ giao dịch ví.
+ * Bấm "Kiểm tra" chỉ cập nhật dòng trong bảng & khung xem chi tiết lịch sử, không ghi đè phiên đang chờ ở đầu trang.
  */
 export function WalletDepositHistory({
   reloadSignal,
-  onInspectDeposit,
-  onWalletBalanceChanged,
+  onDepositRefreshed,
 }: WalletDepositHistoryProps) {
   const [statusFilter, setStatusFilter] = useState<"ALL" | TrangThaiGiaoDichVi>(
     "ALL"
@@ -875,6 +702,8 @@ export function WalletDepositHistory({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [inspectedDeposit, setInspectedDeposit] =
+    useState<YeuCauNapViResponse | null>(null);
   const [localRefresh, setLocalRefresh] = useState<number>(0);
 
   useEffect(() => {
@@ -915,17 +744,16 @@ export function WalletDepositHistory({
     return () => controller.abort();
   }, [page, statusFilter, reloadSignal, localRefresh]);
 
-  const handleRefreshOne = async (depositId: string) => {
-    setCheckingId(depositId);
+  const handleRefreshOne = async (row: YeuCauNapViResponse) => {
+    setCheckingId(row.id);
+    const previousStatus = row.trangThai;
     try {
-      const latest = await walletService.getDepositDetail(depositId);
+      const latest = await walletService.getDepositDetail(row.id);
       setItems((prev) =>
-        prev.map((row) => (row.id === latest.id ? latest : row))
+        prev.map((item) => (item.id === latest.id ? latest : item))
       );
-      onInspectDeposit(latest);
-      if (latest.trangThai === "thanh_cong") {
-        onWalletBalanceChanged();
-      }
+      setInspectedDeposit(latest);
+      onDepositRefreshed(latest, previousStatus);
       toast.info(
         `Trạng thái thật từ máy chủ: ${formatDepositStatus(latest.trangThai)}${latest.thanhToanQuaHan ? " (Thanh toán quá hạn)" : ""}.`,
         "Đã đồng bộ trạng thái"
@@ -976,6 +804,77 @@ export function WalletDepositHistory({
           </button>
         </div>
       </div>
+
+      {/* Khung xem chi tiết dòng vừa kiểm tra (tách biệt hoàn toàn khỏi phiên đang chờ ở đầu trang) */}
+      {inspectedDeposit && (
+        <div
+          className="wp-history-inspect-box"
+          role="region"
+          aria-label="Chi tiết yêu cầu nạp vừa kiểm tra"
+        >
+          <div className="wp-history-inspect-header">
+            <strong>
+              Chi tiết yêu cầu vừa kiểm tra: <code>{inspectedDeposit.maYeuCauNap}</code>
+            </strong>
+            <div className="wp-deposit-badges">
+              {inspectedDeposit.laMoPhong && (
+                <span className="wp-sim-badge">[MÔ PHỎNG]</span>
+              )}
+              <span
+                className={`wp-status-tag ${depositStatusClass(inspectedDeposit.trangThai)}`}
+              >
+                {formatDepositStatus(inspectedDeposit.trangThai)}
+              </span>
+              {inspectedDeposit.thanhToanQuaHan && (
+                <span className="wp-overdue-badge">Thanh toán quá hạn</span>
+              )}
+              <button
+                type="button"
+                className="wp-refresh-btn"
+                onClick={() => setInspectedDeposit(null)}
+              >
+                Ẩn
+              </button>
+            </div>
+          </div>
+          <div className="wp-deposit-meta-grid" style={{ marginBottom: 0 }}>
+            <div>
+              <span>Số tiền:</span>
+              <strong>{formatVnd(inspectedDeposit.soTienVnd)}</strong>
+            </div>
+            <div>
+              <span>Hạn thanh toán:</span>
+              <strong>{formatDateTimeVi(inspectedDeposit.hanThanhToan)}</strong>
+            </div>
+            {inspectedDeposit.maThuTienCong && (
+              <div>
+                <span>Mã thu tiền cổng:</span>
+                <code>{inspectedDeposit.maThuTienCong}</code>
+              </div>
+            )}
+            {inspectedDeposit.thoiDiemThanhToanTaiCong && (
+              <div>
+                <span>Thanh toán tại cổng lúc:</span>
+                <strong>
+                  {formatDateTimeVi(inspectedDeposit.thoiDiemThanhToanTaiCong)}
+                </strong>
+              </div>
+            )}
+            {inspectedDeposit.thoiDiemGhiNhan && (
+              <div>
+                <span>Ghi sổ ví lúc:</span>
+                <strong>{formatDateTimeVi(inspectedDeposit.thoiDiemGhiNhan)}</strong>
+              </div>
+            )}
+            {inspectedDeposit.lyDoDongPhien && (
+              <div className="wp-deposit-meta-full">
+                <span>Lý do đóng phiên:</span>
+                <strong>{inspectedDeposit.lyDoDongPhien}</strong>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {loadError && (
         <div className="wp-error-box" role="alert">
@@ -1056,7 +955,7 @@ export function WalletDepositHistory({
                       type="button"
                       className="wp-table-action-btn"
                       disabled={checkingId === item.id}
-                      onClick={() => void handleRefreshOne(item.id)}
+                      onClick={() => void handleRefreshOne(item)}
                     >
                       {checkingId === item.id ? "Đang kiểm..." : "Kiểm tra"}
                     </button>

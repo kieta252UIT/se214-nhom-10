@@ -1121,6 +1121,58 @@
    SPRINT 3: NẠP VÍ (S3-05) & KHIẾU NẠI GIAO DỊCH (S3-07)
    ========================================================== */
 
+.mp-modal-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(9 39 30 / 55%);
+  backdrop-filter: blur(2px);
+  overflow-y: auto;
+}
+
+.wp-loading-inline {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f4faf8;
+  border: 1px solid #d9ebe5;
+  color: #36574c;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.wp-deposit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wp-history-inspect-box {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f7fbfa;
+  border: 1px solid #cfe2dc;
+}
+
+.wp-history-inspect-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.wp-history-inspect-header strong {
+  font-size: 13.5px;
+  color: #12271f;
+}
+
 .wp-balance-quick-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1761,6 +1813,16 @@
 }
 
 @media (max-width: 560px) {
+  .mp-modal-backdrop {
+    padding: 10px;
+    align-items: flex-start;
+  }
+
+  .mp-boost-modal {
+    padding: 16px;
+    max-height: calc(100vh - 20px);
+  }
+
   .wp-balance-card,
   .wp-purchase-card,
   .wp-ledger-card {

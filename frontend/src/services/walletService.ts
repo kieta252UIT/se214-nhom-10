@@ -9,6 +9,7 @@ import type {
   YeuCauMuaGoiRequest,
   YeuCauNapViResponse,
 } from "@/types/wallet";
+import { walletServerClock } from "@/utils/walletDepositState";
 
 export function generatePurchaseIntentKey(): string {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -109,6 +110,13 @@ export const walletService = {
         },
       }
     );
+    const dateHeader =
+      typeof response.headers?.date === "string" ? response.headers.date : null;
+    walletServerClock.updateFromResponse({
+      dateHeader,
+      taoLuc: response.data.taoLuc,
+      isNewlyCreated: response.status === 201,
+    });
     return response.data;
   },
 
@@ -133,6 +141,9 @@ export const walletService = {
         signal,
       }
     );
+    const dateHeader =
+      typeof response.headers?.date === "string" ? response.headers.date : null;
+    walletServerClock.updateFromResponse({ dateHeader });
     return response.data;
   },
 
@@ -147,6 +158,9 @@ export const walletService = {
       `/me/wallet/deposits/${encodeURIComponent(depositId)}`,
       { signal }
     );
+    const dateHeader =
+      typeof response.headers?.date === "string" ? response.headers.date : null;
+    walletServerClock.updateFromResponse({ dateHeader });
     return response.data;
   },
 };
