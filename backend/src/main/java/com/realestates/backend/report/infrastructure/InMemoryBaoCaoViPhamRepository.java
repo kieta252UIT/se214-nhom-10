@@ -160,16 +160,20 @@ public class InMemoryBaoCaoViPhamRepository implements BaoCaoViPhamRepository, A
     }
 
     @Override
-    public synchronized boolean boAnhChoTai(UUID id) {
-        AnhBangChungLuuTru anh = anhBangChungTheoId.get(id);
-        if (anh == null || "cho_don".equals(anh.trangThai())) {
-            return true;
+    public synchronized Optional<UUID> boAnhChoTai(AnhTam anh) {
+        AnhBangChungLuuTru hienCo = anhBangChungTheoId.get(anh.id());
+        if (hienCo != null && "cho_tai".equals(hienCo.trangThai())) {
+            anhBangChungTheoId.put(anh.id(), new AnhBangChungLuuTru(hienCo.tep(), null, null, "cho_don"));
+            return Optional.of(anh.id());
         }
-        if (!"cho_tai".equals(anh.trangThai())) {
-            return false;
+        if (hienCo != null && !"cho_don".equals(hienCo.trangThai())) {
+            return Optional.empty();
         }
-        anhBangChungTheoId.put(id, new AnhBangChungLuuTru(anh.tep(), null, null, "cho_don"));
-        return true;
+        AnhTam choDon = new AnhTam(UUID.randomUUID(), anh.nguoiTaiId(), anh.khoaTep(), anh.mimeType(),
+                anh.kichThuocByte());
+        anhBangChungTheoId.put(choDon.id(), new AnhBangChungLuuTru(choDon, null, null, "cho_don"));
+        anhBangChungTaoLuc.put(choDon.id(), Instant.now());
+        return Optional.of(choDon.id());
     }
 
     @Override

@@ -37,12 +37,26 @@ public class PostgreSqlAnhBangChungRepository implements AnhBangChungRepository 
     }
 
     @Override
-    public boolean boAnhChoTai(UUID id) {
-        jdbc.update("UPDATE se214.anh_bang_chung SET trang_thai = 'cho_don' WHERE id = ? AND trang_thai = 'cho_tai'", id);
+    public Optional<UUID> boAnhChoTai(AnhTam anh) {
+        int daDoi = jdbc.update(
+                "UPDATE se214.anh_bang_chung SET trang_thai = 'cho_don' WHERE id = ? AND trang_thai = 'cho_tai'",
+                anh.id());
+        if (daDoi == 1) {
+            return Optional.of(anh.id());
+        }
         Integer dangDung = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM se214.anh_bang_chung WHERE id = ? AND trang_thai IN ('tam', 'da_gan')",
-                Integer.class, id);
-        return dangDung != null && dangDung == 0;
+                Integer.class, anh.id());
+        if (dangDung == null || dangDung != 0) {
+            return Optional.empty();
+        }
+        UUID choDonId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO se214.anh_bang_chung
+                    (id, nguoi_tai_id, khoa_tep_goc, mime_type, kich_thuoc_byte, trang_thai)
+                VALUES (?, ?, ?, ?, ?, 'cho_don')
+                """, choDonId, anh.nguoiTaiId(), anh.khoaTep(), anh.mimeType(), anh.kichThuocByte());
+        return Optional.of(choDonId);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package com.realestates.backend.report.application;
 
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.scheduling.annotation.Scheduled;
 import java.time.Instant;
 import com.realestates.backend.report.domain.KiemTraDauVaoBaoCao;
@@ -60,8 +61,13 @@ public class AnhBangChungService {
         UUID id = UUID.randomUUID();
         String khoa = "reports/" + id + "." + dinhDang.getDuoiTep();
         // Ghi khóa tệp trước khi gọi kho: xác nhận và xóa bù có cùng lỗi thì tác vụ dọn vẫn biết tệp cần xóa.
-        ghiCoKiemQuyen(cookie, principal -> repository.ghiAnhChoTai(new AnhBangChungRepository.AnhTam(
-                id, principal.getTaiKhoanId(), khoa, dinhDang.getMimeType(), tep.noiDung().length)));
+        AtomicReference<AnhBangChungRepository.AnhTam> banGhi = new AtomicReference<>();
+        ghiCoKiemQuyen(cookie, principal -> {
+            var anh = new AnhBangChungRepository.AnhTam(
+                    id, principal.getTaiKhoanId(), khoa, dinhDang.getMimeType(), tep.noiDung().length);
+            repository.ghiAnhChoTai(anh);
+            banGhi.set(anh);
+        });
         try {
             storage.luu(khoa, tep.noiDung(), dinhDang.getMimeType());
             ghiCoKiemQuyen(cookie, principal -> {
@@ -70,7 +76,7 @@ public class AnhBangChungService {
                 }
             });
         } catch (RuntimeException ex) {
-            boAnhChoTai(id, khoa, ex);
+            boAnhChoTai(banGhi.get(), ex);
             throw ex;
         }
 
@@ -164,16 +170,17 @@ public class AnhBangChungService {
     }
 
     /** Xóa bù ngay khi được; lỗi ở bất kỳ bước nào thì bản ghi còn lại để tác vụ dọn xử lý sau. */
-    private void boAnhChoTai(UUID id, String khoa, RuntimeException loiGoc) {
+    private void boAnhChoTai(AnhBangChungRepository.AnhTam anh, RuntimeException loiGoc) {
         try {
-            if (!repository.boAnhChoTai(id)) {
+            Optional<UUID> choDon = repository.boAnhChoTai(anh);
+            if (choDon.isEmpty()) {
                 return;
             }
-            storage.xoaNeuTonTai(khoa);
-            repository.xoaAnhChoDon(id);
+            storage.xoaNeuTonTai(anh.khoaTep());
+            repository.xoaAnhChoDon(choDon.get());
         } catch (RuntimeException ex) {
             loiGoc.addSuppressed(ex);
-            log.warn("Không thể xóa bù ảnh bằng chứng {}", khoa, ex);
+            log.warn("Không thể xóa bù ảnh bằng chứng {}", anh.khoaTep(), ex);
         }
     }
 }

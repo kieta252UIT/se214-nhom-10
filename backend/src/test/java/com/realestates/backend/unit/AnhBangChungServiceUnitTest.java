@@ -1,5 +1,17 @@
 package com.realestates.backend.unit;
 
+import java.util.Optional;
+import com.realestates.backend.report.infrastructure.InMemoryBaoCaoViPhamRepository;
+import com.realestates.backend.listing.infrastructure.InMemoryTinDangRepository;
+import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -42,7 +54,7 @@ class AnhBangChungServiceUnitTest {
                 eq(ThaoTacNghiepVu.TAI_ANH_BANG_CHUNG_BAO_CAO), isNull(), isNull(), isNull(), any()))
                 .thenAnswer(goi -> ((Function<PrincipalPhienHienTai, Object>) goi.getArgument(5)).apply(principal))
                 .thenThrow(new IllegalStateException("DB unavailable"));
-        when(repository.boAnhChoTai(any())).thenReturn(true);
+        when(repository.boAnhChoTai(any())).thenReturn(Optional.of(UUID.randomUUID()));
 
         assertThatThrownBy(() -> service.taiAnh("cookie", () -> new TepTaiLen(png, "image/png")))
                 .isInstanceOf(AuthProviderUnavailableException.class);
@@ -53,6 +65,44 @@ class AnhBangChungServiceUnitTest {
         order.verify(repository).boAnhChoTai(any());
         order.verify(storage).xoaNeuTonTai(key.getValue());
         order.verify(repository).xoaAnhChoDon(any());
+    }
+
+    @Test
+    void donChayTruocKhiTepXuatHienRoiXoaBuLoiThiLanDonSauVanXoaDuocTep() throws IOException {
+        byte[] png = png(8);
+        var khoThat = new InMemoryBaoCaoViPhamRepository(
+                mock(InMemoryTinDangRepository.class), mock(QuanTriTaiKhoanRepository.class));
+        var dichVu = new AnhBangChungService(quyen, khoThat, new AnhBangChungStorage(storage));
+        PrincipalPhienHienTai principal = mock(PrincipalPhienHienTai.class);
+        when(principal.getTaiKhoanId()).thenReturn(UUID.randomUUID());
+        when(quyen.thucThiGhiCoKiemLaiQuyenTrongTransaction(eq("cookie"),
+                eq(ThaoTacNghiepVu.TAI_ANH_BANG_CHUNG_BAO_CAO), isNull(), isNull(), isNull(), any()))
+                .thenAnswer(goi -> ((Function<PrincipalPhienHienTai, Object>) goi.getArgument(5)).apply(principal));
+        Set<String> tepTrongKho = new HashSet<>();
+        AtomicBoolean xoaLoi = new AtomicBoolean();
+        Instant sauHan = Instant.now().plus(Duration.ofHours(3));
+        doAnswer(goi -> {
+            // Tác vụ dọn chạy khi tệp chưa xuất hiện, sau đó kho mới ghi xong.
+            dichVu.donDepAnhQuaHan(sauHan);
+            tepTrongKho.add(goi.getArgument(0));
+            xoaLoi.set(true);
+            return null;
+        }).when(storage).luu(any(), any(), any());
+        doAnswer(goi -> {
+            if (xoaLoi.get()) {
+                throw new IllegalStateException("kho gián đoạn");
+            }
+            tepTrongKho.remove(goi.<String>getArgument(0));
+            return null;
+        }).when(storage).xoaNeuTonTai(any());
+
+        assertThatThrownBy(() -> dichVu.taiAnh("cookie", () -> new TepTaiLen(png, "image/png")))
+                .isInstanceOf(AuthProviderUnavailableException.class);
+        assertThat(tepTrongKho).hasSize(1);
+
+        xoaLoi.set(false);
+        assertThat(dichVu.donDepAnhQuaHan(sauHan)).isEqualTo(1);
+        assertThat(tepTrongKho).isEmpty();
     }
 
     @Test

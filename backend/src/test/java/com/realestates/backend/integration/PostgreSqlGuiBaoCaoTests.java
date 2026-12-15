@@ -1228,6 +1228,40 @@ class PostgreSqlGuiBaoCaoTests {
         );
     }
 
+    @Test
+    void donChayTruocKhiTepXuatHienThiGhiLaiKhoaDeLanDonSauXoaDuoc() {
+        TaiKhoanSession gui = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        var kho = new InMemoryAnhStorageAdapter();
+        byte[] webp = Base64.getDecoder().decode("UklGRiAAAABXRUJQVlA4TBQAAAAvAAAAAAdQgVQIIAAKmv7HiIj+Bw==");
+        var donDep = new AnhBangChungService(permissionAndCsrfService, anhBangChungRepository,
+                new AnhBangChungStorage(kho));
+        // Mốc rất cũ để lượt dọn chỉ chạm bản ghi của ca này, không đụng ảnh của ca khác.
+        Instant cu = Instant.parse("2000-01-01T00:00:00Z");
+        Instant mocDon = cu.plus(Duration.ofDays(1));
+        var khoLoi = spy(kho);
+        var khoa = new java.util.concurrent.atomic.AtomicReference<String>();
+        doAnswer(goi -> {
+            khoa.set(goi.getArgument(0));
+            String ten = khoa.get().substring("reports/".length(), khoa.get().lastIndexOf('.'));
+            datTaoLuc(UUID.fromString(ten), cu);
+            donDep.donDepAnhQuaHan(mocDon);
+            return goi.callRealMethod();
+        }).when(khoLoi).luu(anyString(), any(), anyString());
+        doThrow(new IllegalStateException("kho gián đoạn")).when(khoLoi).xoaNeuTonTai(anyString());
+
+        var service = new AnhBangChungService(permissionAndCsrfService, anhBangChungRepository,
+                new AnhBangChungStorage(khoLoi));
+        assertThatThrownBy(() -> service.taiAnh(gui.rawCookie(), () -> new TepTaiLen(webp, "image/webp")))
+                .isInstanceOf(AuthProviderUnavailableException.class);
+        assertThat(kho.tonTai(khoa.get())).isTrue();
+
+        donDep.donDepAnhQuaHan(mocDon);
+
+        assertThat(kho.tonTai(khoa.get())).isFalse();
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM se214.anh_bang_chung WHERE nguoi_tai_id = ?",
+                UUID.class, gui.taiKhoan().getId())).isEmpty();
+    }
+
     private UUID taoAnhBangChungTam(UUID nguoiTaiId) {
         UUID id = UUID.randomUUID();
         jdbcTemplate.update(
