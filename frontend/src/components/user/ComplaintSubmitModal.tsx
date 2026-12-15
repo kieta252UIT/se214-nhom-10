@@ -13,6 +13,7 @@ import type {
   KhieuNaiItemResponse,
 } from "@/types/complaint";
 import type { GiaoDichViItemDto } from "@/types/wallet";
+import { ContentHashedUploadKeyStore } from "@/utils/fileContentHash";
 
 const MAX_IMAGES = 5;
 const MAX_IMAGE_BYTES = 10_000_000;
@@ -103,9 +104,12 @@ export function ComplaintSubmitModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [imageReloadHint, setImageReloadHint] = useState<boolean>(false);
 
-  // Giữ Idempotency-Key theo chữ ký nội dung/tệp để retry an toàn khi mất phản hồi (TS3-016)
+  // Giữ Idempotency-Key theo chữ ký nội dung/SHA-256 byte tệp để retry an toàn (TS3-016)
   const submitKeysRef = useRef<Map<string, string>>(new Map());
-  const uploadKeysRef = useRef<Map<string, string>>(new Map());
+  const uploadKeyStoreRef = useRef<ContentHashedUploadKeyStore>(
+    new ContentHashedUploadKeyStore(() => generateComplaintIntentKey("CIMG"))
+  );
+  const imageHashByIdRef = useRef<Map<string, string>>(new Map());
 
   const targetKey =
     target?.mode === "create"
@@ -123,7 +127,8 @@ export function ComplaintSubmitModal({
     setErrorMessage(null);
     setImageReloadHint(false);
     submitKeysRef.current.clear();
-    uploadKeysRef.current.clear();
+    uploadKeyStoreRef.current.clear();
+    imageHashByIdRef.current.clear();
   }, [target, targetKey]);
 
   if (!target) return null;
@@ -164,24 +169,22 @@ export function ComplaintSubmitModal({
 
     try {
       for (const file of selectedFiles) {
-        const fileSignature = `${file.name}|${file.size}|${file.lastModified}`;
-        const idemKey =
-          uploadKeysRef.current.get(fileSignature) ??
-          generateComplaintIntentKey("CIMG");
-        uploadKeysRef.current.set(fileSignature, idemKey);
+        const { contentHash, idempotencyKey } =
+          await uploadKeyStoreRef.current.resolveKeyForFile(file);
 
         try {
           const uploaded = await complaintService.uploadComplaintImage(
             file,
-            idemKey
+            idempotencyKey
           );
+          imageHashByIdRef.current.set(uploaded.id, contentHash);
           setImages((prev) => {
             if (prev.some((x) => x.id === uploaded.id)) return prev;
             return [...prev, uploaded];
           });
         } catch (err) {
           const parsed = mapComplaintError(err);
-          // Nếu lỗi định dạng / dung lượng / xung đột khóa -> xóa key cũ để lần chọn tiếp không dính lại
+          // Nếu lỗi định dạng / dung lượng / xung đột khóa -> xóa khóa hash cũ để lần chọn tiếp không dính lại
           if (
             parsed.status !== undefined &&
             parsed.status >= 400 &&
@@ -189,7 +192,7 @@ export function ComplaintSubmitModal({
             parsed.code !== "CSRF_KHONG_HOP_LE" &&
             parsed.code !== "CSRF_INVALID"
           ) {
-            uploadKeysRef.current.delete(fileSignature);
+            uploadKeyStoreRef.current.releaseHash(contentHash);
           }
           setErrorMessage(parsed.message);
           return;
@@ -445,6 +448,11 @@ export function ComplaintSubmitModal({
                     className="wp-evidence-remove"
                     disabled={busy !== null}
                     onClick={() => {
+                      const hash = imageHashByIdRef.current.get(img.id);
+                      if (hash) {
+                        uploadKeyStoreRef.current.releaseHash(hash);
+                        imageHashByIdRef.current.delete(img.id);
+                      }
                       setImages((prev) => prev.filter((x) => x.id !== img.id));
                       setErrorMessage(null);
                       setImageReloadHint(false);
