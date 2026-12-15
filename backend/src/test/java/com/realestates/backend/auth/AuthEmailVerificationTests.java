@@ -651,10 +651,48 @@ class AuthEmailVerificationTests {
                 .isInstanceOf(AuthProviderUnavailableException.class);
         assertThat(taiKhoanRepository.findByEmail(email).orElseThrow().isEmailDaXacMinh()).isFalse();
         supabaseAuthPort.smtpLoi = false;
-        clock.advance(Duration.ofSeconds(60));
+        clock.advance(Duration.ofSeconds(59));
+        assertThatThrownBy(() -> verificationController.yeuCauGuiLaiXacMinh(request, payload))
+                .isInstanceOf(AuthRateLimitExceededException.class);
+        clock.advance(Duration.ofSeconds(1));
         assertThat(verificationController.yeuCauGuiLaiXacMinh(request, payload).getStatusCode())
                 .isEqualTo(HttpStatus.ACCEPTED);
         assertThat(supabaseAuthPort.resentEmails).containsExactly(email);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "verify,403,otp_expired,400", "resend,500,smtp,503", "resend,503,smtp,503",
+            "resend,429,over_email_send_rate_limit,429", "resend,400,invalid,503", "resend,422,invalid,503"
+    })
+    void p5Adapter(String endpoint, int status, String code, int expected) {
+        SupabaseAuthProperties props = new SupabaseAuthProperties();
+        props.setUrl("https://example.supabase.co");
+        props.setAnonKey("test-publishable-anon-key");
+        RestClient client = RestClient.builder().requestFactory((uri, method) -> {
+            assertThat(uri.getPath()).isEqualTo("/auth/v1/" + endpoint);
+            var response = new MockClientHttpResponse(
+                    ("{\"error_code\":\"" + code + "\"}").getBytes(StandardCharsets.UTF_8), HttpStatus.valueOf(status));
+            response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+            return new MockClientHttpRequest(method, uri) {
+                @Override
+                protected org.springframework.http.client.ClientHttpResponse executeInternal() {
+                    return response;
+                }
+            };
+        }).build();
+        var adapter = new SupabaseAuthRestClientAdapter(props, client);
+        assertThatThrownBy(() -> {
+            if ("verify".equals(endpoint)) {
+                adapter.verifySignupEmailTokenHash("hash_token_123456");
+            } else {
+                adapter.sendSignupVerificationEmail("user@example.com");
+            }
+        }).isInstanceOf(switch (expected) {
+            case 400 -> InvalidVerificationLinkException.class;
+            case 429 -> AuthRateLimitExceededException.class;
+            default -> AuthProviderUnavailableException.class;
+        });
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.realestates.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenService;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -118,9 +119,13 @@ class PostgreSqlGoiYIntegrationTests {
 
     @BeforeEach
     void setUpMvc() {
+        configureMvc(T0);
+    }
+
+    private void configureMvc(Instant apiTime) {
         GoiYApplicationService goiYService = new GoiYApplicationService(
                 permissionAndCsrfService, adapter, diemGoiYRepository, jobLeaseRepository,
-                new ThuatToanTinhDiemGoiY(), Clock.fixed(T0, ZoneOffset.UTC), new Random(42));
+                new ThuatToanTinhDiemGoiY(), Clock.fixed(apiTime, ZoneOffset.UTC), new Random(42));
         TuongTacApplicationService tuongTacService = new TuongTacApplicationService(
                 permissionAndCsrfService, lichSuXemRepository, adapter, Clock.fixed(T0, ZoneOffset.UTC));
         TestMvcConfig.goiYController = new GoiYController(goiYService, cookieConfig);
@@ -504,37 +509,47 @@ class PostgreSqlGoiYIntegrationTests {
 
     @Test
     @Transactional
-    void p5DiemSoThichTuTamXuongNam() {
-        UUID user = account("p5-user");
+    void p5FixtureGLuuVaBoY() throws Exception {
+        var user = session(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID id = user.taiKhoan().getId();
         UUID owner = account("p5-owner");
         UUID reviewer = account("p5-reviewer");
-        UUID target = UUID.randomUUID();
-        String area = "P5-" + target;
-        insertListing(target, UUID.randomUUID(), owner, reviewer, area, BigDecimal.TEN, T0.minusSeconds(3600));
-        jdbc.update("UPDATE se214.phien_ban_tin SET loai_bds = 'dat_nen' WHERE tin_id = ?", target);
-        var algorithm = new ThuatToanTinhDiemGoiY();
-        var ids = new java.util.HashSet<UUID>();
-        ids.add(target);
-        // Một căn hộ cùng khu vực, các căn còn lại khác khu vực. Không căn nào cùng loại đất nền.
-        for (int n = 1; n <= 8; n++) {
-            UUID id = UUID.randomUUID();
-            ids.add(id);
-            insertListing(id, UUID.randomUUID(), owner, reviewer, n == 1 ? area : "Khác",
-                    BigDecimal.TEN, T0.minusSeconds(3600));
-            Instant time = n <= 5 ? T0.minusSeconds(1) : T0.plusSeconds(1);
-            lichSuXemRepository.save(LichSuXem.taoMoi(user, id, time));
+        UUID x = UUID.randomUUID();
+        UUID y = UUID.randomUUID();
+        String area = "P5-" + y;
+        Instant beat = Instant.parse("2030-11-24T10:00:00Z");
+        insertListing(x, UUID.randomUUID(), owner, reviewer, "X", BigDecimal.TEN, beat.minusSeconds(604800));
+        insertListing(y, UUID.randomUUID(), owner, reviewer, area, BigDecimal.TEN, beat.minusSeconds(3600));
+        jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", JobTinhDiemGoiYNenService.TEN_JOB);
+        for (int day = 1; day <= 5; day++) {
+            lichSuXemRepository.save(LichSuXem.taoMoi(id, x, beat.minusSeconds(day * 86400L)));
         }
-        var listings = adapter.layThongTinTinTheoIds(new java.util.ArrayList<>(ids));
-        for (int beat = 0; beat < 3; beat++) {
-            Instant now = T0.plusSeconds(300L * beat);
-            var history = lichSuXemRepository.findByTaiKhoanIdTrongKhoang(user, now.minusSeconds(2592000), now);
-            assertThat(history).hasSize(beat == 0 ? 5 : 8);
-            var profile = algorithm.tinhDiemNhomSoThich(history, listings, now);
-            assertThat(profile.tinhDiemChoTin(listings.get(target)))
-                    .isEqualByComparingTo(beat == 0 ? "8.00" : "5.00");
-            // Điểm nền có thêm độ mới 100, chuẩn hóa theo tổng trọng số 0,70.
-            assertThat(algorithm.tinhDiemNenDocLapViTri(listings.get(target), profile, now))
-                    .isEqualByComparingTo(beat == 0 ? "34.2857" : "32.1429");
+        assertThat(lichSuXemRepository.findByTaiKhoanIdTrongKhoang(id, beat.minusSeconds(604800), beat)).hasSize(5);
+        yeuThichService.luu(user.rawCookie(), y.toString());
+        for (int n = 0; n < 2; n++) {
+            if (n == 1) {
+                yeuThichService.bo(user.rawCookie(), y.toString());
+            }
+            assertThat(diemGoiYRepository.findTinYeuThichByTaiKhoanId(id).contains(y)).isEqualTo(n == 0);
+            assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).containsKey(id);
+            var job = new JobTinhDiemGoiYNenService(jobLeaseRepository, lichSuXemRepository,
+                    diemGoiYRepository, adapter, new ThuatToanTinhDiemGoiY(),
+                    Clock.fixed(beat.plusSeconds(n * 300L), ZoneOffset.UTC), "p5-g-" + n);
+            assertThat(job.chayJobTinhDiemNen(java.time.Duration.ofMinutes(5)).thanhCong()).isTrue();
+            assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).doesNotContainKey(id);
+            // Cùng loại, khác khu vực. Y có 1/6 rồi 0/5 lượt cùng khu vực.
+            assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(id, y).orElseThrow().diem())
+                    .isEqualByComparingTo(n == 0 ? "76.1929" : "71.4286");
+            mvcContext.close();
+            configureMvc(beat.plusSeconds(n * 300L));
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .get("/api/recommendations").param("khuVuc", area)
+                            .param("viDo", "10.7").param("kinhDo", "106.7")
+                            .cookie(new Cookie(cookieConfig.getSessionCookieName(), user.rawCookie())))
+                    .andDo(com.realestates.backend.contract.P5HttpEvidence::record)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.goiYTuNhien[0].tinId").value(y.toString()))
+                    .andExpect(jsonPath("$.goiYTuNhien[0].diemGoiY").value(n == 0 ? 83.335 : 80.0));
         }
     }
 

@@ -19,7 +19,17 @@ public final class P5HttpEvidence {
         String code = "-";
         if (response.getStatus() >= 400 && response.getContentType() != null
                 && response.getContentType().contains("json")) {
-            code = JSON.readTree(response.getContentAsByteArray()).path("maLoi").asString("-");
+            byte[] content = response.getContentAsByteArray();
+            if (content.length > 0) {
+                try {
+                    String value = JSON.readTree(content).path("maLoi").asString("-");
+                    if (value.matches("[A-Z0-9_]+")) {
+                        code = value;
+                    }
+                } catch (tools.jackson.core.JacksonException ignored) {
+                    // Giữ status, không ghi nội dung lỗi không hợp lệ.
+                }
+            }
         }
         System.out.printf("P5-HTTP %s %s %d %s%n", request.getMethod(), path, response.getStatus(), code);
     }
