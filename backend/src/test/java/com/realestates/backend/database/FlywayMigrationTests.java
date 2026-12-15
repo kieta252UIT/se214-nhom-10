@@ -159,7 +159,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-cu', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(11);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(12);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -237,7 +237,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-6df', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(11);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(12);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -346,7 +346,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until, lease_token) "
                 + "VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-7e4', CURRENT_TIMESTAMP, 'token-7e4')");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(7);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(8);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success")).isEqualTo(1);
@@ -1137,13 +1137,13 @@ class FlywayMigrationTests {
         UUID vi = createWallet(chu, 100000);
         UUID napCu = createLedgerEntry(vi, 100000);
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(3);
 
         assertThat(count("SELECT count(*) FROM se214.vi_dien_tu WHERE id='" + vi + "' AND so_du_vnd=100000"))
                 .isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.giao_dich_vi WHERE id='" + napCu + "'")).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version IN ('14','15') AND success"))
-                .isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version IN ('14','15','16') AND success"))
+                .isEqualTo(3);
         ensureRuntimeRole();
         applyRuntimeGrants();
         assertThat(count("""
