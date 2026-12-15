@@ -22,7 +22,7 @@ Mọi thành viên đọc bảng tóm tắt và mục **Việc cần làm** củ
 | D9 | Popup "Điều chỉnh ví" | Một component dùng chung, do **Khoa Phạm** làm trong S3-10. S3-08 mở lại component này. | S3-08, S3-10 |
 | D10 | Bucket ảnh bằng chứng | Đưa cấu hình bucket `anh-bang-chung` (commit S2-06 `6cfa85d`, chưa vào `main`) vào `main` qua PR riêng. | Supabase local, S2-06 |
 | D11 | Mốc quá hạn 5 phút | **Quá hạn khi `thoiDiemThanhToanTaiCong > hanThanhToan`**. Thanh toán đúng lúc `hanThanhToan` vẫn tính là trong hạn. Theo code `S3-02` và `TS3-007`; không theo `>=` của bản nháp `V6`. | S3-03, S3-05, S3-06 |
-| D12 | Viết hoa enum trạng thái nguồn đối soát | **Thống nhất VIẾT HOA** (`SAN_SANG`, `THIEU_NGUON`, `LOI_KET_NOI_CONG`) cho cả API JSON và file xuất. | S3-10, S3-12 |
+| D12 | Viết hoa enum trạng thái nguồn đối soát | **Giữ nguyên hai kiểu, có chủ đích:** API JSON dùng tên enum **VIẾT HOA** (`SAN_SANG`, `THIEU_NGUON`, `LOI_KET_NOI_CONG`); file xuất nguồn đối soát (`NguonDoiSoatXuatJson`) dùng mã lưu DB **viết thường** (`san_sang`, `thieu_nguon`, `loi_ket_noi_cong`). Không sửa. | S3-10, S3-12 |
 | D13 | Giá trị `giao_dich_vi.loai` cho Sprint 3 | Bồi hoàn ghi **`hoan_tien`**, điều chỉnh ghi **`dieu_chinh_admin`**. Không dùng `boi_hoan` và `dieu_chinh` (vẫn để trong CHECK của `V4` cho tương thích, không ghi mới). | S3-07, S3-08, S3-10, S3-11 |
 
 Chi tiết thứ tự khóa: [s3-03-thu-tu-khoa.md](s3-03-thu-tu-khoa.md).
@@ -95,8 +95,17 @@ Type TypeScript: `frontend/src/types/adminFinance.ts`.
 
 ### D12. Viết hoa enum trạng thái nguồn
 
-- Hiện trạng: `PhienDoiSoatTomTatResponse` và `ChiTietPhienDoiSoatResponse` (OpenAPI dòng 1538, 1576) viết hoa. `NguonDoiSoatXuatJson` (dòng 1656) viết thường, **khớp với code hiện tại**: `XuatNguonDoiSoatDocLapAdapter` ghi `trangThaiNguon().getMa()`.
-- Việc của S3-10: trong **cùng một PR**, đổi adapter xuất sang giá trị viết hoa, sửa dòng 1656 của OpenAPI, và sửa test liên quan (`OpenApiSprint3ContractTest`, test xuất đối soát). Không sửa riêng tài liệu trước.
+Hai kiểu viết là **có chủ đích**, không phải lỗi. Mỗi kiểu đã thống nhất ở mọi chỗ:
+
+| Chỗ | File xuất (`NguonDoiSoatXuatJson`) | API phiên đối soát (`PhienDoiSoatTomTatResponse`, `ChiTietPhienDoiSoatResponse`) |
+|---|---|---|
+| OpenAPI | dòng 1656: `[san_sang, thieu_nguon, loi_ket_noi_cong]` | dòng 1538, 1576: `[SAN_SANG, THIEU_NGUON, LOI_KET_NOI_CONG]` |
+| Java | `XuatNguonDoiSoatDocLapAdapter` ghi `trangThaiNguon().getMa()` | tên enum `TrangThaiNguonDoiSoat` |
+| TypeScript (`adminFinance.ts`) | `"san_sang" \| "thieu_nguon" \| "loi_ket_noi_cong"` | `TrangThaiNguonCong = "SAN_SANG" \| …` |
+| Test | `OpenApiSprint3ContractTest` khẳng định `"thieu_nguon"` | — |
+
+- File xuất dùng mã lưu DB cho mọi trường (ví dụ `cheDo: "mo_phong"`), API dùng tên enum.
+- **Không đổi bên nào.** Khi làm S3-10, không "sửa cho đồng bộ". Muốn đổi thì phải sửa code, OpenAPI, type TS và contract test trong cùng một PR.
 
 ### D13. Loại giao dịch
 
@@ -125,7 +134,7 @@ Chưa sửa: tên người phụ trách trong `s3-01-hop-dong-openapi-va-dto.md`
 | S3-07, S3-08 API khiếu nại, bồi hoàn, điều chỉnh | Thứ tự khóa D5. Tính tổng đã bù khi đang giữ khóa giao dịch gốc. Loại giao dịch theo D13. |
 | S3-08 UI Admin khiếu nại | Mở `DieuChinhViModal` (D9). |
 | S3-09 Kiểm thử đồng thời | Ca LO-01 → LO-06 trong `s3-03-thu-tu-khoa.md`. |
-| S3-10 Đối soát (API, UI) | Đường dẫn theo D7. Không làm `verify-topup` (D8). Viết hoa enum theo D12 trong cùng PR. |
+| S3-10 Đối soát (API, UI) | Đường dẫn theo D7. Không làm `verify-topup` (D8). Giữ nguyên kiểu viết enum theo D12. |
 | S3-11 Thống kê | Đường dẫn theo D7. Doanh thu theo D13. |
 | S3-13 Chốt RC | Dry-run Flyway `V1`–`V16`. Chế độ cổng `mo_phong`. |
 | S3-17, S3-19 Báo cáo | Ghi chế độ mô phỏng (D3). Ghi D8 vào danh sách nợ kỹ thuật. |
