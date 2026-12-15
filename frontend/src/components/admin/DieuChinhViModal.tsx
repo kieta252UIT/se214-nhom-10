@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   dieuChinhViQuanTri,
   generateAdminFinanceIntentKey,
@@ -13,7 +13,7 @@ import type {
 } from "@/types/adminFinance";
 import { parsePositiveIntegerVnd } from "@/utils/adminComplaintDraft";
 import {
-  clearPendingWalletAdjustIntent,
+  clearPendingWalletAdjustIntentIfKeyMatches,
   executePersistentWalletAdjustment,
   readPendingWalletAdjustIntent,
   type PendingWalletAdjustIntent,
@@ -147,6 +147,20 @@ export function DieuChinhViModal({
   const [formError, setFormError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<DieuChinhViResponse | null>(null);
 
+  const mountedRef = useRef<boolean>(true);
+  const activeScopeRef = useRef<string>(`${adminUserId ?? "current"}:${accountId}`);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeScopeRef.current = `${adminUserId ?? "current"}:${accountId}`;
+  }, [adminUserId, accountId]);
+
   // Tab lịch sử điều chỉnh
   const [historyPage, setHistoryPage] = useState<number>(0);
   const [historyItems, setHistoryItems] = useState<DieuChinhViResponse[]>([]);
@@ -264,11 +278,21 @@ export function DieuChinhViModal({
     };
   };
 
+  const syncFormToPending = (intent: PendingWalletAdjustIntent) => {
+    setLaBuThietHai(Boolean(intent.body.laBuThietHai));
+    setChieuBienDong(intent.body.chieuBienDong);
+    setSoTienInput(String(intent.body.soTienVnd));
+    setGiaoDichGocId(intent.body.giaoDichGocId ?? "");
+    setLyDo(intent.body.lyDo);
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting) return;
     setFormError(null);
     setSubmitting(true);
+
+    const requestScope = `${adminUserId ?? "current"}:${accountId}`;
 
     try {
       const outcome = await executePersistentWalletAdjustment({
@@ -276,16 +300,47 @@ export function DieuChinhViModal({
         accountId,
         accountEmail,
         accountName,
+        displayedPending: pendingReq,
         buildNewBody: buildRequestPayload,
         generateKey: () => generateAdminFinanceIntentKey("ADJ"),
         submitApi: dieuChinhViQuanTri,
       });
 
+      if (!mountedRef.current || activeScopeRef.current !== requestScope) {
+        onPendingChange?.();
+        return;
+      }
+
       if (outcome.status === "cancelled_invalid") {
         return;
       }
 
+      if (outcome.status === "blocked_storage") {
+        if (outcome.retainedPending) {
+          setPendingReq(outcome.retainedPending);
+          syncFormToPending(outcome.retainedPending);
+          onPendingChange?.();
+        }
+        // Khi bị chặn do storage hết dung lượng / bị chặn quyền ghi -> retainedPending = null, giữ nguyên toàn bộ form
+        setFormError(outcome.message);
+        toast.error(outcome.message, "Chặn gửi để tránh ghi lặp");
+        return;
+      }
+
       if (outcome.status === "succeeded") {
+        if (outcome.superseded) {
+          const latestPending = readPendingWalletAdjustIntent(
+            adminUserId,
+            accountId
+          );
+          setPendingReq(latestPending);
+          if (latestPending) {
+            syncFormToPending(latestPending);
+          }
+          setHistoryReloadTick((n) => n + 1);
+          onPendingChange?.();
+          return;
+        }
         setPendingReq(null);
         setLastResult(outcome.result);
         setSoTienInput("");
@@ -298,6 +353,14 @@ export function DieuChinhViModal({
         );
         onAdjusted?.(outcome.result);
       } else {
+        if (outcome.superseded) {
+          setPendingReq(outcome.retainedPending);
+          if (outcome.retainedPending) {
+            syncFormToPending(outcome.retainedPending);
+          }
+          onPendingChange?.();
+          return;
+        }
         const parsed = mapAdjustError(outcome.error);
         setPendingReq(outcome.retainedPending);
         onPendingChange?.();
@@ -305,13 +368,25 @@ export function DieuChinhViModal({
         toast.error(parsed.message, parsed.code || "Điều chỉnh ví thất bại");
       }
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current && activeScopeRef.current === requestScope) {
+        setSubmitting(false);
+      }
     }
   };
 
   const handleDiscardPendingIntent = () => {
-    clearPendingWalletAdjustIntent(adminUserId, accountId);
-    setPendingReq(null);
+    if (pendingReq) {
+      clearPendingWalletAdjustIntentIfKeyMatches(
+        adminUserId,
+        accountId,
+        pendingReq.key
+      );
+    }
+    const remaining = readPendingWalletAdjustIntent(adminUserId, accountId);
+    setPendingReq(remaining);
+    if (remaining) {
+      syncFormToPending(remaining);
+    }
     setFormError(null);
     onPendingChange?.();
   };

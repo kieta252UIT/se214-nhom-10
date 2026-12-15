@@ -44,6 +44,61 @@ export function walletAdjustPendingStorageKey(
   return `${WALLET_ADJUST_PENDING_PREFIX}${normalizeAdminScope(adminUserId)}.${accountId}`;
 }
 
+export type WalletAdjustStorageBlockReason =
+  | "storage_unavailable"
+  | "quota_exceeded"
+  | "write_failed"
+  | "verify_failed"
+  | "key_mismatch"
+  | "pending_exists_in_storage";
+
+export type SavePendingWalletAdjustResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason:
+        | "storage_unavailable"
+        | "quota_exceeded"
+        | "write_failed"
+        | "verify_failed";
+      message: string;
+      error?: unknown;
+    };
+
+export type ExecuteWalletAdjustOutcome =
+  | { status: "cancelled_invalid" }
+  | {
+      status: "blocked_storage";
+      reason: WalletAdjustStorageBlockReason;
+      message: string;
+      retainedPending: PendingWalletAdjustIntent | null;
+      error?: unknown;
+    }
+  | {
+      status: "succeeded";
+      result: DieuChinhViResponse;
+      keyUsed: string;
+      superseded: boolean;
+    }
+  | {
+      status: "failed";
+      error: unknown;
+      retainedPending: PendingWalletAdjustIntent | null;
+      keyUsed: string;
+      superseded: boolean;
+    };
+
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: string; code?: number };
+  return (
+    e.name === "QuotaExceededError" ||
+    e.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    e.code === 22 ||
+    e.code === 1014
+  );
+}
+
 export function readPendingWalletAdjustIntent(
   adminUserId: string | undefined,
   accountId: string,
@@ -51,13 +106,19 @@ export function readPendingWalletAdjustIntent(
 ): PendingWalletAdjustIntent | null {
   if (!storage || !accountId) return null;
   const k = walletAdjustPendingStorageKey(adminUserId, accountId);
+  let raw: string | null;
   try {
-    const raw = storage.getItem(k);
-    if (!raw) return null;
+    raw = storage.getItem(k);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
     const parsed = JSON.parse(raw) as PendingWalletAdjustIntent;
     if (
       parsed &&
       typeof parsed.key === "string" &&
+      parsed.key.trim().length > 0 &&
       parsed.body &&
       typeof parsed.body.soTienVnd === "number" &&
       typeof parsed.body.lyDo === "string" &&
@@ -65,10 +126,18 @@ export function readPendingWalletAdjustIntent(
     ) {
       return parsed;
     }
-    storage.removeItem(k);
+    try {
+      storage.removeItem(k);
+    } catch {
+      // Bỏ qua nếu storage không cho xóa
+    }
     return null;
   } catch {
-    storage.removeItem(k);
+    try {
+      storage.removeItem(k);
+    } catch {
+      // Bỏ qua nếu storage không cho xóa
+    }
     return null;
   }
 }
@@ -77,16 +146,53 @@ export function savePendingWalletAdjustIntent(
   adminUserId: string | undefined,
   intent: PendingWalletAdjustIntent,
   storage: StorageLike | null = getDefaultStorage()
-): void {
-  if (!storage) return;
-  try {
-    storage.setItem(
-      walletAdjustPendingStorageKey(adminUserId, intent.accountId),
-      JSON.stringify(intent)
-    );
-  } catch {
-    // Bỏ qua lỗi quota/quyền storage
+): SavePendingWalletAdjustResult {
+  if (!storage) {
+    return {
+      ok: false,
+      reason: "storage_unavailable",
+      message:
+        "Trình duyệt đang chặn hoặc không hỗ trợ bộ nhớ phiên (sessionStorage), nên không thể lưu mã ý định chống ghi lặp. Hệ thống đã chặn gửi lệnh để tránh điều chỉnh ví hai lần.",
+    };
   }
+  const k = walletAdjustPendingStorageKey(adminUserId, intent.accountId);
+  try {
+    storage.setItem(k, JSON.stringify(intent));
+  } catch (error) {
+    if (isQuotaExceededError(error)) {
+      return {
+        ok: false,
+        reason: "quota_exceeded",
+        message:
+          "Bộ nhớ phiên (sessionStorage) đã đầy nên không thể lưu mã ý định chống ghi lặp. Vui lòng dọn bớt dữ liệu phiên rồi thử lại — nội dung bạn đã nhập vẫn được giữ nguyên.",
+        error,
+      };
+    }
+    return {
+      ok: false,
+      reason: "write_failed",
+      message:
+        "Không thể ghi mã ý định chống ghi lặp vào bộ nhớ phiên (sessionStorage). Hệ thống đã chặn gửi lệnh để tránh điều chỉnh ví hai lần.",
+      error,
+    };
+  }
+
+  // Đọc kiểm chứng ngay sau khi ghi để chặn trường hợp storage bỏ qua lỗi im lặng
+  const verified = readPendingWalletAdjustIntent(
+    adminUserId,
+    intent.accountId,
+    storage
+  );
+  if (!verified || verified.key !== intent.key) {
+    return {
+      ok: false,
+      reason: "verify_failed",
+      message:
+        "Không thể xác nhận mã ý định chống ghi lặp vừa lưu trong bộ nhớ phiên. Hệ thống đã chặn gửi lệnh để tránh cộng/trừ ví hai lần.",
+    };
+  }
+
+  return { ok: true };
 }
 
 export function clearPendingWalletAdjustIntent(
@@ -103,6 +209,29 @@ export function clearPendingWalletAdjustIntent(
 }
 
 /**
+ * Chỉ xóa bản ghi chờ nếu khóa hiện tại trong storage đúng bằng `expectedKey`.
+ * Tránh trường hợp phản hồi cũ của lệnh A (K1) xóa nhầm khóa K2 của lệnh mới B trên cùng tài khoản.
+ */
+export function clearPendingWalletAdjustIntentIfKeyMatches(
+  adminUserId: string | undefined,
+  accountId: string,
+  expectedKey: string,
+  storage: StorageLike | null = getDefaultStorage()
+): boolean {
+  if (!storage || !accountId || !expectedKey) return false;
+  const current = readPendingWalletAdjustIntent(
+    adminUserId,
+    accountId,
+    storage
+  );
+  if (!current || current.key !== expectedKey) {
+    return false;
+  }
+  clearPendingWalletAdjustIntent(adminUserId, accountId, storage);
+  return true;
+}
+
+/**
  * Liệt kê mọi yêu cầu điều chỉnh ví chưa rõ kết quả của Quản trị viên hiện tại
  * (sống sót qua lần đóng/mở modal, chuyển trang và đăng nhập lại sau 401).
  */
@@ -113,12 +242,20 @@ export function listPendingWalletAdjustIntents(
   if (!storage) return [];
   const scopePrefix = `${WALLET_ADJUST_PENDING_PREFIX}${normalizeAdminScope(adminUserId)}.`;
   const results: PendingWalletAdjustIntent[] = [];
-  for (let i = 0; i < storage.length; i += 1) {
-    const k = storage.key(i);
-    if (!k || !k.startsWith(scopePrefix)) continue;
-    const accountId = k.slice(scopePrefix.length);
-    const parsed = readPendingWalletAdjustIntent(adminUserId, accountId, storage);
-    if (parsed) results.push(parsed);
+  try {
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i);
+      if (!k || !k.startsWith(scopePrefix)) continue;
+      const accountId = k.slice(scopePrefix.length);
+      const parsed = readPendingWalletAdjustIntent(
+        adminUserId,
+        accountId,
+        storage
+      );
+      if (parsed) results.push(parsed);
+    }
+  } catch {
+    return [];
   }
   return results;
 }
@@ -136,13 +273,19 @@ export function isWalletAdjustDefinitelyNotApplied(params: {
 
 /**
  * Thực thi 1 lần gửi (hoặc gửi lại sau khi mất phản hồi / đóng mở lại modal) điều chỉnh ví
- * với bảo toàn Idempotency-Key + payload trong storage ngoài modal.
+ * với bảo toàn Idempotency-Key + payload trong storage ngoài modal:
+ * - Lệnh mới: chỉ gọi API khi lưu thành công khóa + payload vào storage (lỗi quota/bị chặn -> chặn gửi).
+ * - Gửi lại (retry): dùng chính yêu cầu đang hiển thị (`displayedPending`), chặn sinh khóa mới khi
+ *   storage bị mất bản ghi và chặn gửi nếu storage đang giữ khóa khác.
+ * - Phản hồi về muộn: chỉ xóa/cập nhật khi khóa hiện tại vẫn bằng `intent.key`, tuyệt đối không xóa
+ *   hay ghi đè khóa của lệnh mới và không khôi phục yêu cầu cũ đã bị xóa/thay thế.
  */
 export async function executePersistentWalletAdjustment(params: {
   adminUserId: string | undefined;
   accountId: string;
   accountEmail?: string | null;
   accountName?: string | null;
+  displayedPending?: PendingWalletAdjustIntent | null;
   buildNewBody: () => DieuChinhViRequest | null;
   generateKey: () => string;
   submitApi: (
@@ -151,27 +294,68 @@ export async function executePersistentWalletAdjustment(params: {
     idempotencyKey: string
   ) => Promise<DieuChinhViResponse>;
   storage?: StorageLike | null;
-}): Promise<
-  | { status: "cancelled_invalid" }
-  | { status: "succeeded"; result: DieuChinhViResponse; keyUsed: string }
-  | {
-      status: "failed";
-      error: unknown;
-      retainedPending: PendingWalletAdjustIntent | null;
-      keyUsed: string;
-    }
-> {
-  const storage = params.storage === undefined ? getDefaultStorage() : params.storage;
-  const existing = readPendingWalletAdjustIntent(
+}): Promise<ExecuteWalletAdjustOutcome> {
+  const storage =
+    params.storage === undefined ? getDefaultStorage() : params.storage;
+  const stored = readPendingWalletAdjustIntent(
     params.adminUserId,
     params.accountId,
     storage
   );
-  const isRetry = existing !== null;
 
+  const hasDisplayedPending =
+    params.displayedPending !== undefined && params.displayedPending !== null;
+  let isRetry = false;
   let intent: PendingWalletAdjustIntent;
-  if (existing) {
-    intent = existing;
+  let storageHadMatchingKeyBeforeSend = false;
+
+  if (hasDisplayedPending) {
+    const displayed = params.displayedPending as PendingWalletAdjustIntent;
+    if (displayed.accountId !== params.accountId) {
+      return {
+        status: "blocked_storage",
+        reason: "key_mismatch",
+        message:
+          "Yêu cầu chờ gửi lại không khớp với tài khoản ví đang mở. Hệ thống đã chặn gửi để tránh nhầm tài khoản.",
+        retainedPending: stored,
+      };
+    }
+    if (stored !== null && stored.key !== displayed.key) {
+      return {
+        status: "blocked_storage",
+        reason: "key_mismatch",
+        message:
+          "Bản ghi mã ý định trong bộ nhớ phiên đã đổi sang lệnh khác. Hệ thống đã chặn gửi lại và không sinh khóa mới — vui lòng đối soát tab Lịch sử điều chỉnh & Audit.",
+        retainedPending: stored,
+      };
+    }
+    isRetry = true;
+    intent = displayed;
+    if (stored !== null && stored.key === displayed.key) {
+      storageHadMatchingKeyBeforeSend = true;
+    } else {
+      // Mất bản ghi trong storage giữa 2 lần gửi: dùng đúng khóa/payload đang hiển thị (KHÔNG sinh khóa mới)
+      // và cố gắng lưu lại bản ghi vào storage nếu storage ghi được.
+      const reSave = savePendingWalletAdjustIntent(
+        params.adminUserId,
+        intent,
+        storage
+      );
+      storageHadMatchingKeyBeforeSend = reSave.ok;
+    }
+  } else if (stored !== null) {
+    if (params.displayedPending === null) {
+      return {
+        status: "blocked_storage",
+        reason: "pending_exists_in_storage",
+        message:
+          "Tài khoản này đang có một yêu cầu điều chỉnh ví chưa rõ kết quả trong bộ nhớ phiên. Hệ thống đã khôi phục yêu cầu cũ để bạn đối soát hoặc bấm Gửi lại thay vì tạo khóa mới.",
+        retainedPending: stored,
+      };
+    }
+    isRetry = true;
+    intent = stored;
+    storageHadMatchingKeyBeforeSend = true;
   } else {
     const body = params.buildNewBody();
     if (!body) {
@@ -185,10 +369,22 @@ export async function executePersistentWalletAdjustment(params: {
       accountName: params.accountName,
       savedAt: new Date().toISOString(),
     };
+    const saveResult = savePendingWalletAdjustIntent(
+      params.adminUserId,
+      intent,
+      storage
+    );
+    if (!saveResult.ok) {
+      return {
+        status: "blocked_storage",
+        reason: saveResult.reason,
+        message: saveResult.message,
+        retainedPending: null,
+        error: saveResult.error,
+      };
+    }
+    storageHadMatchingKeyBeforeSend = true;
   }
-
-  // Lưu bền ngoài modal TRƯỚC khi gọi mạng để đóng/mở lại modal vẫn giữ đúng khóa và payload
-  savePendingWalletAdjustIntent(params.adminUserId, intent, storage);
 
   try {
     const result = await params.submitApi(
@@ -196,9 +392,56 @@ export async function executePersistentWalletAdjustment(params: {
       intent.body,
       intent.key
     );
-    clearPendingWalletAdjustIntent(params.adminUserId, params.accountId, storage);
-    return { status: "succeeded", result, keyUsed: intent.key };
+    const currentStored = readPendingWalletAdjustIntent(
+      params.adminUserId,
+      params.accountId,
+      storage
+    );
+    const clearedMatchingKey = clearPendingWalletAdjustIntentIfKeyMatches(
+      params.adminUserId,
+      params.accountId,
+      intent.key,
+      storage
+    );
+    const superseded =
+      (currentStored !== null && currentStored.key !== intent.key) ||
+      (storageHadMatchingKeyBeforeSend && !clearedMatchingKey);
+    return {
+      status: "succeeded",
+      result,
+      keyUsed: intent.key,
+      superseded,
+    };
   } catch (error) {
+    const currentStored = readPendingWalletAdjustIntent(
+      params.adminUserId,
+      params.accountId,
+      storage
+    );
+
+    // Storage đã được thay thế bằng lệnh mới (khác khóa) -> tuyệt đối không xóa hoặc ghi đè bằng lệnh cũ
+    if (currentStored !== null && currentStored.key !== intent.key) {
+      return {
+        status: "failed",
+        error,
+        retainedPending: currentStored,
+        keyUsed: intent.key,
+        superseded: true,
+      };
+    }
+
+    // Bản ghi từng có trong storage trước khi gửi nhưng nay đã bị xóa (retry khác đã xong hoặc Admin đã bỏ)
+    // -> tuyệt đối không khôi phục lại yêu cầu cũ
+    if (currentStored === null && storageHadMatchingKeyBeforeSend) {
+      return {
+        status: "failed",
+        error,
+        retainedPending: null,
+        keyUsed: intent.key,
+        superseded: true,
+      };
+    }
+
     const { status, code } = (error ?? {}) as {
       status?: number;
       code?: string;
@@ -209,21 +452,28 @@ export async function executePersistentWalletAdjustment(params: {
       isRetry,
     });
     if (definitelyNotApplied) {
-      clearPendingWalletAdjustIntent(params.adminUserId, params.accountId, storage);
+      clearPendingWalletAdjustIntentIfKeyMatches(
+        params.adminUserId,
+        params.accountId,
+        intent.key,
+        storage
+      );
       return {
         status: "failed",
         error,
         retainedPending: null,
         keyUsed: intent.key,
+        superseded: false,
       };
     }
-    // Mất phản hồi / lỗi mạng / 5xx / CSRF: GIỮ nguyên khóa + payload ngoài modal
-    savePendingWalletAdjustIntent(params.adminUserId, intent, storage);
+
+    // Mất phản hồi / lỗi mạng / 5xx / CSRF trong khi đúng khóa này vẫn đang là lệnh chờ hiện hành
     return {
       status: "failed",
       error,
       retainedPending: intent,
       keyUsed: intent.key,
+      superseded: false,
     };
   }
 }
