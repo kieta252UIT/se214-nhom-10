@@ -4,12 +4,20 @@ import {
   generateAdminFinanceIntentKey,
   layLichSuDieuChinhVi,
 } from "@/services/adminFinanceService";
+import { useAuthStore } from "@/stores/useAuthStore";
 import { toast } from "@/stores/useToastStore";
 import type { ApiErrorResponse } from "@/types/api";
 import type {
   DieuChinhViRequest,
   DieuChinhViResponse,
 } from "@/types/adminFinance";
+import { parsePositiveIntegerVnd } from "@/utils/adminComplaintDraft";
+import {
+  clearPendingWalletAdjustIntent,
+  executePersistentWalletAdjustment,
+  readPendingWalletAdjustIntent,
+  type PendingWalletAdjustIntent,
+} from "@/utils/adminWalletAdjustIntent";
 
 const HISTORY_PAGE_SIZE = 10;
 const UUID_PATTERN =
@@ -32,16 +40,6 @@ function formatDateTimeVi(iso?: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
-}
-
-function parsePositiveIntegerVnd(raw: string): number | null {
-  const compact = raw.replace(/\s+/g, "").trim();
-  const isPlain = /^\d+$/.test(compact);
-  const isGrouped = /^\d{1,3}(\.\d{3})+$/.test(compact);
-  if (!compact || (!isPlain && !isGrouped)) return null;
-  const parsed = Number(isGrouped ? compact.replace(/\./g, "") : compact);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) return null;
-  return parsed;
 }
 
 function mapAdjustError(err: unknown): {
@@ -84,7 +82,7 @@ function mapAdjustError(err: unknown): {
     message:
       fieldMsg ||
       apiErr.message ||
-      "Chưa xác nhận được kết quả điều chỉnh ví. Bạn có thể bấm Gửi lại để kiểm tra replay an toàn.",
+      "Chưa xác nhận được kết quả điều chỉnh ví. Khóa và nội dung đã được lưu an toàn — bạn có thể bấm Gửi lại để kiểm tra replay mà không ghi hai lần.",
   };
 }
 
@@ -97,18 +95,15 @@ export interface DieuChinhViModalProps {
   defaultReason?: string;
   onClose: () => void;
   onAdjusted?: (result: DieuChinhViResponse) => void;
+  onPendingChange?: () => void;
 }
 
 type ModalTab = "adjust" | "history";
 
-interface PendingAdjustRequest {
-  key: string;
-  body: DieuChinhViRequest;
-}
-
 /**
  * Modal dùng chung cho Quản trị viên điều chỉnh số dư ví và xem lịch sử audit trước/sau (UC-24, AC-14.1..14.3).
- * Dùng tại UserManagementPage (/admin/tai-khoan), ComplaintResolutionPage (/admin/khieu-nai) và có thể tái dùng ở ReconciliationPage (S3-10).
+ * Khóa Idempotency-Key + payload của yêu cầu chưa rõ kết quả được lưu bền ngoài modal trong sessionStorage
+ * theo (adminUserId, accountId), bảo toàn xuyên qua lần đóng/mở lại modal để chống ghi bút toán lặp.
  */
 export function DieuChinhViModal({
   accountId,
@@ -119,24 +114,37 @@ export function DieuChinhViModal({
   defaultReason = "",
   onClose,
   onAdjusted,
+  onPendingChange,
 }: DieuChinhViModalProps) {
+  const adminUserId = useAuthStore((state) => state.user?.id);
   const [activeTab, setActiveTab] = useState<ModalTab>("adjust");
 
-  // Form điều chỉnh ví
-  const [laBuThietHai, setLaBuThietHai] = useState<boolean>(
-    Boolean(defaultLaBuThietHai && defaultGiaoDichGocId)
+  const initialSaved = readPendingWalletAdjustIntent(adminUserId, accountId);
+
+  // Form điều chỉnh ví (ưu tiên khôi phục chính xác payload đã lưu nếu còn yêu cầu chưa rõ kết quả)
+  const [pendingReq, setPendingReq] =
+    useState<PendingWalletAdjustIntent | null>(initialSaved);
+  const [laBuThietHai, setLaBuThietHai] = useState<boolean>(() =>
+    initialSaved
+      ? Boolean(initialSaved.body.laBuThietHai)
+      : Boolean(defaultLaBuThietHai && defaultGiaoDichGocId)
   );
-  const [chieuBienDong, setChieuBienDong] = useState<"cong" | "tru">("cong");
-  const [soTienInput, setSoTienInput] = useState<string>("");
-  const [giaoDichGocId, setGiaoDichGocId] = useState<string>(
-    defaultGiaoDichGocId ?? ""
+  const [chieuBienDong, setChieuBienDong] = useState<"cong" | "tru">(() =>
+    initialSaved ? initialSaved.body.chieuBienDong : "cong"
   );
-  const [lyDo, setLyDo] = useState<string>(defaultReason);
+  const [soTienInput, setSoTienInput] = useState<string>(() =>
+    initialSaved ? String(initialSaved.body.soTienVnd) : ""
+  );
+  const [giaoDichGocId, setGiaoDichGocId] = useState<string>(() =>
+    initialSaved
+      ? (initialSaved.body.giaoDichGocId ?? "")
+      : (defaultGiaoDichGocId ?? "")
+  );
+  const [lyDo, setLyDo] = useState<string>(() =>
+    initialSaved ? initialSaved.body.lyDo : defaultReason
+  );
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [pendingReq, setPendingReq] = useState<PendingAdjustRequest | null>(
-    null
-  );
   const [lastResult, setLastResult] = useState<DieuChinhViResponse | null>(null);
 
   // Tab lịch sử điều chỉnh
@@ -146,6 +154,33 @@ export function DieuChinhViModal({
   const [historyLoading, setHistoryLoading] = useState<boolean>(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyReloadTick, setHistoryReloadTick] = useState<number>(0);
+
+  // Khi đổi tài khoản đích hoặc adminUserId, nạp lại đúng yêu cầu chờ của cặp (adminUserId, accountId)
+  useEffect(() => {
+    const saved = readPendingWalletAdjustIntent(adminUserId, accountId);
+    setPendingReq(saved);
+    setFormError(null);
+    setLastResult(null);
+    if (saved) {
+      setLaBuThietHai(Boolean(saved.body.laBuThietHai));
+      setChieuBienDong(saved.body.chieuBienDong);
+      setSoTienInput(String(saved.body.soTienVnd));
+      setGiaoDichGocId(saved.body.giaoDichGocId ?? "");
+      setLyDo(saved.body.lyDo);
+    } else {
+      setLaBuThietHai(Boolean(defaultLaBuThietHai && defaultGiaoDichGocId));
+      setChieuBienDong("cong");
+      setSoTienInput("");
+      setGiaoDichGocId(defaultGiaoDichGocId ?? "");
+      setLyDo(defaultReason);
+    }
+  }, [
+    adminUserId,
+    accountId,
+    defaultGiaoDichGocId,
+    defaultLaBuThietHai,
+    defaultReason,
+  ]);
 
   // Chuyển sang cộng bù thì cố định chiều cộng (AC-14.3, TS3-024)
   useEffect(() => {
@@ -233,50 +268,52 @@ export function DieuChinhViModal({
     event.preventDefault();
     if (submitting) return;
     setFormError(null);
-
-    let req: PendingAdjustRequest;
-    if (pendingReq) {
-      req = pendingReq;
-    } else {
-      const body = buildRequestPayload();
-      if (!body) return;
-      req = {
-        key: generateAdminFinanceIntentKey("ADJ"),
-        body,
-      };
-    }
-
     setSubmitting(true);
-    try {
-      const res = await dieuChinhViQuanTri(accountId, req.body, req.key);
-      setPendingReq(null);
-      setLastResult(res);
-      setSoTienInput("");
-      setLyDo("");
-      setHistoryReloadTick((n) => n + 1);
-      toast.success(
-        `Đã ${res.chieuBienDong === "cong" ? "cộng" : "trừ"} ${formatVnd(res.soTienVnd)}. Số dư mới: ${formatVnd(res.soDuSauVnd)}.`,
-        "Điều chỉnh ví thành công"
-      );
-      onAdjusted?.(res);
-    } catch (err) {
-      const parsed = mapAdjustError(err);
-      const isCsrf =
-        parsed.code === "CSRF_KHONG_HOP_LE" || parsed.code === "CSRF_INVALID";
-      const isRetry = pendingReq?.key === req.key;
-      const definitelyNotApplied =
-        !isCsrf &&
-        parsed.status !== undefined &&
-        (isRetry
-          ? parsed.status === 409
-          : parsed.status >= 400 && parsed.status < 500);
 
-      setPendingReq(definitelyNotApplied ? null : req);
-      setFormError(parsed.message);
-      toast.error(parsed.message, parsed.code || "Điều chỉnh ví thất bại");
+    try {
+      const outcome = await executePersistentWalletAdjustment({
+        adminUserId,
+        accountId,
+        accountEmail,
+        accountName,
+        buildNewBody: buildRequestPayload,
+        generateKey: () => generateAdminFinanceIntentKey("ADJ"),
+        submitApi: dieuChinhViQuanTri,
+      });
+
+      if (outcome.status === "cancelled_invalid") {
+        return;
+      }
+
+      if (outcome.status === "succeeded") {
+        setPendingReq(null);
+        setLastResult(outcome.result);
+        setSoTienInput("");
+        setLyDo("");
+        setHistoryReloadTick((n) => n + 1);
+        onPendingChange?.();
+        toast.success(
+          `Đã ${outcome.result.chieuBienDong === "cong" ? "cộng" : "trừ"} ${formatVnd(outcome.result.soTienVnd)}. Số dư mới: ${formatVnd(outcome.result.soDuSauVnd)}.`,
+          "Điều chỉnh ví thành công"
+        );
+        onAdjusted?.(outcome.result);
+      } else {
+        const parsed = mapAdjustError(outcome.error);
+        setPendingReq(outcome.retainedPending);
+        onPendingChange?.();
+        setFormError(parsed.message);
+        toast.error(parsed.message, parsed.code || "Điều chỉnh ví thất bại");
+      }
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleDiscardPendingIntent = () => {
+    clearPendingWalletAdjustIntent(adminUserId, accountId);
+    setPendingReq(null);
+    setFormError(null);
+    onPendingChange?.();
   };
 
   const historyTotalPages = Math.max(
@@ -336,6 +373,18 @@ export function DieuChinhViModal({
               onSubmit={handleSubmit}
               style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }}
             >
+              {pendingReq && (
+                <div className="adm-alert-warn" role="status">
+                  <strong>Yêu cầu chưa rõ kết quả đã được khôi phục an toàn.</strong>{" "}
+                  Đóng hộp thoại không làm mất mã ý định chống ghi lặp (
+                  <code>{pendingReq.key.slice(0, 12)}...</code>). Bấm{" "}
+                  <strong>Gửi lại (cùng mã ý định)</strong> để xác nhận replay mà
+                  không ghi bút toán thứ hai, hoặc kiểm tra tab{" "}
+                  <strong>Lịch sử điều chỉnh &amp; Audit</strong> trước khi chủ
+                  động bỏ ý định cũ.
+                </div>
+              )}
+
               <div className="adm-radio-grid">
                 <label
                   className={`adm-radio-card ${!laBuThietHai ? "selected" : ""}`}
@@ -474,15 +523,6 @@ export function DieuChinhViModal({
               {formError && (
                 <div className="adm-alert-error" role="alert">
                   {formError}
-                </div>
-              )}
-
-              {pendingReq && (
-                <div className="adm-alert-warn" role="status">
-                  Chưa rõ kết quả lần gửi trước. Bấm <strong>Gửi lại</strong> để
-                  phát lại đúng mã ý định (không cộng/trừ lần hai), hoặc bấm{" "}
-                  <strong>Hủy ý định</strong> rồi kiểm tra Tab Lịch sử trước khi
-                  nhập lệnh mới.
                 </div>
               )}
 
@@ -654,12 +694,9 @@ export function DieuChinhViModal({
               type="button"
               className="staff-btn staff-btn-outline"
               disabled={submitting}
-              onClick={() => {
-                setPendingReq(null);
-                setFormError(null);
-              }}
+              onClick={handleDiscardPendingIntent}
             >
-              Hủy ý định cũ
+              Đã đối soát — Bỏ ý định cũ
             </button>
           )}
           <button

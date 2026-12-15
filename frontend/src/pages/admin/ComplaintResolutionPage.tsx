@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import {
   adminComplaintImageContentUrl,
@@ -7,6 +7,7 @@ import {
   layDanhSachKhieuNaiQuanTri,
   quyetDinhKhieuNaiQuanTri,
 } from "@/services/adminFinanceService";
+import { useAuthStore } from "@/stores/useAuthStore";
 import { toast } from "@/stores/useToastStore";
 import type { ApiErrorResponse } from "@/types/api";
 import type {
@@ -18,6 +19,17 @@ import type {
   KhieuNaiItemResponse,
   TrangThaiKhieuNai,
 } from "@/types/complaint";
+import {
+  buildValidatedDecisionPayload,
+  canSubmitDecisionDraft,
+  createEmptyDecisionDraft,
+  reconcileSelectionAndDraft,
+  type ComplaintDecisionDraft,
+} from "@/utils/adminComplaintDraft";
+import {
+  listPendingWalletAdjustIntents,
+  type PendingWalletAdjustIntent,
+} from "@/utils/adminWalletAdjustIntent";
 
 const PAGE_SIZE = 15;
 
@@ -27,6 +39,14 @@ interface PendingDecisionReq {
   complaintId: string;
   key: string;
   body: QuyetDinhKhieuNaiRequest;
+}
+
+interface AdjustModalTarget {
+  accountId: string;
+  accountEmail?: string | null;
+  accountName?: string | null;
+  defaultGiaoDichGocId?: string | null;
+  defaultLaBuThietHai?: boolean;
 }
 
 function formatVnd(amount?: number | string | null): string {
@@ -46,16 +66,6 @@ function formatDateTimeVi(iso?: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
-}
-
-function parsePositiveIntegerVnd(raw: string): number | null {
-  const compact = raw.replace(/\s+/g, "").trim();
-  const isPlain = /^\d+$/.test(compact);
-  const isGrouped = /^\d{1,3}(\.\d{3})+$/.test(compact);
-  if (!compact || (!isPlain && !isGrouped)) return null;
-  const parsed = Number(isGrouped ? compact.replace(/\./g, "") : compact);
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) return null;
-  return parsed;
 }
 
 function mapDecisionError(err: unknown): {
@@ -114,9 +124,12 @@ function renderStatusBadge(status: TrangThaiKhieuNai) {
 
 /**
  * Trang Quản trị viên giải quyết khiếu nại & bồi hoàn (UC-23, S3-08, AC-13.3..13.4).
- * Toàn bộ dữ liệu đọc/ghi từ API thực phía server, hiển thị đầy đủ phần thiệt hại đã bù trước đó.
+ * Bản nháp quyết định luôn gắn chặt với ID phiếu đang mở và được đặt lại trên mọi đường đổi phiếu
+ * (chọn dòng, phân trang, lọc trạng thái, tìm kiếm) để chặn bồi hoàn nhầm.
  */
 export function ComplaintResolutionPage() {
+  const adminUserId = useAuthStore((state) => state.user?.id);
+
   const [filterStatus, setFilterStatus] = useState<FilterTab>("ALL");
   const [searchInput, setSearchInput] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -129,29 +142,38 @@ export function ComplaintResolutionPage() {
   const [listLoading, setListLoading] = useState<boolean>(false);
   const [listError, setListError] = useState<string | null>(null);
 
-  // Chi tiết phiếu đang chọn
+  // Chi tiết phiếu đang chọn & bản nháp gắn chặt với complaintId
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
   const [detail, setDetail] = useState<ChiTietKhieuNaiResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailReloadTick, setDetailReloadTick] = useState<number>(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  // Form ra quyết định
-  const [decisionMode, setDecisionMode] = useState<
-    "da_chap_thuan" | "da_tu_choi"
-  >("da_chap_thuan");
-  const [refundAmountInput, setRefundAmountInput] = useState<string>("");
-  const [decisionReason, setDecisionReason] = useState<string>("");
+  const [draft, setDraft] = useState<ComplaintDecisionDraft>(() =>
+    createEmptyDecisionDraft(null)
+  );
+  const draftRef = useRef<ComplaintDecisionDraft>(draft);
+
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [decisionError, setDecisionError] = useState<string | null>(null);
   const [pendingDecision, setPendingDecision] =
     useState<PendingDecisionReq | null>(null);
   const [lastDecisionResult, setLastDecisionResult] =
     useState<KetQuaQuyetDinhKhieuNaiResponse | null>(null);
 
-  // Modal điều chỉnh ví nhanh cho chủ phiếu
-  const [adjustModalOpen, setAdjustModalOpen] = useState<boolean>(false);
+  // Modal điều chỉnh ví nhanh + danh sách ý định điều chỉnh ví đang chờ đối soát
+  const [adjustModalTarget, setAdjustModalTarget] =
+    useState<AdjustModalTarget | null>(null);
+  const [pendingWalletTick, setPendingWalletTick] = useState<number>(0);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   // Debounce từ khóa tìm kiếm
   useEffect(() => {
@@ -165,6 +187,18 @@ export function ComplaintResolutionPage() {
   const reloadAll = useCallback(() => {
     setReloadTick((n) => n + 1);
     setDetailReloadTick((n) => n + 1);
+  }, []);
+
+  const applySelectedComplaint = useCallback((nextId: string | null) => {
+    setSelectedId(nextId);
+    selectedIdRef.current = nextId;
+    setDetail((prev) => (prev?.id === nextId ? prev : null));
+    setDetailError(null);
+    const emptyDraft = createEmptyDecisionDraft(nextId);
+    setDraft(emptyDraft);
+    draftRef.current = emptyDraft;
+    setPendingDecision((prev) => (prev?.complaintId === nextId ? prev : null));
+    setLastDecisionResult((prev) => (prev?.phieuId === nextId ? prev : null));
   }, []);
 
   // Tải danh sách phiếu khiếu nại từ server (GET /api/admin/complaints)
@@ -190,10 +224,16 @@ export function ComplaintResolutionPage() {
         }
         setItems(res.noiDung);
         setTotal(res.tongSo);
-        setSelectedId((prev) => {
-          if (prev && res.noiDung.some((x) => x.id === prev)) return prev;
-          return res.noiDung[0]?.id ?? null;
+
+        // Đồng bộ lựa chọn và đặt lại bản nháp nếu phân trang/lọc/tìm kiếm làm phiếu cũ biến mất
+        const reconciled = reconcileSelectionAndDraft({
+          currentSelectedId: selectedIdRef.current,
+          currentDraft: draftRef.current,
+          nextItems: res.noiDung,
         });
+        if (reconciled.selectionChanged) {
+          applySelectedComplaint(reconciled.nextSelectedId);
+        }
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
@@ -207,21 +247,32 @@ export function ComplaintResolutionPage() {
       });
 
     return () => controller.abort();
-  }, [page, filterStatus, searchQuery, reloadTick]);
+  }, [page, filterStatus, searchQuery, reloadTick, applySelectedComplaint]);
 
-  // Tải chi tiết phiếu đang chọn (GET /api/admin/complaints/{complaintId})
+  // Luôn xóa detail cũ và giữ bản nháp khớp đúng selectedId trên mọi đường đổi selectedId
   useEffect(() => {
+    setDraft((prev) =>
+      prev.complaintId === selectedId ? prev : createEmptyDecisionDraft(selectedId)
+    );
+    setPendingDecision((prev) => (prev?.complaintId === selectedId ? prev : null));
+    setLastDecisionResult((prev) => (prev?.phieuId === selectedId ? prev : null));
+
     if (!selectedId) {
       setDetail(null);
       setDetailError(null);
       return;
     }
+
     const controller = new AbortController();
+    setDetail((prev) => (prev?.id === selectedId ? prev : null));
     setDetailLoading(true);
     setDetailError(null);
 
     layChiTietKhieuNaiQuanTri(selectedId, controller.signal)
       .then((res) => {
+        if (controller.signal.aborted || selectedIdRef.current !== selectedId) {
+          return;
+        }
         setDetail(res);
       })
       .catch((err: unknown) => {
@@ -239,75 +290,41 @@ export function ComplaintResolutionPage() {
 
   const handleSelectComplaint = (complaintId: string) => {
     if (complaintId === selectedId) return;
-    setSelectedId(complaintId);
-    setDecisionMode("da_chap_thuan");
-    setRefundAmountInput("");
-    setDecisionReason("");
-    setDecisionError(null);
-    setPendingDecision(null);
-    setLastDecisionResult(null);
-  };
-
-  const buildDecisionBody = (): QuyetDinhKhieuNaiRequest | null => {
-    if (!detail) return null;
-    const trimmedReason = decisionReason.trim();
-    if (trimmedReason.length < 5 || trimmedReason.length > 2000) {
-      setDecisionError("Lý do quyết định bắt buộc từ 5 đến 2.000 ký tự.");
-      return null;
-    }
-
-    if (decisionMode === "da_chap_thuan") {
-      if (detail.phanThietHaiChuaBuVnd <= 0) {
-        setDecisionError(
-          "Giao dịch gốc này đã được bù đủ mức thiệt hại xác minh tối đa (phần chưa bù = 0 VNĐ)."
-        );
-        return null;
-      }
-      const amount = parsePositiveIntegerVnd(refundAmountInput);
-      if (amount === null) {
-        setDecisionError(
-          "Số tiền bồi hoàn phải là số nguyên dương (VNĐ, lớn hơn 0, không chứa số thập phân)."
-        );
-        return null;
-      }
-      if (amount > detail.phanThietHaiChuaBuVnd) {
-        setDecisionError(
-          `Số tiền bồi hoàn (${formatVnd(amount)}) vượt quá phần thiệt hại chưa bù còn lại (${formatVnd(detail.phanThietHaiChuaBuVnd)}).`
-        );
-        return null;
-      }
-      return {
-        quyetDinh: "da_chap_thuan",
-        soTienBuVnd: amount,
-        lyDo: trimmedReason,
-      };
-    }
-
-    return {
-      quyetDinh: "da_tu_choi",
-      soTienBuVnd: null,
-      lyDo: trimmedReason,
-    };
+    applySelectedComplaint(complaintId);
   };
 
   const handleSubmitDecision = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!detail || submitting) return;
-    setDecisionError(null);
+    if (submitting) return;
+
+    const activeDetail = detail;
+    const isRetryingCurrent =
+      pendingDecision !== null &&
+      activeDetail !== null &&
+      selectedId === activeDetail.id &&
+      pendingDecision.complaintId === activeDetail.id;
 
     let req: PendingDecisionReq;
-    if (pendingDecision && pendingDecision.complaintId === detail.id) {
+    if (isRetryingCurrent && pendingDecision) {
       req = pendingDecision;
     } else {
-      const body = buildDecisionBody();
-      if (!body) return;
+      const validated = buildValidatedDecisionPayload({
+        selectedId,
+        detail: activeDetail,
+        draft,
+      });
+      if (!validated.ok) {
+        setDraft((prev) => ({ ...prev, decisionError: validated.error }));
+        return;
+      }
       req = {
-        complaintId: detail.id,
+        complaintId: validated.complaintId,
         key: generateAdminFinanceIntentKey("CMPD"),
-        body,
+        body: validated.body,
       };
     }
 
+    setDraft((prev) => ({ ...prev, decisionError: null }));
     setSubmitting(true);
     try {
       const result = await quyetDinhKhieuNaiQuanTri(
@@ -317,8 +334,7 @@ export function ComplaintResolutionPage() {
       );
       setPendingDecision(null);
       setLastDecisionResult(result);
-      setRefundAmountInput("");
-      setDecisionReason("");
+      setDraft(createEmptyDecisionDraft(selectedIdRef.current));
       if (result.trangThai === "da_chap_thuan") {
         toast.success(
           `Đã chấp thuận bồi hoàn ${formatVnd(result.soTienDaBuPhieuNayVnd)}. Phần thiệt hại chưa bù còn lại: ${formatVnd(result.phanThietHaiChuaBuConLaiVnd)}.`,
@@ -346,7 +362,11 @@ export function ComplaintResolutionPage() {
           : parsed.status >= 400 && parsed.status < 500);
 
       setPendingDecision(definitelyNotApplied ? null : req);
-      setDecisionError(parsed.message);
+      setDraft((prev) =>
+        prev.complaintId === req.complaintId
+          ? { ...prev, decisionError: parsed.message }
+          : prev
+      );
       toast.error(parsed.message, parsed.code || "Xử lý phiếu thất bại");
 
       // Khi gặp xung đột trạng thái hoặc cạnh tranh mức đã bù (TS3-018, TS3-019) -> tải lại số liệu mới nhất
@@ -363,8 +383,19 @@ export function ComplaintResolutionPage() {
   };
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const isPendingCurrent =
-    pendingDecision !== null && pendingDecision.complaintId === detail?.id;
+  const detailMatchesSelection = Boolean(detail && detail.id === selectedId);
+  const submitGuard = canSubmitDecisionDraft({
+    selectedId,
+    detail,
+    draft,
+  });
+  const isPendingCurrent = Boolean(
+    pendingDecision &&
+      detailMatchesSelection &&
+      pendingDecision.complaintId === detail?.id
+  );
+  const pendingWalletIntents: PendingWalletAdjustIntent[] =
+    pendingWalletTick >= 0 ? listPendingWalletAdjustIntents(adminUserId) : [];
 
   return (
     <div>
@@ -386,6 +417,50 @@ export function ComplaintResolutionPage() {
           {listLoading ? "Đang tải..." : "Làm mới dữ liệu"}
         </button>
       </div>
+
+      {pendingWalletIntents.length > 0 && (
+        <div
+          className="staff-card"
+          style={{
+            padding: "0.75rem 1rem",
+            marginBottom: "1rem",
+            borderColor: "#f59e0b",
+          }}
+        >
+          <div
+            style={{
+              fontSize: "0.84rem",
+              color: "#b45309",
+              marginBottom: "6px",
+            }}
+          >
+            Còn yêu cầu điều chỉnh ví chưa rõ kết quả. Mở lại để bấm &quot;Gửi lại
+            (cùng mã ý định)&quot; mà không ghi bút toán hai lần:
+          </div>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            {pendingWalletIntents.map((intent) => (
+              <button
+                key={intent.accountId}
+                type="button"
+                className="staff-btn staff-btn-outline staff-btn-sm"
+                onClick={() =>
+                  setAdjustModalTarget({
+                    accountId: intent.accountId,
+                    accountEmail: intent.accountEmail,
+                    accountName: intent.accountName,
+                    defaultGiaoDichGocId: intent.body.giaoDichGocId,
+                    defaultLaBuThietHai: Boolean(intent.body.laBuThietHai),
+                  })
+                }
+              >
+                Điều chỉnh ví: {intent.accountEmail || intent.accountId} (
+                {intent.body.chieuBienDong === "cong" ? "+" : "-"}
+                {formatVnd(intent.body.soTienVnd)})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="staff-subtabs">
         <button
@@ -579,7 +654,7 @@ export function ComplaintResolutionPage() {
             <div style={{ padding: "1.5rem", color: "#64748b", fontSize: "0.88rem" }}>
               Chọn một phiếu khiếu nại ở danh sách bên trái để thẩm tra chi tiết.
             </div>
-          ) : detailLoading ? (
+          ) : detailLoading || !detailMatchesSelection ? (
             <div style={{ padding: "1.5rem", color: "#64748b", fontSize: "0.88rem" }}>
               Đang tải chi tiết phiếu khiếu nại từ máy chủ...
             </div>
@@ -622,7 +697,14 @@ export function ComplaintResolutionPage() {
                 <button
                   type="button"
                   className="staff-btn staff-btn-outline staff-btn-sm"
-                  onClick={() => setAdjustModalOpen(true)}
+                  onClick={() =>
+                    setAdjustModalTarget({
+                      accountId: detail.nguoiGuiId,
+                      accountEmail: detail.emailNguoiGui,
+                      defaultGiaoDichGocId: detail.giaoDichGocId,
+                      defaultLaBuThietHai: true,
+                    })
+                  }
                 >
                   Điều chỉnh ví người gửi
                 </button>
@@ -793,7 +875,7 @@ export function ComplaintResolutionPage() {
                   )}
                 </div>
 
-                {/* Kết quả đã xử lý HOẶC Form ra quyết định */}
+                {/* Kết quả đã xử lý HOẶC Form ra quyết định gắn chặt ID phiếu */}
                 {detail.trangThai !== "cho_giai_quyet" ? (
                   <div className="adm-alert-success">
                     <div style={{ fontWeight: 700, marginBottom: "6px" }}>
@@ -825,17 +907,21 @@ export function ComplaintResolutionPage() {
 
                     <div className="adm-radio-grid">
                       <label
-                        className={`adm-radio-card ${decisionMode === "da_chap_thuan" ? "selected" : ""}`}
+                        className={`adm-radio-card ${draft.decisionMode === "da_chap_thuan" ? "selected" : ""}`}
                       >
                         <input
                           type="radio"
                           name="complaint-decision"
-                          checked={decisionMode === "da_chap_thuan"}
+                          checked={draft.decisionMode === "da_chap_thuan"}
                           disabled={submitting || isPendingCurrent}
-                          onChange={() => {
-                            setDecisionMode("da_chap_thuan");
-                            setDecisionError(null);
-                          }}
+                          onChange={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              complaintId: detail.id,
+                              decisionMode: "da_chap_thuan",
+                              decisionError: null,
+                            }))
+                          }
                         />
                         <div>
                           <strong>Chấp thuận &amp; Bồi hoàn</strong>
@@ -847,17 +933,21 @@ export function ComplaintResolutionPage() {
                       </label>
 
                       <label
-                        className={`adm-radio-card ${decisionMode === "da_tu_choi" ? "selected" : ""}`}
+                        className={`adm-radio-card ${draft.decisionMode === "da_tu_choi" ? "selected" : ""}`}
                       >
                         <input
                           type="radio"
                           name="complaint-decision"
-                          checked={decisionMode === "da_tu_choi"}
+                          checked={draft.decisionMode === "da_tu_choi"}
                           disabled={submitting || isPendingCurrent}
-                          onChange={() => {
-                            setDecisionMode("da_tu_choi");
-                            setDecisionError(null);
-                          }}
+                          onChange={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              complaintId: detail.id,
+                              decisionMode: "da_tu_choi",
+                              decisionError: null,
+                            }))
+                          }
                         />
                         <div>
                           <strong>Từ chối khiếu nại</strong>
@@ -866,7 +956,7 @@ export function ComplaintResolutionPage() {
                       </label>
                     </div>
 
-                    {decisionMode === "da_chap_thuan" && (
+                    {draft.decisionMode === "da_chap_thuan" && (
                       <div className="staff-filter-field">
                         <div
                           style={{
@@ -884,12 +974,16 @@ export function ComplaintResolutionPage() {
                               type="button"
                               className="adm-link-btn"
                               disabled={submitting || isPendingCurrent}
-                              onClick={() => {
-                                setRefundAmountInput(
-                                  String(detail.phanThietHaiChuaBuVnd)
-                                );
-                                setDecisionError(null);
-                              }}
+                              onClick={() =>
+                                setDraft((prev) => ({
+                                  ...prev,
+                                  complaintId: detail.id,
+                                  refundAmountInput: String(
+                                    detail.phanThietHaiChuaBuVnd
+                                  ),
+                                  decisionError: null,
+                                }))
+                              }
                             >
                               Điền tối đa ({formatVnd(detail.phanThietHaiChuaBuVnd)})
                             </button>
@@ -901,15 +995,20 @@ export function ComplaintResolutionPage() {
                           inputMode="numeric"
                           className="staff-input"
                           placeholder="Nhập số tiền bồi hoàn nguyên dương (không áp bội 10.000)"
-                          value={refundAmountInput}
+                          value={draft.refundAmountInput}
                           disabled={
                             submitting ||
                             isPendingCurrent ||
                             detail.phanThietHaiChuaBuVnd <= 0
                           }
                           onChange={(e) => {
-                            setRefundAmountInput(e.target.value);
-                            setDecisionError(null);
+                            const val = e.target.value;
+                            setDraft((prev) => ({
+                              ...prev,
+                              complaintId: detail.id,
+                              refundAmountInput: val,
+                              decisionError: null,
+                            }));
                           }}
                         />
                       </div>
@@ -925,18 +1024,23 @@ export function ComplaintResolutionPage() {
                         maxLength={2000}
                         className="staff-textarea"
                         placeholder="Nhập kết quả xác minh giao dịch, mức bồi hoàn hoặc lý do từ chối..."
-                        value={decisionReason}
+                        value={draft.decisionReason}
                         disabled={submitting || isPendingCurrent}
                         onChange={(e) => {
-                          setDecisionReason(e.target.value);
-                          setDecisionError(null);
+                          const val = e.target.value;
+                          setDraft((prev) => ({
+                            ...prev,
+                            complaintId: detail.id,
+                            decisionReason: val,
+                            decisionError: null,
+                          }));
                         }}
                       />
                     </div>
 
-                    {decisionError && (
+                    {draft.decisionError && (
                       <div className="adm-alert-error" role="alert">
-                        {decisionError}
+                        {draft.decisionError}
                       </div>
                     )}
 
@@ -957,7 +1061,7 @@ export function ComplaintResolutionPage() {
                           disabled={submitting}
                           onClick={() => {
                             setPendingDecision(null);
-                            setDecisionError(null);
+                            setDraft((prev) => ({ ...prev, decisionError: null }));
                             reloadAll();
                           }}
                         >
@@ -966,11 +1070,12 @@ export function ComplaintResolutionPage() {
                       )}
                       <button
                         type="submit"
-                        className={`staff-btn ${decisionMode === "da_chap_thuan" ? "staff-btn-success" : "staff-btn-danger"}`}
+                        className={`staff-btn ${draft.decisionMode === "da_chap_thuan" ? "staff-btn-success" : "staff-btn-danger"}`}
                         style={{ flex: 1 }}
                         disabled={
                           submitting ||
-                          (decisionMode === "da_chap_thuan" &&
+                          (!isPendingCurrent && !submitGuard.ok) ||
+                          (draft.decisionMode === "da_chap_thuan" &&
                             detail.phanThietHaiChuaBuVnd <= 0 &&
                             !isPendingCurrent)
                         }
@@ -979,7 +1084,7 @@ export function ComplaintResolutionPage() {
                           ? "Đang ghi nhận quyết định..."
                           : isPendingCurrent
                             ? "Gửi lại quyết định (cùng mã ý định)"
-                            : decisionMode === "da_chap_thuan"
+                            : draft.decisionMode === "da_chap_thuan"
                               ? "✓ Xác nhận Chấp thuận & Bồi hoàn"
                               : "✕ Xác nhận Từ chối khiếu nại"}
                       </button>
@@ -1031,17 +1136,19 @@ export function ComplaintResolutionPage() {
         </div>
       </div>
 
-      {/* Modal điều chỉnh ví nhanh cho người gửi phiếu khiếu nại */}
-      {adjustModalOpen && detail && (
+      {/* Modal điều chỉnh ví nhanh (giữ khóa chống gửi lặp ngoài modal khi đóng/mở lại) */}
+      {adjustModalTarget && (
         <DieuChinhViModal
-          accountId={detail.nguoiGuiId}
-          accountEmail={detail.emailNguoiGui}
-          defaultGiaoDichGocId={detail.giaoDichGocId}
-          defaultLaBuThietHai
-          onClose={() => setAdjustModalOpen(false)}
+          accountId={adjustModalTarget.accountId}
+          accountEmail={adjustModalTarget.accountEmail}
+          accountName={adjustModalTarget.accountName}
+          defaultGiaoDichGocId={adjustModalTarget.defaultGiaoDichGocId}
+          defaultLaBuThietHai={adjustModalTarget.defaultLaBuThietHai}
+          onClose={() => setAdjustModalTarget(null)}
           onAdjusted={() => {
             reloadAll();
           }}
+          onPendingChange={() => setPendingWalletTick((n) => n + 1)}
         />
       )}
 
