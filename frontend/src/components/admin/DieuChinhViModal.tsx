@@ -6,16 +6,16 @@ import {
 } from "@/services/adminFinanceService";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { toast } from "@/stores/useToastStore";
-import type { ApiErrorResponse } from "@/types/api";
 import type {
   DieuChinhViRequest,
   DieuChinhViResponse,
 } from "@/types/adminFinance";
-import { parsePositiveIntegerVnd } from "@/utils/adminComplaintDraft";
 import {
   clearPendingWalletAdjustIntentIfKeyMatches,
   executePersistentWalletAdjustment,
+  mapWalletAdjustError,
   readPendingWalletAdjustIntent,
+  validateWalletAdjustAmount,
   type PendingWalletAdjustIntent,
 } from "@/utils/adminWalletAdjustIntent";
 
@@ -40,50 +40,6 @@ function formatDateTimeVi(iso?: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
-}
-
-function mapAdjustError(err: unknown): {
-  status?: number;
-  code?: string;
-  message: string;
-} {
-  const apiErr = (err ?? {}) as Partial<ApiErrorResponse>;
-  const fieldMsg = apiErr.truongLoi?.[0]?.thongDiep;
-  if (apiErr.code === "SO_DU_KHONG_DU") {
-    return {
-      status: apiErr.status,
-      code: apiErr.code,
-      message:
-        apiErr.message ||
-        "Số tiền trừ vượt quá số dư hiện tại của ví. Hệ thống chặn không cho ví âm (AC-14.1).",
-    };
-  }
-  if (apiErr.code === "VUOT_THIET_HAI_CHUA_BU") {
-    return {
-      status: apiErr.status,
-      code: apiErr.code,
-      message:
-        apiErr.message ||
-        "Số tiền cộng bù vượt quá phần thiệt hại chưa bù còn lại của giao dịch gốc (AC-14.3).",
-    };
-  }
-  if (apiErr.code === "XUNG_DOT_MA_Y_DINH") {
-    return {
-      status: apiErr.status,
-      code: apiErr.code,
-      message:
-        apiErr.message ||
-        "Idempotency-Key đã được dùng cho yêu cầu điều chỉnh khác.",
-    };
-  }
-  return {
-    status: apiErr.status,
-    code: apiErr.code,
-    message:
-      fieldMsg ||
-      apiErr.message ||
-      "Chưa xác nhận được kết quả điều chỉnh ví. Khóa và nội dung đã được lưu an toàn — bạn có thể bấm Gửi lại để kiểm tra replay mà không ghi hai lần.",
-  };
 }
 
 export interface DieuChinhViModalProps {
@@ -228,7 +184,7 @@ export function DieuChinhViModal({
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        const parsed = mapAdjustError(err);
+        const parsed = mapWalletAdjustError(err);
         setHistoryError(parsed.message);
       })
       .finally(() => {
@@ -239,13 +195,12 @@ export function DieuChinhViModal({
   }, [accountId, activeTab, historyPage, historyReloadTick]);
 
   const buildRequestPayload = (): DieuChinhViRequest | null => {
-    const soTienVnd = parsePositiveIntegerVnd(soTienInput);
-    if (soTienVnd === null) {
-      setFormError(
-        "Số tiền điều chỉnh phải là số nguyên dương (VNĐ, lớn hơn 0, không chứa số thập phân)."
-      );
+    const amountCheck = validateWalletAdjustAmount(soTienInput);
+    if (!amountCheck.ok) {
+      setFormError(amountCheck.error);
       return null;
     }
+    const soTienVnd = amountCheck.value;
 
     const trimmedReason = lyDo.trim();
     if (trimmedReason.length < 5 || trimmedReason.length > 2000) {
@@ -361,11 +316,11 @@ export function DieuChinhViModal({
           onPendingChange?.();
           return;
         }
-        const parsed = mapAdjustError(outcome.error);
+        const parsed = mapWalletAdjustError(outcome.error);
         setPendingReq(outcome.retainedPending);
         onPendingChange?.();
         setFormError(parsed.message);
-        toast.error(parsed.message, parsed.code || "Điều chỉnh ví thất bại");
+        toast.error(parsed.message, parsed.title);
       }
     } finally {
       if (mountedRef.current && activeScopeRef.current === requestScope) {
@@ -497,8 +452,8 @@ export function DieuChinhViModal({
                   <div>
                     <strong>Cộng bù thiệt hại (FR-13 / AC-14.3)</strong>
                     <p>
-                      Cố định chiều Cộng, bắt buộc mã giao dịch gốc; tự tính vào
-                      tổng đã bù của giao dịch đó.
+                      Cố định chiều Cộng, bắt buộc mã giao dịch gốc đã trừ tiền
+                      ví; tự tính vào tổng đã bù của giao dịch đó.
                     </p>
                   </div>
                 </label>
@@ -542,7 +497,8 @@ export function DieuChinhViModal({
                     }}
                   />
                   <span style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                    Số nguyên dương &gt; 0 (không áp bội số 10.000 VNĐ).
+                    Số nguyên dương từ 1 đến 1.000.000.000.000 VNĐ (tối đa 1.000
+                    tỷ VNĐ; không áp bội số 10.000 VNĐ).
                   </span>
                 </div>
               </div>

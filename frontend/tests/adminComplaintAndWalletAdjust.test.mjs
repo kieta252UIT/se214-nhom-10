@@ -14,8 +14,11 @@ import {
   clearPendingWalletAdjustIntentIfKeyMatches,
   executePersistentWalletAdjustment,
   listPendingWalletAdjustIntents,
+  mapWalletAdjustError,
+  MAX_WALLET_ADJUST_VND,
   readPendingWalletAdjustIntent,
   savePendingWalletAdjustIntent,
+  validateWalletAdjustAmount,
   walletAdjustPendingStorageKey,
 } from "../src/utils/adminWalletAdjustIntent.ts";
 
@@ -1062,6 +1065,102 @@ describe("PR #62 — DieuChinhViModal: lưu bền khóa ngoài modal, an toàn s
     assert.equal(
       readPendingWalletAdjustIntent(adminId, "acc-valid-3", storage)?.key,
       "K-valid-after-corrupt"
+    );
+  });
+
+  it("Đồng bộ PR #57 (1): kiểm tra trần soTienVnd tối đa 1.000 tỷ VNĐ ở phía giao diện", () => {
+    assert.equal(MAX_WALLET_ADJUST_VND, 1_000_000_000_000);
+
+    // Hợp lệ tại biên dưới và biên trên (cả số thường lẫn có dấu chấm ngăn cách nghìn)
+    const minOk = validateWalletAdjustAmount("1");
+    assert.equal(minOk.ok, true);
+    if (minOk.ok) assert.equal(minOk.value, 1);
+
+    const maxPlainOk = validateWalletAdjustAmount("1000000000000");
+    assert.equal(maxPlainOk.ok, true);
+    if (maxPlainOk.ok) assert.equal(maxPlainOk.value, 1_000_000_000_000);
+
+    const maxGroupedOk = validateWalletAdjustAmount("1.000.000.000.000");
+    assert.equal(maxGroupedOk.ok, true);
+    if (maxGroupedOk.ok) assert.equal(maxGroupedOk.value, 1_000_000_000_000);
+
+    // Vượt trần 1.000 tỷ (1.000.000.000.001) và số quá lớn vượt MAX_SAFE_INTEGER -> chặn kèm thông báo trần
+    const overMax = validateWalletAdjustAmount("1000000000001");
+    assert.equal(overMax.ok, false);
+    if (!overMax.ok) assert.match(overMax.error, /1\.000\.000\.000\.000|1\.000 tỷ/);
+
+    const huge = validateWalletAdjustAmount("99999999999999999999999");
+    assert.equal(huge.ok, false);
+    if (!huge.ok) assert.match(huge.error, /1\.000\.000\.000\.000|1\.000 tỷ/);
+
+    // 0, âm, thập phân, chuỗi rỗng -> chặn
+    assert.equal(validateWalletAdjustAmount("0").ok, false);
+    assert.equal(validateWalletAdjustAmount("-1000").ok, false);
+    assert.equal(validateWalletAdjustAmount("100.5").ok, false);
+    assert.equal(validateWalletAdjustAmount("").ok, false);
+  });
+
+  it("Đồng bộ PR #57 (2): 409 TRANG_THAI_KHONG_HOP_LE hiển thị thông báo riêng và giải phóng khóa chờ để Admin sửa ngay", async () => {
+    // 1. Có thông điệp cụ thể từ server (bù thiệt hại cho giao dịch cộng / tràn số dư)
+    const fromCreditTx = mapWalletAdjustError({
+      status: 409,
+      code: "TRANG_THAI_KHONG_HOP_LE",
+      message: "Chỉ được bù thiệt hại cho giao dịch đã trừ tiền ví.",
+    });
+    assert.equal(fromCreditTx.code, "TRANG_THAI_KHONG_HOP_LE");
+    assert.equal(fromCreditTx.title, "Trạng thái không hợp lệ");
+    assert.equal(
+      fromCreditTx.message,
+      "Chỉ được bù thiệt hại cho giao dịch đã trừ tiền ví."
+    );
+
+    const fromOverflow = mapWalletAdjustError({
+      status: 409,
+      code: "TRANG_THAI_KHONG_HOP_LE",
+      message: "Số dư ví sau điều chỉnh vượt giới hạn cho phép.",
+    });
+    assert.equal(
+      fromOverflow.message,
+      "Số dư ví sau điều chỉnh vượt giới hạn cho phép."
+    );
+
+    // 2. Fallback riêng khi response chỉ có mã TRANG_THAI_KHONG_HOP_LE (không hiện thông báo replay chung chung)
+    const fallbackOnly = mapWalletAdjustError({
+      status: 409,
+      code: "TRANG_THAI_KHONG_HOP_LE",
+    });
+    assert.equal(fallbackOnly.title, "Trạng thái không hợp lệ");
+    assert.match(fallbackOnly.message, /giao dịch đã trừ tiền ví/);
+    assert.doesNotMatch(fallbackOnly.message, /Gửi lại để kiểm tra replay/);
+
+    // 3. Khi executePersistentWalletAdjustment nhận 409 TRANG_THAI_KHONG_HOP_LE -> giải phóng khóa và dọn storage
+    const storage = createMemoryStorage();
+    const rejected = await executePersistentWalletAdjustment({
+      adminUserId: "admin-01",
+      accountId: "user-credit-tx",
+      displayedPending: null,
+      buildNewBody: () => ({
+        chieuBienDong: "cong",
+        soTienVnd: 50_000,
+        lyDo: "Thử bù thiệt hại trên giao dịch nạp cộng tiền",
+        laBuThietHai: true,
+        giaoDichGocId: "11111111-1111-1111-1111-111111111111",
+      }),
+      generateKey: () => "K-credit-tx-1",
+      submitApi: async () => {
+        throw {
+          status: 409,
+          code: "TRANG_THAI_KHONG_HOP_LE",
+          message: "Chỉ được bù thiệt hại cho giao dịch đã trừ tiền ví.",
+        };
+      },
+      storage,
+    });
+    assert.equal(rejected.status, "failed");
+    assert.equal(rejected.retainedPending, null);
+    assert.equal(
+      readPendingWalletAdjustIntent("admin-01", "user-credit-tx", storage),
+      null
     );
   });
 });

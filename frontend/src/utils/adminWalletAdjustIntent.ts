@@ -1,9 +1,112 @@
+import type { ApiErrorResponse } from "@/types/api";
 import type {
   DieuChinhViRequest,
   DieuChinhViResponse,
 } from "@/types/adminFinance";
 
 export const WALLET_ADJUST_PENDING_PREFIX = "se214.admin.walletAdjust.pending.";
+
+/** Trần số tiền mỗi lần điều chỉnh khớp `DieuChinhViService.SO_TIEN_TOI_DA` (PR #57): 1.000 tỷ VNĐ. */
+export const MAX_WALLET_ADJUST_VND = 1_000_000_000_000;
+
+/**
+ * Kiểm tra số tiền điều chỉnh ví ở phía giao diện khớp quy tắc server (PR #57):
+ * số nguyên dương VNĐ từ 1 đến 1.000.000.000.000 (1.000 tỷ VNĐ).
+ */
+export function validateWalletAdjustAmount(
+  rawInput: string
+): { ok: true; value: number } | { ok: false; error: string } {
+  const compact = rawInput.replace(/\s+/g, "").trim();
+  const isPlain = /^\d+$/.test(compact);
+  const isGrouped = /^\d{1,3}(\.\d{3})+$/.test(compact);
+  if (!compact || (!isPlain && !isGrouped)) {
+    return {
+      ok: false,
+      error:
+        "Số tiền điều chỉnh phải là số nguyên dương (VNĐ, lớn hơn 0, không chứa số thập phân).",
+    };
+  }
+  const digits = isGrouped ? compact.replace(/\./g, "") : compact;
+  const parsed = Number(digits);
+  if (!Number.isSafeInteger(parsed) || parsed > MAX_WALLET_ADJUST_VND) {
+    return {
+      ok: false,
+      error:
+        "Số tiền điều chỉnh tối đa mỗi lần là 1.000.000.000.000 VNĐ (1.000 tỷ VNĐ).",
+    };
+  }
+  if (parsed <= 0) {
+    return {
+      ok: false,
+      error:
+        "Số tiền điều chỉnh phải là số nguyên dương lớn hơn 0 (từ 1 đến 1.000.000.000.000 VNĐ).",
+    };
+  }
+  return { ok: true, value: parsed };
+}
+
+/**
+ * Chuẩn hóa thông báo lỗi trả về từ API điều chỉnh ví (UC-24, PR #57),
+ * có xử lý riêng cho SO_DU_KHONG_DU, VUOT_THIET_HAI_CHUA_BU, TRANG_THAI_KHONG_HOP_LE và XUNG_DOT_MA_Y_DINH.
+ */
+export function mapWalletAdjustError(err: unknown): {
+  status?: number;
+  code?: string;
+  title: string;
+  message: string;
+} {
+  const apiErr = (err ?? {}) as Partial<ApiErrorResponse>;
+  const fieldMsg = apiErr.truongLoi?.[0]?.thongDiep;
+  if (apiErr.code === "SO_DU_KHONG_DU") {
+    return {
+      status: apiErr.status,
+      code: apiErr.code,
+      title: "Số dư ví không đủ",
+      message:
+        apiErr.message ||
+        "Số tiền trừ vượt quá số dư hiện tại của ví. Hệ thống chặn không cho ví âm (AC-14.1).",
+    };
+  }
+  if (apiErr.code === "VUOT_THIET_HAI_CHUA_BU") {
+    return {
+      status: apiErr.status,
+      code: apiErr.code,
+      title: "Vượt thiệt hại chưa bù",
+      message:
+        apiErr.message ||
+        "Số tiền cộng bù vượt quá phần thiệt hại chưa bù còn lại của giao dịch gốc (AC-14.3).",
+    };
+  }
+  if (apiErr.code === "TRANG_THAI_KHONG_HOP_LE") {
+    return {
+      status: apiErr.status,
+      code: apiErr.code,
+      title: "Trạng thái không hợp lệ",
+      message:
+        apiErr.message ||
+        "Không thể điều chỉnh ví: chỉ được bù thiệt hại cho giao dịch đã trừ tiền ví hoặc số dư sau điều chỉnh vượt giới hạn cho phép.",
+    };
+  }
+  if (apiErr.code === "XUNG_DOT_MA_Y_DINH") {
+    return {
+      status: apiErr.status,
+      code: apiErr.code,
+      title: "Xung đột mã ý định",
+      message:
+        apiErr.message ||
+        "Idempotency-Key đã được dùng cho yêu cầu điều chỉnh khác.",
+    };
+  }
+  return {
+    status: apiErr.status,
+    code: apiErr.code,
+    title: apiErr.code || "Điều chỉnh ví thất bại",
+    message:
+      fieldMsg ||
+      apiErr.message ||
+      "Chưa xác nhận được kết quả điều chỉnh ví. Khóa và nội dung đã được lưu an toàn — bạn có thể bấm Gửi lại để kiểm tra replay mà không ghi hai lần.",
+  };
+}
 
 export interface StorageLike {
   readonly length: number;
