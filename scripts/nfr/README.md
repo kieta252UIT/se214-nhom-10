@@ -1,6 +1,6 @@
 # Bộ Seed Dữ Liệu Chuẩn NFR & Script Đo k6 / Lighthouse — Sprint 3 (`S3-13`)
 
-Thư mục này chứa toàn bộ kịch bản dựng dữ liệu chuẩn NFR (**10.000 tin đăng, 1.000 tài khoản**) và kịch bản đo **NFR-01** (Tìm kiếm), **NFR-02** (Chi tiết tin ≥ 8 ảnh), **NFR-03** (Gợi ý) tương thích với mã nguồn hiện thực thực tế trên `main` (`Flyway V1..V11` và sẵn sàng khi nâng lên `V12+`).
+Thư mục này chứa toàn bộ kịch bản dựng dữ liệu chuẩn NFR (**10.000 tin đăng, 1.000 tài khoản**) và kịch bản đo **NFR-01** (Tìm kiếm), **NFR-02** (Chi tiết tin ≥ 8 ảnh), **NFR-03** (Gợi ý) tương thích với mã nguồn hiện thực thực tế trên `main` (`Flyway V1..V13` và sẵn sàng khi nâng lên `V14+`).
 
 > **Nguyên tắc nghiệm thu (`kiem-thu-NFR.md`):**
 > - Chỉ chạy trên CSDL PostgreSQL cô lập có tên bắt đầu bằng `s3_nfr_*`; tuyệt đối không chạy lên DB ứng dụng chung.
@@ -47,7 +47,7 @@ Thư mục này chứa toàn bộ kịch bản dựng dữ liệu chuẩn NFR (*
 .\scripts\nfr\setup-nfr-postgres.ps1 -Recreate
 ```
 
-*(Tạo container `se214-nfr-postgres` ở cổng `55433`, DB `s3_nfr_load`, chạy Flyway `V1..V11+`, seed đủ dữ liệu và in bảng phân bố).*
+*(Tạo container `se214-nfr-postgres` ở cổng `55433`, DB `s3_nfr_load`, chạy Flyway `V1..V13+`, seed đủ dữ liệu và in bảng phân bố).*
 
 ### Bước 2 — Chuẩn bị 8 ảnh cho tin mục tiêu NFR-02 (`32000000-0000-4000-8010-000000000004`)
 
@@ -128,7 +128,7 @@ docker rm -f se214-nfr-postgres
 | Commit Git (`git rev-parse HEAD`) | *(ghi commit RC)* |
 | Dataset version & Seed | `s3-nfr-dataset-v1.0` (`scripts/nfr/seed-nfr-sprint-3.sql`) |
 | OS / CPU / RAM máy chạy | *(ghi thông số máy)* |
-| PostgreSQL / Flyway | `PostgreSQL 17 (Docker)` / `Flyway V1..V12+` |
+| PostgreSQL / Flyway | `PostgreSQL 17 (Docker)` / `Flyway V1..V13+` |
 | Backend / Frontend / Proxy | `Java 21 + Spring Boot 4.1.2` / `Vite prod build` / `Caddy 2.11.9` |
 | Công cụ đo | `k6 v2.4.0` / `Lighthouse 13.8.0` + `Google Chrome` |
 | Trạng thái Provider ngoài | Auth: phiên thử DB cô lập (`NFR-03`) · Storage: Supabase Storage prefix `nfr-s3/` (`NFR-02`) · Payment: `[MÔ PHỎNG]` |

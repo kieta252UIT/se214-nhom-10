@@ -76,6 +76,18 @@ GRANT SELECT, INSERT ON se214.lich_su_xem TO se214_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON se214.goi_y_tai_khoan_can_tinh TO se214_runtime;
 GRANT SELECT, INSERT, UPDATE ON se214.job_lease TO se214_runtime;
 
+-- Tai chinh Sprint 3 (S3-03, V14-V15). Lien ket bu va sai lech doi soat chi ghi them.
+GRANT SELECT, INSERT, UPDATE ON
+    se214.yeu_cau_nap_vi,
+    se214.khieu_nai_giao_dich,
+    se214.phien_doi_soat
+TO se214_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_khieu_nai TO se214_runtime;
+GRANT SELECT, INSERT ON
+    se214.boi_hoan_dieu_chinh_vi,
+    se214.sai_lech_doi_soat
+TO se214_runtime;
+
 -- Giu quyen cac bang Sprint 2 khac neu schema da co (vi du sau khi merge cac nhanh Sprint 2).
 DO $sprint2$
 BEGIN

@@ -1,5 +1,6 @@
 package com.realestates.backend.auth;
 
+import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -89,6 +90,14 @@ class AuthEmailVerificationTests {
     }
 
     static class RecordingVerificationSupabaseAuthPort implements SupabaseAuthPort {
+        final Map<String, Instant> expiresAt = new HashMap<>();
+        private final Clock clock;
+        boolean smtpLoi;
+
+        RecordingVerificationSupabaseAuthPort(Clock clock) {
+            this.clock = clock;
+        }
+
         final List<String> resentEmails = new ArrayList<>();
         final Map<String, SupabaseVerifiedIdentity> validTokenHashes = new HashMap<>();
         final Set<String> consumedTokenHashes = new HashSet<>();
@@ -106,12 +115,16 @@ class AuthEmailVerificationTests {
 
         @Override
         public void sendSignupVerificationEmail(String normalizedEmail) {
+            if (smtpLoi) {
+                throw new AuthProviderUnavailableException();
+            }
             resentEmails.add(normalizedEmail);
         }
 
         @Override
         public SupabaseVerifiedIdentity verifySignupEmailTokenHash(String tokenHash) {
-            if (expiredTokenHashes.contains(tokenHash) || consumedTokenHashes.contains(tokenHash)) {
+            if (expiredTokenHashes.contains(tokenHash) || consumedTokenHashes.contains(tokenHash)
+                    || !clock.instant().isBefore(expiresAt.getOrDefault(tokenHash, Instant.MAX))) {
                 throw new InvalidVerificationLinkException();
             }
             SupabaseVerifiedIdentity identity = validTokenHashes.get(tokenHash);
@@ -138,7 +151,7 @@ class AuthEmailVerificationTests {
     void setUp() {
         this.clock = new MutableClock(Instant.parse("2026-11-14T10:00:00Z"));
         this.taiKhoanRepository = new InMemoryTaiKhoanRepository();
-        this.supabaseAuthPort = new RecordingVerificationSupabaseAuthPort();
+        this.supabaseAuthPort = new RecordingVerificationSupabaseAuthPort(clock);
         this.rateLimiter = new InMemoryAuthEmailRateLimiter(clock);
         this.sessionLifecycleAdapter = new DefaultAuthBrowserSessionLifecycleAdapter("test-csrf-secret-key-32-bytes-ok");
         this.cookieConfig = new AuthSessionCookieConfig();
@@ -624,5 +637,86 @@ class AuthEmailVerificationTests {
         );
         assertThat(okResp.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(taiKhoanRepository.findByEmail("otp6digit@example.com").orElseThrow().isEmailDaXacMinh()).isTrue();
+    }
+
+    @Test
+    void p5GuiLaiSauLoiSmtp() {
+        String email = "smtp@example.com";
+        taiKhoanRepository.save(TaiKhoan.taoNguoiDungMoi(UUID.randomUUID(), UUID.randomUUID(),
+                email, "Nguyễn Văn An", "0901112222", clock.instant()));
+        var request = new MockHttpServletRequest("POST", "/api/auth/email/verification-requests");
+        var payload = Map.<String, Object>of("email", email);
+        supabaseAuthPort.smtpLoi = true;
+        assertThatThrownBy(() -> verificationController.yeuCauGuiLaiXacMinh(request, payload))
+                .isInstanceOf(AuthProviderUnavailableException.class);
+        assertThat(taiKhoanRepository.findByEmail(email).orElseThrow().isEmailDaXacMinh()).isFalse();
+        supabaseAuthPort.smtpLoi = false;
+        clock.advance(Duration.ofSeconds(59));
+        assertThatThrownBy(() -> verificationController.yeuCauGuiLaiXacMinh(request, payload))
+                .isInstanceOf(AuthRateLimitExceededException.class);
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(verificationController.yeuCauGuiLaiXacMinh(request, payload).getStatusCode())
+                .isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(supabaseAuthPort.resentEmails).containsExactly(email);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "verify,403,otp_expired,400", "resend,500,smtp,503", "resend,503,smtp,503",
+            "resend,429,over_email_send_rate_limit,429", "resend,400,invalid,503", "resend,422,invalid,503"
+    })
+    void p5Adapter(String endpoint, int status, String code, int expected) {
+        SupabaseAuthProperties props = new SupabaseAuthProperties();
+        props.setUrl("https://example.supabase.co");
+        props.setAnonKey("test-publishable-anon-key");
+        RestClient client = RestClient.builder().requestFactory((uri, method) -> {
+            assertThat(uri.getPath()).isEqualTo("/auth/v1/" + endpoint);
+            var response = new MockClientHttpResponse(
+                    ("{\"error_code\":\"" + code + "\"}").getBytes(StandardCharsets.UTF_8), HttpStatus.valueOf(status));
+            response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+            return new MockClientHttpRequest(method, uri) {
+                @Override
+                protected org.springframework.http.client.ClientHttpResponse executeInternal() {
+                    return response;
+                }
+            };
+        }).build();
+        var adapter = new SupabaseAuthRestClientAdapter(props, client);
+        assertThatThrownBy(() -> {
+            if ("verify".equals(endpoint)) {
+                adapter.verifySignupEmailTokenHash("hash_token_123456");
+            } else {
+                adapter.sendSignupVerificationEmail("user@example.com");
+            }
+        }).isInstanceOf(switch (expected) {
+            case 400 -> InvalidVerificationLinkException.class;
+            case 429 -> AuthRateLimitExceededException.class;
+            default -> AuthProviderUnavailableException.class;
+        });
+    }
+
+    @Test
+    void p5BienHetHanTheoProviderGiaLap() {
+        // Provider quyết định TTL. Các mã độc lập tránh nhầm hết hạn với đã dùng.
+        for (int giay : new int[] {3599, 3600, 3601}) {
+            String email = "ttl" + giay + "@example.com";
+            UUID uid = UUID.randomUUID();
+            taiKhoanRepository.save(TaiKhoan.taoNguoiDungMoi(UUID.randomUUID(), uid, email,
+                    "Nguyễn Văn An", "0901112222", clock.instant()));
+            String token = "pkce_signup_token_hash_p5_" + giay;
+            supabaseAuthPort.expiresAt.put(token, clock.instant().plusSeconds(3600));
+            supabaseAuthPort.validTokenHashes.put(token,
+                    new SupabaseVerifiedIdentity(uid, email, true, "Nguyễn Văn An", "0901112222"));
+            clock.advance(Duration.ofSeconds(giay));
+            var req = new MockHttpServletRequest("POST", "/api/auth/email/verify");
+            var body = Map.<String, Object>of("tokenHash", token);
+            if (giay == 3599) {
+                assertThat(verificationController.hoanTatXacMinhEmail(req, body).getStatusCode()).isEqualTo(HttpStatus.OK);
+            } else {
+                assertThatThrownBy(() -> verificationController.hoanTatXacMinhEmail(req, body))
+                        .isInstanceOf(InvalidVerificationLinkException.class);
+            }
+            assertThat(taiKhoanRepository.findByEmail(email).orElseThrow().isEmailDaXacMinh()).isEqualTo(giay == 3599);
+        }
     }
 }
