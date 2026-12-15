@@ -31,20 +31,20 @@ Mở rộng kế hoạch kiểm thử từ `TP-S1` và Sprint 2 cho toàn bộ p
 |---|---|---|
 | **Contract & Schema** | `OpenAPI 3.1.1`, parity trường bắt buộc TypeScript, JSON xuất đối soát `S3-02`, schema `oneOf` | `OpenApiSprint3ContractTest` (JUnit 5 + Jackson + SnakeYAML), `tsc --strict` |
 | **Unit** | Luật bội 10k, đối chiếu khoản thu nạp ví, chữ ký HMAC-SHA256, bảng quyết định giới hạn bù | JUnit 5, clock kiểm soát, test double |
-| **Integration DB** | Migration `V12+` (`S3-03`), lock order (`Tài khoản/Giao dịch gốc -> Phiếu -> Ví`), transaction nguyên tử & rollback | Spring Boot Test + PostgreSQL 17 thật + `CountDownLatch` / inject lỗi từng bước |
+| **Integration DB** | Migration `V14+` (`S3-03`), lock order (`Tài khoản -> Ví -> Phiếu`, giao dịch gốc chỉ đọc; xem `docs/sprint-3/s3-03-thu-tu-khoa.md`), transaction nguyên tử & rollback | Spring Boot Test + PostgreSQL 17 thật + `CountDownLatch` / inject lỗi từng bước |
 | **API / Security** | RBAC (`401`/`403`/`404` IDOR ảnh bằng chứng), `Idempotency-Key`, webhook không cookie (`AC-11.4`) | MockMvc / REST Assured + Cookie/CSRF thật |
 | **E2E / UI** | `WalletPage` (nạp ví, đếm ngược 5 phút, gửi/gửi lại khiếu nại), Admin (`/admin/khieu-nai`, `/admin/doi-soat`, `/admin/thong-ke`, `/admin/giam-sat`) | Playwright / kiểm thử tay trên Desktop & Mobile có ảnh chụp |
 | **NFR** | `NFR-01` tìm kiếm, `NFR-02` chi tiết, `NFR-03` gợi ý, `NFR-04` dừng/khôi phục CSDL giữa tải, `NFR-05` | k6, Lighthouse 4G, failure harness trên dataset `10.000` tin / `1.000` tài khoản |
 
 ## 4. Môi trường, dữ liệu và Flyway
 
-- PostgreSQL 17 dùng một lần (`_test`), Flyway quản lý toàn bộ DDL từ `V1..V11` và các migration mới của `S3-03` (`V12+`), Hibernate `ddl-auto=validate`.
+- PostgreSQL 17 dùng một lần (`_test`), Flyway quản lý toàn bộ DDL từ `V1..V13` và các migration mới của `S3-03` (`V14+`), Hibernate `ddl-auto=validate`.
 - Mọi bộ kiểm sử dụng bộ dữ liệu cô lập `DS-S3` (chi tiết tại [Bảng quyết định & Bộ dữ liệu S3](bang-quyet-dinh-phan-lop-bien-va-du-lieu-thu-s3.md)), reset giữa các ca và giữ bằng chứng/audit trước khi dọn.
 - Chế độ cổng thanh toán mặc định `mo_phong` (`[MÔ PHỎNG]`): mọi bằng chứng nạp ví/đối soát gắn nhãn rõ mô phỏng, không kết luận thay tích hợp cổng thanh toán thật (`OPEN-01`).
 
 ## 5. Điều kiện vào, dừng, chạy lại và kết thúc
 
-- **Điều kiện vào:** Hợp đồng `S3-01` & cổng `S3-02` đã chốt; migration `S3-03` (`V12+`) qua Flyway validate trên PostgreSQL 17; endpoint thuộc phạm vi suite đã nối và qua compile/lint.
+- **Điều kiện vào:** Hợp đồng `S3-01` & cổng `S3-02` đã chốt; migration `S3-03` (`V14+`) qua Flyway validate trên PostgreSQL 17; endpoint thuộc phạm vi suite đã nối và qua compile/lint.
 - **Điều kiện dừng:** Lỗi P0 gây sai tiền, âm ví, bù vượt thiệt hại, thiếu nguồn đối soát nhưng báo `khop_hoan_toan`, hoặc lộ ảnh bằng chứng riêng tư (`200` cho người không có quyền).
 - **Chạy lại:** Sửa lỗi, reset fixture `DS-S3`, chạy lại ca lỗi + toàn bộ ca hồi quy liên quan khóa/tiền. Test đồng thời bắt buộc dùng `CountDownLatch`/barrier trên PostgreSQL thật, cấm dùng `Thread.sleep` ngẫu nhiên.
 - **Kết thúc:** Mọi ca bắt buộc trong `TSP-S3` có trạng thái thật (`Đạt` / `Không đạt` / `Bị chặn` / `Chưa thực hiện`); không bỏ ca bị chặn khỏi báo cáo; mọi AC chỉ kết luận `Đạt` khi toàn bộ biến thể bắt buộc đạt đúng mức bằng chứng.

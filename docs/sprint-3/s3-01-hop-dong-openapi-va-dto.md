@@ -10,7 +10,7 @@
 
 Gói `S3-01` chỉ khóa hợp đồng OpenAPI, tài liệu bàn giao, các DTO Java (`record`) và TypeScript types để các nhánh FE/BE tách làm song song:
 
-- **Không** tạo hoặc sửa Flyway migration `V12+` (thuộc `S3-03` — Sang).
+- **Không** tạo hoặc sửa Flyway migration `V14+` (thuộc `S3-03` — Sang).
 - **Không** tạo Controller, ApplicationService, DomainService, Repository hay Scheduler của `S3-05`, `S3-07`, `S3-08`, `S3-10`, `S3-11`.
 - **Không** sửa các trang UI (`WalletPage.tsx`, `ComplaintResolutionPage.tsx`, `ReconciliationPage.tsx`, `AdminDashboardPage.tsx`, `ActivityMonitoringPage.tsx`) — thuộc nhánh Khánh & Khôi.
 - **Không** sửa hợp đồng `Port/Adapter` đã chốt ở `S3-02` (`CongThanhToanPort`, `XuatNguonDoiSoatDocLapPort`).
