@@ -153,6 +153,7 @@ class KiemDuyetBaoCaoInMemoryApiTests {
                         new GlobalApiExceptionHandler()
                 )
                 .addFilters(new CsrfAndOriginProtectionFilter(permissionAndCsrfService, cookieConfig))
+                .alwaysDo(com.realestates.backend.contract.P5HttpEvidence::record)
                 .build();
     }
 

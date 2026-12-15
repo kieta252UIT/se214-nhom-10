@@ -1,9 +1,18 @@
 package com.realestates.backend.auth;
 
+import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.realestates.backend.auth.application.AuthRegistrationService;
+import com.realestates.backend.auth.application.AuthEmailVerificationService;
+import com.realestates.backend.auth.controller.AuthEmailVerificationController;
+import com.realestates.backend.auth.infrastructure.DefaultAuthBrowserSessionLifecycleAdapter;
+import com.realestates.backend.auth.infrastructure.InMemoryAuthEmailRateLimiter;
+import com.realestates.backend.config.AuthSessionCookieConfig;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.realestates.backend.auth.application.SupabaseAuthPort;
 import com.realestates.backend.auth.application.SupabaseRegisteredUser;
 import com.realestates.backend.auth.controller.AuthRegistrationController;
@@ -51,6 +60,14 @@ class SupabaseAuthRegistrationTests {
         final List<UUID> compensatedDeletedUserIds = new ArrayList<>();
         boolean simulateProviderDuplicate = false;
 
+        boolean smtpLoi;
+
+        private void throwIfSmtpUnavailable() {
+            if (smtpLoi) {
+                throw new AuthProviderUnavailableException();
+            }
+        }
+
         void reset() {
             registeredEmails.clear();
             verificationEmailsSent.clear();
@@ -74,6 +91,7 @@ class SupabaseAuthRegistrationTests {
 
         @Override
         public void sendSignupVerificationEmail(String normalizedEmail) {
+            throwIfSmtpUnavailable();
             verificationEmailsSent.add(normalizedEmail);
         }
 
@@ -326,5 +344,34 @@ class SupabaseAuthRegistrationTests {
         assertThat(resendRequestBody.get())
                 .contains("\"type\":\"signup\"")
                 .contains("\"email\":\"adapter@example.com\"");
+    }
+
+    @Test
+    void p5LoiGuiThuKhongLamMatTaiKhoanChuaXacMinh() throws Exception {
+        var verification = new AuthEmailVerificationService(taiKhoanRepository, supabaseAuthPort,
+                new InMemoryAuthEmailRateLimiter(java.time.Clock.systemUTC()),
+                new DefaultAuthBrowserSessionLifecycleAdapter("test-csrf-secret-key-32-bytes-ok"));
+        var mvc = MockMvcBuilders.standaloneSetup(authRegistrationController,
+                        new AuthEmailVerificationController(verification, new AuthSessionCookieConfig()))
+                .setControllerAdvice(authExceptionHandler)
+                .alwaysDo(com.realestates.backend.contract.P5HttpEvidence::record)
+                .build();
+        var register = post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+                {"email":"p5@example.com","matKhau":"MatKhauAnToan123!","hoTen":"Nguyễn Văn An","soDienThoai":"0901234567"}
+                """);
+        supabaseAuthPort.smtpLoi = true;
+        mvc.perform(register).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.maLoi").value("TAM_GIAN_DOAN"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        assertThat(taiKhoanRepository.findByEmail("p5@example.com").orElseThrow().isEmailDaXacMinh()).isFalse();
+        assertThat(supabaseAuthPort.compensatedDeletedUserIds).isEmpty();
+        assertThat(supabaseAuthPort.verificationEmailsSent).isEmpty();
+        supabaseAuthPort.smtpLoi = false;
+        mvc.perform(register).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.maLoi").value("EMAIL_DA_TON_TAI"));
+        mvc.perform(post("/api/auth/email/verification-requests").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"p5@example.com\"}"))
+                .andExpect(status().isAccepted());
+        assertThat(supabaseAuthPort.verificationEmailsSent).containsExactly("p5@example.com");
     }
 }

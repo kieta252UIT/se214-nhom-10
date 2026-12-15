@@ -102,6 +102,9 @@ class AuthPasswordResetAndSessionRevocationTests {
 
     static class RecordingPasswordResetSupabaseAuthPort implements SupabaseAuthPort {
         final List<String> recoveryEmailsSent = new ArrayList<>();
+        boolean smtpFailure;
+        Clock providerClock;
+        Instant expiresAt;
         final Map<String, SupabaseVerifiedIdentity> validRecoveryTokenHashes = new HashMap<>();
         final Set<String> consumedTokenHashes = new HashSet<>();
         final Map<UUID, String> userPasswordResetMarkers = new HashMap<>();
@@ -124,6 +127,9 @@ class AuthPasswordResetAndSessionRevocationTests {
 
         @Override
         public void sendPasswordRecoveryEmail(String normalizedEmail) {
+            if (smtpFailure) {
+                throw new AuthProviderUnavailableException();
+            }
             recoveryEmailsSent.add(normalizedEmail);
         }
 
@@ -131,6 +137,9 @@ class AuthPasswordResetAndSessionRevocationTests {
         public SupabaseVerifiedIdentity verifyPasswordRecoveryTokenHash(String tokenHash) {
             if (throwOnVerify) {
                 throw new AuthProviderUnavailableException("Provider verify recovery unavailable");
+            }
+            if (expiresAt != null && !providerClock.instant().isBefore(expiresAt)) {
+                throw new InvalidVerificationLinkException("Recovery token expired");
             }
             if (consumedTokenHashes.contains(tokenHash)) {
                 throw new InvalidVerificationLinkException("Liên kết đã được sử dụng.");
@@ -399,6 +408,51 @@ class AuthPasswordResetAndSessionRevocationTests {
     // =========================================================================
     // NHÓM 2: TS1-010, TS1-017 & UC-29 / AC-15.3, AC-15.4: Hoàn tất đặt lại mật khẩu (reset)
     // =========================================================================
+
+    private org.springframework.test.web.servlet.ResultActions p5Reset(String path, String json) throws Exception {
+        String csrf = sessionLifecycleAdapter.issueAnonymousCsrfToken();
+        return mockMvc.perform(post("/api/auth/password/" + path)
+                        .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                        .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrf)
+                        .cookie(new Cookie(AuthSessionCookieConfig.CSRF_COOKIE_NAME, csrf))
+                        .contentType(MediaType.APPLICATION_JSON).content(json))
+                .andDo(com.realestates.backend.contract.P5HttpEvidence::record);
+    }
+
+    @Test
+    void p5ResetSmtp() throws Exception {
+        String email = "reset@example.com";
+        seedAccount(email, VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        supabaseAuthPort.smtpFailure = true;
+        p5Reset("reset-requests", jsonEmail(email)).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.maLoi").value("TAM_GIAN_DOAN"));
+        supabaseAuthPort.smtpFailure = false;
+        clock.advance(Duration.ofSeconds(59));
+        p5Reset("reset-requests", jsonEmail(email)).andExpect(status().isTooManyRequests());
+        clock.advance(Duration.ofSeconds(1));
+        p5Reset("reset-requests", jsonEmail(email)).andExpect(status().isAccepted());
+        assertThat(supabaseAuthPort.recoveryEmailsSent).containsExactly(email);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {3599, 3600, 3601})
+    void p5ResetTtl(int seconds) throws Exception {
+        var account = seedAccount("reset@example.com", VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG);
+        String token = "valid-recovery-token-123";
+        supabaseAuthPort.providerClock = clock;
+        supabaseAuthPort.expiresAt = clock.instant().plusSeconds(3600);
+        supabaseAuthPort.validRecoveryTokenHashes.put(token, new SupabaseVerifiedIdentity(
+                account.getSupabaseAuthUserId(), account.getEmail(), true, "Test User", "0901234567"));
+        clock.advance(Duration.ofSeconds(seconds));
+        var result = p5Reset("reset", jsonReset(token, "NewSecurePassword2026!"));
+        if (seconds == 3599) {
+            result.andExpect(status().isOk());
+        } else {
+            result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.maLoi").value("LIEN_KET_KHONG_HOP_LE"));
+        }
+        assertThat(taiKhoanRepository.findById(account.getId()).orElseThrow().getMocThuHoi())
+                .isEqualTo(seconds == 3599 ? 2L : 1L);
+    }
 
     @Test
     @DisplayName("TS1-010: TokenHash không hợp lệ, hết hạn hoặc đã dùng trả về 400 LIEN_KET_KHONG_HOP_LE")

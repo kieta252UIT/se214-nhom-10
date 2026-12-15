@@ -125,7 +125,12 @@ public class SupabaseAuthRestClientAdapter implements SupabaseAuthPort {
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientResponseException ex) {
-            throw mapSupabaseVerifyHttpError(ex);
+            if (ex.getStatusCode().value() == 429
+                    || ex.getResponseBodyAsString().contains("over_email_send_rate_limit")
+                    || ex.getResponseBodyAsString().contains("over_request_rate_limit")) {
+                throw new AuthRateLimitExceededException();
+            }
+            throw new AuthProviderUnavailableException(AuthProviderUnavailableException.THONG_DIEP_MAC_DINH, ex);
         } catch (RestClientException ex) {
             throw new AuthProviderUnavailableException(AuthProviderUnavailableException.THONG_DIEP_MAC_DINH, ex);
         }

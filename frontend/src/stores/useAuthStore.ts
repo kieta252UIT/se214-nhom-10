@@ -99,7 +99,8 @@ export const useAuthStore = create<AuthStore>((set) => ({
           });
         }
       } catch (error: unknown) {
-        if ((error as { status?: number })?.status === 503) {
+        const failure = error as { status?: number; code?: string };
+        if (failure?.status !== 401 && failure?.status !== 403) {
           // Lỗi gián đoạn khi kiểm tra phiên không chứng minh cookie đã mất hiệu lực.
           set({ isLoading: false });
           return;

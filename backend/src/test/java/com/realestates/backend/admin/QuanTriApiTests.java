@@ -103,6 +103,7 @@ class QuanTriApiTests {
                         new GlobalApiExceptionHandler()
                 )
                 .addFilters(new CsrfAndOriginProtectionFilter(permissionAndCsrfService, cookieConfig))
+                .alwaysDo(com.realestates.backend.contract.P5HttpEvidence::record)
                 .build();
     }
 
@@ -115,6 +116,10 @@ class QuanTriApiTests {
         Fixture kdv = tao(VaiTroTaiKhoan.KIEM_DUYET_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
         tao(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.BI_KHOA);
 
+        mockMvc.perform(get("/api/admin/lock-requests")).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.maLoi").value("CHUA_DANG_NHAP"));
+        mockMvc.perform(get("/api/admin/lock-requests").cookie(phien(kdv))).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
         mockMvc.perform(get("/api/admin/accounts"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.maLoi").value("CHUA_DANG_NHAP"));
