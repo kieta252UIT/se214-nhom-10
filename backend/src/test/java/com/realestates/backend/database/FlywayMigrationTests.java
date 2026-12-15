@@ -159,7 +159,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-cu', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(11);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(12);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -237,7 +237,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-6df', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(11);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(12);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -346,7 +346,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until, lease_token) "
                 + "VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-7e4', CURRENT_TIMESTAMP, 'token-7e4')");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(7);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(8);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success")).isEqualTo(1);
@@ -1137,13 +1137,13 @@ class FlywayMigrationTests {
         UUID vi = createWallet(chu, 100000);
         UUID napCu = createLedgerEntry(vi, 100000);
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(3);
 
         assertThat(count("SELECT count(*) FROM se214.vi_dien_tu WHERE id='" + vi + "' AND so_du_vnd=100000"))
                 .isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.giao_dich_vi WHERE id='" + napCu + "'")).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version IN ('14','15') AND success"))
-                .isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version IN ('14','15','16') AND success"))
+                .isEqualTo(3);
         ensureRuntimeRole();
         applyRuntimeGrants();
         assertThat(count("""
@@ -1211,6 +1211,53 @@ class FlywayMigrationTests {
                 VALUES ('%s','tu_dong_02h','2026-12-13T17:00:00Z','2026-12-14T17:00:00Z','MO_PHONG',true,'da_xong',
                 '2026-12-14T19:00:00Z','khop_hoan_toan','THIEU_NGUON','Cổng không trả nguồn',0,0,0,0,0,0,now())
                 """.formatted(UUID.randomUUID()));
+    }
+
+    @Test
+    @DisplayName("S3-03 (V16): Replay quyết định khiếu nại, audit chay_doi_soat không cần đối tượng và tổng thu cổng khi nguồn SAN_SANG")
+    void rangBuocBoSungV16() throws Exception {
+        UUID chu = createAccount();
+        UUID qtv = createAccount();
+        UUID vi = createWallet(chu, 100000);
+        UUID goc1 = createLedgerEntry(vi, 10000);
+        UUID goc2 = createLedgerEntry(vi, 20000);
+        UUID goc3 = createLedgerEntry(vi, 30000);
+
+        // Quyết định khiếu nại phải có băm payload; chỉ phiếu đã quyết định mới được có.
+        String phieuSql = """
+                INSERT INTO se214.khieu_nai_giao_dich(id,nguoi_gui_id,vi_id,giao_dich_goc_id,ly_do,ma_y_dinh,du_lieu_bam)
+                VALUES ('%s','%s','%s','%s','Sai tiền','%s','bam')
+                """;
+        UUID phieu1 = UUID.randomUUID();
+        UUID phieu2 = UUID.randomUUID();
+        UUID phieu3 = UUID.randomUUID();
+        execute(phieuSql.formatted(phieu1, chu, vi, goc1, "k-1"));
+        execute(phieuSql.formatted(phieu2, chu, vi, goc2, "k-2"));
+        execute(phieuSql.formatted(phieu3, chu, vi, goc3, "k-3"));
+        String quyetDinhSql = "UPDATE se214.khieu_nai_giao_dich SET trang_thai='da_tu_choi', nguoi_quyet_dinh_id='" + qtv
+                + "', ly_do_quyet_dinh='Không đủ căn cứ', ma_y_dinh_quyet_dinh='q-1', quyet_dinh_luc=now()%s WHERE id='%s'";
+        reject("23514", quyetDinhSql.formatted("", phieu1));
+        execute(quyetDinhSql.formatted(", du_lieu_bam_quyet_dinh='bam-q1'", phieu1));
+        reject("23505", quyetDinhSql.formatted(", du_lieu_bam_quyet_dinh='bam-q2'", phieu2));
+        reject("23514", "UPDATE se214.khieu_nai_giao_dich SET du_lieu_bam_quyet_dinh='x' WHERE id='" + phieu3 + "'");
+
+        // Đối soát chạy toàn hệ thống: audit chay_doi_soat không cần tin hay tài khoản mục tiêu, hành động khác thì vẫn cần.
+        execute("INSERT INTO se214.nhat_ky_kiem_toan(id,nguoi_thuc_hien_id,hanh_dong,du_lieu_truoc_sau) VALUES ('"
+                + UUID.randomUUID() + "','" + qtv + "','chay_doi_soat','{}'::jsonb)");
+        reject("23514", "INSERT INTO se214.nhat_ky_kiem_toan(id,nguoi_thuc_hien_id,hanh_dong,du_lieu_truoc_sau,ly_do) VALUES ('"
+                + UUID.randomUUID() + "','" + qtv + "','dieu_chinh_vi','{}'::jsonb,'Lý do')");
+
+        // Phiên đã xong với nguồn SAN_SANG bắt buộc có tổng thu từ cổng.
+        String phienSql = """
+                INSERT INTO se214.phien_doi_soat(id,loai_chay,tu_luc,den_luc,ma_nguon_cong,la_mo_phong,trang_thai_xu_ly,
+                moc_chot,trang_thai,trang_thai_nguon_cong,tong_so_du_dau_ky_vnd,tong_nap_trong_ky_vnd,
+                tong_hoan_trong_ky_vnd,tong_dieu_chinh_rong_vnd,tong_mua_goi_trong_ky_vnd,tong_so_du_cuoi_ky_vnd,
+                tong_thu_cong_vnd,hoan_tat_luc)
+                VALUES ('%s','tu_dong_02h','2026-12-13T17:00:00Z','2026-12-14T17:00:00Z','MO_PHONG',true,'da_xong',
+                '2026-12-14T19:00:00Z','khop_hoan_toan','SAN_SANG',0,0,0,0,0,0,%s,now())
+                """;
+        reject("23514", phienSql.formatted(UUID.randomUUID(), "NULL"));
+        execute(phienSql.formatted(UUID.randomUUID(), "0"));
     }
 
     private UUID createWallet(UUID owner, long balance) throws Exception {
