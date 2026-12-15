@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import { toast } from "@/stores/useToastStore";
 import { useAuthStore } from "@/stores/useAuthStore";
 import {
@@ -154,6 +155,9 @@ export function UserManagementPage() {
   } | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
   const [decisionError, setDecisionError] = useState<string | null>(null);
+
+  // Modal điều chỉnh ví tài khoản Người dùng (UC-24, S3-08)
+  const [adjustWalletTarget, setAdjustWalletTarget] = useState<TaiKhoanQuanTri | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const userId = useAuthStore((state) => state.user?.id);
@@ -645,6 +649,16 @@ export function UserManagementPage() {
                         >
                           Sửa / Phân quyền
                         </button>
+                        {acc.vaiTro === "nguoi_dung" && (
+                          <button
+                            type="button"
+                            className="staff-btn staff-btn-primary staff-btn-sm"
+                            disabled={submitting}
+                            onClick={() => setAdjustWalletTarget(acc)}
+                          >
+                            Điều chỉnh ví
+                          </button>
+                        )}
                         {acc.trangThai === "bi_khoa" && (
                           <button
                             type="button"
@@ -992,6 +1006,16 @@ export function UserManagementPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal Điều chỉnh ví tài khoản Người dùng (UC-24, S3-08) */}
+      {adjustWalletTarget && (
+        <DieuChinhViModal
+          accountId={adjustWalletTarget.id}
+          accountEmail={adjustWalletTarget.email}
+          accountName={adjustWalletTarget.hoTen}
+          onClose={() => setAdjustWalletTarget(null)}
+        />
       )}
     </div>
   );
