@@ -544,8 +544,9 @@ paths:
       summary: Admin giải quyết khiếu nại và bồi hoàn (UC-23)
       description: |
         Chỉ quan_tri_vien (hoat_dong, email_da_xac_minh).
-        Thứ tự khóa: Giao dịch gốc -> Phiếu khiếu nại -> Ví (S3-03).
-        Kiểm tổng đã bù (mọi phiếu da_chap_thuan + điều chỉnh bù liên kết giao dịch gốc) không vượt thiệt hại xác minh (AC-13.3).
+        Thứ tự khóa: Tài khoản (Admin, chủ ví) -> Ví -> Phiếu khiếu nại; giao dịch gốc chỉ đọc, không FOR UPDATE (S3-03, docs/sprint-3/s3-03-thu-tu-khoa.md).
+        Kiểm tổng đã bù (mọi phiếu da_chap_thuan + điều chỉnh bù liên kết giao dịch gốc) không vượt thiệt hại xác minh (AC-13.3):
+        soTienBuVnd vượt phần chưa bù trả 409 VUOT_THIET_HAI_CHUA_BU, không tự cắt số tiền.
         Chấp thuận ghi hoan_tien/thanh_cong vào ví, nhật ký kiểm toán và phiếu trong cùng transaction;
         không giảm thời hạn gói đẩy tin (AC-13.4). Phiếu đã xử lý trả 409 PHIEU_DA_XU_LY (trừ replay cùng Idempotency-Key).
       tags: [Quản trị - Khiếu nại & Bồi hoàn]

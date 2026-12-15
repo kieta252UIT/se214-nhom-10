@@ -1,5 +1,7 @@
 package com.realestates.backend.report.infrastructure;
 
+import org.slf4j.LoggerFactory;
+import org.slf4j.Logger;
 import com.realestates.backend.auth.domain.MaTranQuyenSprint2.AnhBangChungBaoCaoTruyCap;
 import com.realestates.backend.report.domain.AnhBangChungRepository;
 import java.sql.Timestamp;
@@ -14,6 +16,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
 public class PostgreSqlAnhBangChungRepository implements AnhBangChungRepository {
+
+    private static final Logger log = LoggerFactory.getLogger(PostgreSqlAnhBangChungRepository.class);
 
     private final JdbcTemplate jdbc;
 
@@ -37,12 +41,32 @@ public class PostgreSqlAnhBangChungRepository implements AnhBangChungRepository 
     }
 
     @Override
-    public boolean boAnhChoTai(UUID id) {
-        jdbc.update("UPDATE se214.anh_bang_chung SET trang_thai = 'cho_don' WHERE id = ? AND trang_thai = 'cho_tai'", id);
+    public KetQuaBoAnh boAnhChoTai(AnhTam anh) {
+        int daDoi = jdbc.update(
+                "UPDATE se214.anh_bang_chung SET trang_thai = 'cho_don' WHERE id = ? AND trang_thai = 'cho_tai'",
+                anh.id());
+        if (daDoi == 1) {
+            return new KetQuaBoAnh(true, Optional.of(anh.id()));
+        }
         Integer dangDung = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM se214.anh_bang_chung WHERE id = ? AND trang_thai IN ('tam', 'da_gan')",
-                Integer.class, id);
-        return dangDung != null && dangDung == 0;
+                Integer.class, anh.id());
+        if (dangDung == null || dangDung != 0) {
+            return new KetQuaBoAnh(false, Optional.empty());
+        }
+        // Tệp chắc chắn không còn được dùng. Ghi hàng chờ dọn thất bại thì vẫn trả "được xóa" để xóa bù thử một lần.
+        UUID choDonId = UUID.randomUUID();
+        try {
+            jdbc.update("""
+                    INSERT INTO se214.anh_bang_chung
+                        (id, nguoi_tai_id, khoa_tep_goc, mime_type, kich_thuoc_byte, trang_thai)
+                    VALUES (?, ?, ?, ?, ?, 'cho_don')
+                    """, choDonId, anh.nguoiTaiId(), anh.khoaTep(), anh.mimeType(), anh.kichThuocByte());
+            return new KetQuaBoAnh(true, Optional.of(choDonId));
+        } catch (RuntimeException ex) {
+            log.warn("Không ghi được hàng chờ dọn cho ảnh bằng chứng {}", anh.khoaTep(), ex);
+            return new KetQuaBoAnh(true, Optional.empty());
+        }
     }
 
     @Override
