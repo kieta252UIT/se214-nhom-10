@@ -1,6 +1,6 @@
 # Nhật ký quyết định kỹ thuật Sprint 3
 
-- **Ngày chốt:** 15/12/2026. Cập nhật 14:30 theo review PR #58 (Khánh).
+- **Ngày chốt:** 15/12/2026. Cập nhật 14:30 và 15:10 theo review PR #58 (Khánh).
 - **Người chốt:** Khoa Phạm
 - **Phạm vi:** các điểm lệch giữa bộ tài liệu SE214 ngoài repo (`SE214_Documents`, bản 27–30/11), backlog Sprint 3 và repo `main` (`5cf6d45`), cùng PR #56/#57 (S3-03, S3-08) đang mở.
 
@@ -19,12 +19,12 @@ Mọi thành viên đọc bảng tóm tắt và mục **Việc cần làm** củ
 | D6 | Thứ tự tin và ví | Giữ như Sprint 2: **ví trước tin**. | Mọi luồng ghi |
 | D7 | Hợp đồng API | Theo `docs/sprint-3/openapi-sprint-3.yaml` (18 đường dẫn). Không dùng đường dẫn trong `api-specification-sprint-3.md` hay `tich-hop-frontend-sprint-3.md` ngoài repo. | Mọi task UI và API |
 | D8 | Endpoint và cơ chế ngoài phạm vi | `/verified-loss`, `verify-topup` ("Xác minh lại khoản thu"), `ETag`/`If-Match` (`428`/`412`) trên quyết định khiếu nại, và **Admin chỉnh/hạ mức thiệt hại đã xác minh (AC-13.3)** không có trong `S3-01`. Chuyển sang danh sách nợ. Muốn thêm thì phải sửa OpenAPI và DTO trước. | S3-08, S3-10, S3-19 |
-| D9 | Popup "Điều chỉnh ví" | Component dùng chung, do **Khánh** làm trong **S3-08**. S3-10 (đối soát, Khoa Phạm) và trang quản lý tài khoản dùng lại. | S3-08, S3-10 |
+| D9 | Popup "Điều chỉnh ví" | Component dùng chung `DieuChinhViModal`, do **Khánh** làm trong **S3-08** (PR #62, đã gắn ở `UserManagementPage` và `ComplaintResolutionPage`). S3-10 (đối soát, Khoa Phạm) dùng lại. | S3-08, S3-10 |
 | D10 | Bucket ảnh | Đưa cấu hình bucket riêng tư `anh-bang-chung` (commit S2-06 `6cfa85d`, chưa vào `main`) vào `main` qua PR riêng. Ảnh khiếu nại Sprint 3 (`anh_khieu_nai`) **dùng chung bucket này, khác tiền tố** (`complaints/`), để chỉ cấu hình một lần. | Supabase local, S2-06, S3-07 |
 | D11 | Mốc quá hạn 5 phút | **Quá hạn khi `thoiDiemThanhToanTaiCong > hanThanhToan`**. Thanh toán đúng lúc `hanThanhToan` vẫn trong hạn. Theo code `S3-02` và `TS3-007`. | S3-03, S3-05, S3-06 |
 | D12 | Viết hoa enum trạng thái nguồn đối soát | **Giữ nguyên hai kiểu, có chủ đích:** API JSON và cột `phien_doi_soat.trang_thai_nguon_cong` dùng **VIẾT HOA** (`SAN_SANG`…); file xuất (`NguonDoiSoatXuatJson`) dùng mã viết thường (`san_sang`…). Không sửa. | S3-10, S3-12 |
 | D13 | Loại bút toán `giao_dich_vi.loai` | Bồi hoàn ghi **`hoan_tien`**, điều chỉnh ghi **`dieu_chinh_admin`**. Không ghi mới `boi_hoan`/`dieu_chinh` vào `giao_dich_vi.loai`. Cột `boi_hoan_dieu_chinh_vi.loai` (`boi_hoan`/`dieu_chinh`) là loại xử lý của bảng liên kết, không phải loại bút toán. | S3-07, S3-08, S3-10, S3-11 |
-| D14 | Idempotency | **`ma_y_dinh` + `UNIQUE` trên từng bảng tài chính**, giống cách V4 (QD-S2-03) và PR #56/#57: `yeu_cau_nap_vi (vi_id, ma_y_dinh)`, `khieu_nai_giao_dich (nguoi_gui_id, ma_y_dinh)` và `ma_y_dinh_quyet_dinh`, `anh_khieu_nai (nguoi_tai_id, ma_y_dinh)`, `giao_dich_vi` (V4), `phien_doi_soat (nguoi_chay_id, ma_y_dinh)`. **Không dùng `yeu_cau_ghi`** cho luồng Sprint 3, nên không cần nới CHECK của `yeu_cau_ghi`. | S3-03, S3-05, S3-07, S3-08, S3-10 |
+| D14 | Idempotency | **`ma_y_dinh` + `UNIQUE` trên từng bảng tài chính**, giống cách V4 (QD-S2-03) và PR #56/#57: `yeu_cau_nap_vi (vi_id, ma_y_dinh)`, `khieu_nai_giao_dich (nguoi_gui_id, ma_y_dinh)`, quyết định khiếu nại theo `ma_y_dinh_quyet_dinh` + dữ liệu băm của quyết định, `anh_khieu_nai (nguoi_tai_id, ma_y_dinh)`, điều chỉnh ví theo **(Admin, `ma_y_dinh`)**, `phien_doi_soat (nguoi_chay_id, ma_y_dinh)`. **Không dùng `yeu_cau_ghi`** cho luồng Sprint 3, nên không cần nới CHECK của `yeu_cau_ghi`. | S3-03, S3-05, S3-07, S3-08, S3-10 |
 | D15 | Mức thiệt hại và bù vượt | Khi chưa có `/verified-loss`, **mức thiệt hại tối đa = số tiền của giao dịch gốc** (khớp TS3-018, TS3-026, PR #57). `QuyetDinhKhieuNaiRequest` chỉ có `quyetDinh`, `soTienBuVnd`, `lyDo`; `thietHaiXacMinhToiDaVnd` chỉ có trong response `ChiTietKhieuNaiResponse`. Bù vượt phần chưa bù thì trả **`409 VUOT_THIET_HAI_CHUA_BU`**, không tự cắt số tiền. | S3-07, S3-08, S3-09 |
 
 Chi tiết thứ tự khóa: [s3-03-thu-tu-khoa.md](s3-03-thu-tu-khoa.md).
@@ -92,12 +92,12 @@ Type TypeScript: `frontend/src/types/adminFinance.ts`, `frontend/src/types/walle
 ### D9. Component "Điều chỉnh ví"
 
 - **Người làm:** **Khánh**, trong **S3-08** (UI Admin khiếu nại, bồi hoàn và điều chỉnh ví), đúng phạm vi backlog.
-- **Vị trí:** `frontend/src/components/admin/DieuChinhViModal.tsx`.
-- **Đầu vào:** `accountId`, `giaoDichGocId` (không bắt buộc), `onSuccess`.
+- **Vị trí:** `frontend/src/components/admin/DieuChinhViModal.tsx` (đã có trong PR #62).
+- **Props (`DieuChinhViModalProps`):** `accountId`, `accountEmail?`, `accountName?`, `defaultGiaoDichGocId?`, `defaultLaBuThietHai?`, `defaultReason?`, `onClose`, `onAdjusted?` (nhận `DieuChinhViResponse`).
 - **Hai chế độ:** điều chỉnh thường (`cong`/`tru`, số tiền, lý do bắt buộc) và cộng bù (cố định `cong`, `laBuThietHai = true`, gắn giao dịch gốc).
-- **API:** `POST /api/admin/wallets/{accountId}/adjustments`. Mỗi lần mở popup tạo `idempotencyKey` mới bằng `generateIdempotencyKey()` trong `adminService.ts`. Lỗi `409 VUOT_THIET_HAI_CHUA_BU` hiển thị phần còn được bù.
-- **Dùng ở:** `ComplaintResolutionPage` (S3-08), `ReconciliationPage` (S3-10), `UserManagementPage` (`/admin/tai-khoan`, theo `s3-01-hop-dong-openapi-va-dto.md`).
-- **Để S3-10 không phải chờ:** Khánh tách component thành PR nhỏ, merge trước phần còn lại của S3-08. S3-10 gắn nút mở popup sau khi component có trên `main`.
+- **API:** `POST /api/admin/wallets/{accountId}/adjustments`. Mỗi lần mở popup tạo khóa ý định mới bằng `generateAdminFinanceIntentKey()` trong `frontend/src/services/adminFinanceService.ts`. Lỗi `409 VUOT_THIET_HAI_CHUA_BU` hiển thị phần còn được bù.
+- **Dùng ở:** `UserManagementPage` (`/admin/tai-khoan`) và `ComplaintResolutionPage` (đã gắn trong PR #62), `ReconciliationPage` (S3-10).
+- **S3-10** gắn nút mở popup sau khi PR #62 merge, truyền `defaultGiaoDichGocId` và `defaultLaBuThietHai` từ dòng sai lệch.
 
 ### D12. Viết hoa enum trạng thái nguồn
 
@@ -105,7 +105,7 @@ Hai kiểu viết là **có chủ đích**, không phải lỗi. Mỗi kiểu đ
 
 | Chỗ | File xuất (`NguonDoiSoatXuatJson`) | API phiên đối soát (`PhienDoiSoatTomTatResponse`, `ChiTietPhienDoiSoatResponse`) |
 |---|---|---|
-| OpenAPI | dòng 1656: `[san_sang, thieu_nguon, loi_ket_noi_cong]` | dòng 1538, 1576: `[SAN_SANG, THIEU_NGUON, LOI_KET_NOI_CONG]` |
+| OpenAPI | dòng 1657: `[san_sang, thieu_nguon, loi_ket_noi_cong]` | dòng 1539, 1577: `[SAN_SANG, THIEU_NGUON, LOI_KET_NOI_CONG]` |
 | Java | `XuatNguonDoiSoatDocLapAdapter` ghi `trangThaiNguon().getMa()` | tên enum `TrangThaiNguonDoiSoat` |
 | TypeScript (`adminFinance.ts`) | `"san_sang" \| "thieu_nguon" \| "loi_ket_noi_cong"` | `TrangThaiNguonCong = "SAN_SANG" \| …` |
 | DB (PR #56) | — | `phien_doi_soat.trang_thai_nguon_cong` viết hoa |
@@ -116,7 +116,10 @@ Hai kiểu viết là **có chủ đích**, không phải lỗi. Mỗi kiểu đ
 ### D13–D15. Bút toán, idempotency, mức thiệt hại
 
 - **D13:** `V4` cho phép cả `hoan_tien`/`dieu_chinh_admin` và `boi_hoan`/`dieu_chinh` trong `giao_dich_vi.loai`. `S3-01`, `TSP-S3` và PR #57 (`DieuChinhViService.LOAI_GIAO_DICH = "dieu_chinh_admin"`) dùng cặp đầu. Phân biệt bồi hoàn với điều chỉnh cộng bù bằng bảng liên kết `boi_hoan_dieu_chinh_vi`.
-- **D14:** gửi lại cùng `Idempotency-Key` và cùng dữ liệu băm thì trả lại kết quả cũ; khác dữ liệu thì `409`. Với tạo yêu cầu nạp, nếu yêu cầu cũ còn `cho_thanh_toan`, còn hạn mà chưa có URL thanh toán thì gọi lại cổng (lũy đẳng) để phục hồi link.
+- **D14:** gửi lại cùng `Idempotency-Key` và cùng dữ liệu băm thì trả lại kết quả cũ; khác dữ liệu thì `409`. Phạm vi khóa:
+  - **Điều chỉnh ví (UC-24):** theo **Admin** thực hiện, không theo ví. Cùng Admin, cùng khóa mà khác tài khoản đích hoặc khác dữ liệu thì `409` (góp ý PR #57). Không dựa riêng vào `UNIQUE (vi_id, loai, ma_y_dinh)` của `giao_dich_vi`, vì hai tài khoản khác nhau sẽ lọt qua.
+  - **Quyết định khiếu nại (UC-23):** lưu và so **dữ liệu băm của quyết định** cùng `ma_y_dinh_quyet_dinh`, cho cả `da_chap_thuan` và `da_tu_choi` (góp ý PR #56: V14 hiện mới có `du_lieu_bam` cho lúc gửi khiếu nại).
+  - **Tạo yêu cầu nạp (UC-10):** nếu yêu cầu cũ còn `cho_thanh_toan`, còn hạn mà chưa có URL thanh toán thì gọi lại cổng (lũy đẳng) để phục hồi link.
 - **D15:** `phanChuaBu = mucThietHaiToiDa − tongDaBu`, tính khi đang giữ khóa `[1]` chủ ví; `tongDaBu` gồm mọi bút toán bù liên kết cùng giao dịch gốc (bồi hoàn và điều chỉnh cộng bù). Chỉ chấp nhận `1 ≤ soTienBuVnd ≤ phanChuaBu`.
 
 ## Tài liệu trong repo đã sửa cùng đợt
@@ -136,12 +139,12 @@ Chưa sửa: tên người phụ trách trong `s3-01-hop-dong-openapi-va-dto.md`
 
 | Task | Việc |
 |---|---|
-| S3-03 Migration (PR #56) | Theo D1–D2, D4, D14. **Bổ sung nới `ck_nhat_ky_doi_tuong`.** Không dùng lại file nháp `V6`–`V8`. |
+| S3-03 Migration (PR #56) | Theo D1–D2, D4, D14. **Bổ sung nới `ck_nhat_ky_doi_tuong`** và cột dữ liệu băm của quyết định khiếu nại. Không dùng lại file nháp `V6`–`V8`. |
 | S3-05 Nạp ví (API, callback, worker) | Thứ tự khóa mục 4.1 trong `s3-03-thu-tu-khoa.md`. Quá hạn theo D11. Chế độ `mo_phong`. |
 | S3-05 UI nạp ví | `/api/me/wallet/deposits`. Giữ nhãn [MÔ PHỎNG] theo `ThongTinNhaCungCapCong`. |
 | S3-07 Khiếu nại (API, ảnh) | Mục 4.2. Ảnh khiếu nại dùng chung bucket `anh-bang-chung`, tiền tố `complaints/` (D10). |
-| S3-08 API bồi hoàn, điều chỉnh (PR #57) | Mục 4.3. Không `FOR UPDATE` trên giao dịch gốc. Vượt phần chưa bù trả `409` (D15). Loại bút toán theo D13. |
-| S3-08 UI Admin (Khánh) | Làm `DieuChinhViModal` (D9), tách PR component sớm. |
+| S3-08 API bồi hoàn, điều chỉnh (PR #57) | Mục 4.3. Không `FOR UPDATE` trên giao dịch gốc. Vượt phần chưa bù trả `409` (D15). Loại bút toán theo D13. Điều chỉnh ví replay theo (Admin, `ma_y_dinh`); quyết định khiếu nại so dữ liệu băm của quyết định (D14). |
+| S3-08 UI Admin (Khánh, PR #62) | `DieuChinhViModal` theo D9. |
 | S3-09 Kiểm thử đồng thời | Ca LO-01 → LO-07 trong `s3-03-thu-tu-khoa.md`, chạy dưới quyền `se214_runtime`. |
 | S3-10 Đối soát (API, UI) | Mục 4.4. Đường dẫn theo D7. Không làm `verify-topup` (D8). Dùng lại `DieuChinhViModal`. Giữ kiểu viết enum theo D12. |
 | S3-11 Thống kê | Đường dẫn theo D7. Doanh thu theo D13. |

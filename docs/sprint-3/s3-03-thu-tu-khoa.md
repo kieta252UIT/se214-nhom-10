@@ -1,7 +1,7 @@
 # Thứ tự khóa (Lock Order) Sprint 3 — S3-03
 
 - **Mã công việc:** `S3-03` (Backlog Sprint 3 — Gói Nền tảng)
-- **Ngày chốt:** 15/12/2026 (cập nhật theo review PR #58)
+- **Ngày chốt:** 15/12/2026 (cập nhật theo hai vòng review PR #58)
 - **Kế thừa:** [Bảng 4 — Thứ tự khóa Sprint 2](../ma-tran-quyen-replay-va-thu-tu-khoa-sprint-2.md#4-bảng-4--thứ-tự-khóa-lock-order-toàn-cục-chống-deadlock--race-condition).
 - **Áp dụng cho:** S3-05 (nạp ví), S3-07 (khiếu nại), S3-08 (bồi hoàn, điều chỉnh ví), S3-10 (đối soát), S3-11 (thống kê) và kiểm thử đồng thời S3-09.
 - **Quyết định liên quan:** [nhật ký quyết định kỹ thuật Sprint 3](s3-quyet-dinh-ky-thuat.md) (D0–D15).
@@ -68,7 +68,7 @@ Mọi giao dịch ghi lấy khóa dòng (`SELECT ... FOR UPDATE`) theo chiều t
 4. **Lấy mốc thời gian sau khi khóa xong.** Dùng `clock.instant()` của ứng dụng, không dùng `now()` hay `CURRENT_TIMESTAMP`.
 5. **Khóa dòng cha trước khi đếm hoặc chèn trên tập rỗng.** Ví dụ: "tối đa một phiếu chờ cho mỗi giao dịch gốc" được tuần tự hóa nhờ khóa `[1]` chủ ví; partial unique index là lớp chặn cuối.
 6. **Kiểm phần thiệt hại chưa bù trong vùng khóa, vượt thì từ chối.** Khi đang giữ `[1]` chủ ví: `phanChuaBu = mucThietHaiToiDa − tongDaBu`, trong đó `mucThietHaiToiDa` lấy theo D15 và `tongDaBu` là tổng các bút toán bù (`boi_hoan_dieu_chinh_vi.la_bu_thiet_hai = true`) liên kết cùng giao dịch gốc, gồm cả bồi hoàn (UC-23) và điều chỉnh cộng bù (UC-24). Chỉ chấp nhận khi `1 ≤ soTienBu ≤ phanChuaBu`. Nếu `soTienBu > phanChuaBu` thì trả **`409 VUOT_THIET_HAI_CHUA_BU`** và rollback. **Không tự cắt số tiền Admin nhập.**
-7. **Idempotency theo `ma_y_dinh` của từng bảng** (D14). Tra replay ngay sau khi khóa `[1]`–`[2]`: cùng khóa và cùng dữ liệu băm thì trả lại kết quả cũ; cùng khóa khác dữ liệu thì trả `409`.
+7. **Idempotency theo `ma_y_dinh` của từng bảng** (D14). Tra replay ngay sau khi khóa `[1]`–`[2]`: cùng khóa và cùng dữ liệu băm thì trả lại kết quả cũ; cùng khóa khác dữ liệu thì trả `409`. Điều chỉnh ví tính phạm vi khóa theo Admin; quyết định khiếu nại so cả dữ liệu băm của quyết định.
 8. **Không trả kết quả cũ khi quyền đã đổi.** Kiểm lại phiên và quyền ngay sau khi khóa `[1]`–`[2]`, kể cả ở nhánh phát lại.
 
 ## 4. Thứ tự khóa theo từng luồng ghi Sprint 3
@@ -93,8 +93,8 @@ Mọi giao dịch ghi lấy khóa dòng (`SELECT ... FOR UPDATE`) theo chiều t
 
 | Luồng | Thứ tự khóa và ghi | Bất biến được bảo vệ |
 |---|---|---|
-| **UC-23 Quyết định khiếu nại / bồi hoàn** (`POST /api/admin/complaints/{complaintId}/decision`) | `[1]` {Admin, chủ ví} → `[2]` phiên Admin → replay theo `ma_y_dinh_quyet_dinh` của phiếu → đọc giao dịch gốc → `[4]` ví → `[8a]` `khieu_nai_giao_dich FOR UPDATE` (kiểm còn `cho_giai_quyet`) → kiểm phần chưa bù theo quy tắc 6 → chấp thuận thì chèn bút toán `hoan_tien`, `boi_hoan_dieu_chinh_vi` (`loai = 'boi_hoan'`), audit → cập nhật phiếu. Mọi thứ commit trong cùng một giao dịch. | Không bù vượt mức thiệt hại tối đa (`409 VUOT_THIET_HAI_CHUA_BU`). Hai Admin xử lý cùng lúc thì bên sau thấy phiếu không còn chờ. Không giảm thời hạn gói. |
-| **UC-24 Điều chỉnh ví — thường** (`POST /api/admin/wallets/{accountId}/adjustments`) | `[1]` {Admin, chủ ví} → `[2]` phiên Admin → replay theo `ma_y_dinh` của bút toán (`UNIQUE` trên `giao_dich_vi`, V4) → `[4]` ví → kiểm số dư khi `tru` → chèn bút toán `dieu_chinh_admin`, `boi_hoan_dieu_chinh_vi` (`loai = 'dieu_chinh'`, `la_bu_thiet_hai = false`), audit. | Lý do là bắt buộc. Không để ví âm. Không dùng điều chỉnh làm thao tác rút tiền. |
+| **UC-23 Quyết định khiếu nại / bồi hoàn** (`POST /api/admin/complaints/{complaintId}/decision`) | `[1]` {Admin, chủ ví} → `[2]` phiên Admin → replay theo `ma_y_dinh_quyet_dinh` và dữ liệu băm của quyết định (cả chấp thuận lẫn từ chối; khác dữ liệu thì `409`) → đọc giao dịch gốc → `[4]` ví → `[8a]` `khieu_nai_giao_dich FOR UPDATE` (kiểm còn `cho_giai_quyet`) → kiểm phần chưa bù theo quy tắc 6 → chấp thuận thì chèn bút toán `hoan_tien`, `boi_hoan_dieu_chinh_vi` (`loai = 'boi_hoan'`), audit → cập nhật phiếu. Mọi thứ commit trong cùng một giao dịch. | Không bù vượt mức thiệt hại tối đa (`409 VUOT_THIET_HAI_CHUA_BU`). Hai Admin xử lý cùng lúc thì bên sau thấy phiếu không còn chờ. Không giảm thời hạn gói. |
+| **UC-24 Điều chỉnh ví — thường** (`POST /api/admin/wallets/{accountId}/adjustments`) | `[1]` {Admin, chủ ví} → `[2]` phiên Admin → replay theo **(Admin, `ma_y_dinh`)**: cùng Admin, cùng khóa mà khác tài khoản đích hoặc khác dữ liệu thì `409` → `[4]` ví → kiểm số dư khi `tru` → chèn bút toán `dieu_chinh_admin`, `boi_hoan_dieu_chinh_vi` (`loai = 'dieu_chinh'`, `la_bu_thiet_hai = false`), audit. | Lý do là bắt buộc. Không để ví âm. Không dùng điều chỉnh làm thao tác rút tiền. |
 | **UC-24 Điều chỉnh ví — cộng bù** (`laBuThietHai = true`) | Giống điều chỉnh thường, thêm: đọc giao dịch gốc (phải cùng ví) và kiểm phần chưa bù theo quy tắc 6 **trước** `[4]` ví. Liên kết bù ghi `la_bu_thiet_hai = true` và `giao_dich_goc_id`. | Dùng chung giới hạn bù với UC-23 nên tổng bù không vượt mức thiệt hại. |
 
 ### 4.4. Đối soát, thống kê
