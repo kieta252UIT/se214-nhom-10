@@ -1,7 +1,6 @@
-P5-20261215-FE | Node test
-Trước sửa: AssertionError [ERR_ASSERTION]: offline, false !== true
-Sau sửa:
-✔ TS1-015: giữ phiên qua lỗi mạng, xóa phiên khi server xác nhận 401 (742.8279ms)
+P5-20261215-SE214
+PS> node --test tests/p5-session.test.mjs
+✔ TS1-015: giữ phiên qua lỗi mạng, xóa phiên khi server xác nhận 401 (874.5063ms)
 ℹ tests 1
 ℹ suites 0
 ℹ pass 1
@@ -9,52 +8,17 @@ Sau sửa:
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 1391.7822
-
-npm run lint: exit 0
-npm run build: exit 0
-
+ℹ duration_ms 1576.9415
+Exit code: 0
+PS> npm.cmd run lint
+> frontend@0.0.0 lint
+> eslint .
+Exit code: 0
+PS> npm.cmd run build
 > frontend@0.0.0 build
 > tsc -b && vite build
-
 vite v7.3.8 building client environment for production...
-transforming...
 ✓ 241 modules transformed.
-rendering chunks...
-computing gzip size...
-dist/index.html                                    0.48 kB │ gzip:   0.31 kB
-dist/assets/style-CSiw3t_b.css                   102.93 kB │ gzip:  20.33 kB
-dist/assets/matKhau-D_MGWRfY.js                    0.27 kB │ gzip:   0.24 kB
-dist/assets/walletService-BY7SqPLb.js              0.76 kB │ gzip:   0.50 kB
-dist/assets/auth-94zd-Mpl.js                       0.89 kB │ gzip:   0.41 kB
-dist/assets/authService--LS8vArc.js                1.20 kB │ gzip:   0.49 kB
-dist/assets/moderationService-BIUyaKdx.js          1.20 kB │ gzip:   0.65 kB
-dist/assets/SavedPropertiesPage-DeA6wRg7.js        2.41 kB │ gzip:   1.16 kB
-dist/assets/ProfilePage-BrAFwZqb.js                4.26 kB │ gzip:   1.57 kB
-dist/assets/LoginPage-CIFwJR1W.js                  5.84 kB │ gzip:   2.55 kB
-dist/assets/listingService-BVV_Ij3q.js             6.65 kB │ gzip:   2.63 kB
-dist/assets/ChangePasswordPage-BQ5FF1Na.js         7.46 kB │ gzip:   2.63 kB
-dist/assets/ActivityMonitoringPage-DH8XIAqe.js     7.47 kB │ gzip:   2.28 kB
-dist/assets/RegisterPage-BSNgWqF0.js               7.70 kB │ gzip:   2.82 kB
-dist/assets/VerifyEmailPage-DFnINFEA.js            7.72 kB │ gzip:   2.77 kB
-dist/assets/AdminOverviewPage-DrZSvKes.js          7.90 kB │ gzip:   2.30 kB
-dist/assets/ComplaintResolutionPage-DQ4m3v8X.js    8.20 kB │ gzip:   2.85 kB
-dist/assets/ForgotPasswordPage-BSdaMHlV.js         8.44 kB │ gzip:   3.23 kB
-dist/assets/KdvDashboardPage-D7cwjyC0.js           8.70 kB │ gzip:   2.83 kB
-dist/assets/ForgotPasswordModal-BtG0VrS4.js        8.88 kB │ gzip:   3.22 kB
-dist/assets/WalletPage-Ct976qWH.js                10.24 kB │ gzip:   3.87 kB
-dist/assets/ReconciliationPage-BaC00ClB.js        10.34 kB │ gzip:   2.81 kB
-dist/assets/StaffLoginPage-DWwgTY0R.js            11.31 kB │ gzip:   4.06 kB
-dist/assets/ReportHandlingPage-GakN2kK7.js        14.69 kB │ gzip:   4.84 kB
-dist/assets/AdminDashboardPage-C7Zi-D6O.js        16.76 kB │ gzip:   3.87 kB
-dist/assets/MyPropertiesPage-BSyuD3bc.js          17.37 kB │ gzip:   5.94 kB
-dist/assets/UserManagementPage-DOJt_Tg9.js        21.88 kB │ gzip:   5.87 kB
-dist/assets/CreatePropertyPage-DVm1RvTW.js        31.10 kB │ gzip:  10.42 kB
-dist/assets/ModerationQueuePage-BW_ZWqgW.js       38.78 kB │ gzip:  10.98 kB
-dist/assets/index-CUEqvhAi.js                    728.75 kB │ gzip: 197.14 kB
-
+✓ built in 5.10s
 (!) Some chunks are larger than 500 kB after minification. Consider:
-- Using dynamic import() to code-split the application
-- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
-- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 5.87s
+Exit code: 0

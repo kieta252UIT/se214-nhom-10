@@ -1,14 +1,12 @@
-# P5 — Bằng chứng hồi quy Sprint 2
+# P5 — Hồi quy Sprint 2 trên SE214
 
-Bản kiểm thử dựa trên `se214-nhom-10` tại `5cf6d45d65ff6c8a3af6a82d3e1cb8ec280a5423` (PR #55), cộng các thay đổi local trên nhánh `test/s3-p5-dong-no-s2-n03-n16`. Ngày 15/12/2026, múi giờ UTC+7. Windows, JDK 21, Maven 3.9.16, PostgreSQL 17.12 tách riêng, Flyway V1–V13. Dùng tài khoản và dữ liệu thử.
+**593/593 test backend đạt trong một lượt**, gồm cả năm biến thể KV-VP-05. Frontend đạt 1/1 test phiên, lint và build thành công. Vite cảnh báo kích thước chunk vượt 500 kB.
 
-Phạm vi theo [Backlog Sprint 3](https://app.notion.com/p/320bd1c55a6d8075a80cf7510620abd9?v=433bd1c55a6d81a3b1bb000ccb1a7802) và [danh sách nợ](../sprint-2/s2-01-chot-no-sprint-1.md). Đăng ký đặc quyền và audit đã được nhóm loại khỏi P5.
+- Lượt chạy `P5-20261215-SE214` ngày 15/12/2026, UTC+7. Mã nguồn SE214 tại [3df6179](https://github.com/kieta252UIT/se214-nhom-10/commit/3df6179).
+- Windows, JDK 21, Maven 3.9.16, PostgreSQL 17.12 riêng, Flyway V1–V13. [Log backend](bang-chung-p5/backend.txt) và [log frontend](bang-chung-p5/frontend.txt).
+- [Bảng HTTP](bang-chung-p5/http.md) ghi 195 phản hồi trên 14 cặp phương thức và đường dẫn. **N03 và N16 còn mở** do thiếu hợp đồng API cũ và bằng chứng QA thực tế. Điểm 8 → 5 đã tái hiện ở thành phần sở thích với dữ liệu tự dựng.
 
-## Kết quả chạy
-
-- P5-20261215-A đạt 588/588 test backend, không bỏ qua ca nào. Ghi 195 phản hồi từ 14 cặp phương thức và đường dẫn.
-- P5-20261215-B chạy lại lớp PostgreSqlKiemDuyetBaoCaoTests sau khi thêm 5 biến thể KV-VP-05, đạt 15/15. Có 10 ca trùng lượt A.
-- P5-20261215-FE đạt 1/1 test Node, lint và build đạt. Vite cảnh báo chunk lớn hơn 500 kB.
+Phạm vi theo [danh sách nợ Sprint 2](../sprint-2/s2-01-chot-no-sprint-1.md).
 
 ## Phiên bản tin và báo cáo
 
@@ -38,7 +36,7 @@ PASS với bộ dữ liệu tự dựng. Điểm nền = (0,5 × sở thích + 0
 
 ## N03 — TS1-005
 
-Đã ghi HTTP theo phương thức, đường dẫn, status và mã lỗi từ ba lớp MockMvc. Xem [bảng đối chiếu](bang-chung-p5/http.md). UUID được thay bằng {id}. Dấu gạch ngang chỉ trường mã lỗi không ghi nhận. Không lưu cookie, token, địa chỉ email hay nội dung request.
+Đã ghi HTTP theo phương thức, đường dẫn, status và mã lỗi từ các lớp kiểm thử MockMvc. Xem [bảng đối chiếu](bang-chung-p5/http.md). UUID được thay bằng {id}. Dấu gạch ngang chỉ trường mã lỗi không ghi nhận. Không lưu cookie, token, địa chỉ email hay nội dung request.
 
 - AC-06 kiểm gửi báo cáo, giới hạn, ảnh, quyền và lỗi trường lyDo. Test `p5N03KiemTraLoiCapTruong` kiểm mã lỗi, thông điệp, cấu trúc truongLoi và số bản ghi sau yêu cầu lỗi.
 - AC-08 kiểm hàng chờ 51 báo cáo, kích thước trang 50, mở đúng báo cáo thứ 51 và kiểm phiên bản.
@@ -52,7 +50,7 @@ PASS với bộ dữ liệu tự dựng. Điểm nền = (0,5 × sở thích + 0
 | TS1-010 | Provider giả lập với Clock, ba token độc lập tại 3.599 / 3.600 / 3.601 giây. Mã đầu được chấp nhận, hai mã sau bị từ chối, email vẫn chưa xác minh. Quy ước hết hạn tại đúng 3.600 giây là giả định trong test. Ca cũ kiểm mã sai và tái sử dụng. |
 | TS1-011 | Gửi lại tại giây 15 bị giới hạn, Retry-After 45. Test hiện có chặn lần thứ 6 trong giờ. Sau khi giả lập SMTP lỗi, thử lại đúng 60 giây được 202 và ghi nhận một lần gửi thành công ở provider giả. |
 | S1-SE347-03 | Giả lập lỗi gửi sau tạo tài khoản. Service báo lỗi provider, tài khoản vẫn chưa xác minh, không xóa bù tài khoản. |
-| TS1-015 | Backend trả 503 khi DB gián đoạn và trả 200 sau phục hồi với cùng cookie. Frontend trước sửa lỗi ở bước offline, isAuthenticated chuyển false. Sau sửa Axios phân biệt NETWORK_ERROR. Test dùng store và interceptor thực với adapter giả lập, giữ trạng thái qua mất mạng và 503, tải lại hồ sơ ở 200, xóa khi 401. |
+| TS1-015 | Backend trả 503 khi DB gián đoạn và trả 200 sau phục hồi với cùng cookie. Khi mất mạng, bản cũ đặt isAuthenticated thành false. Sau sửa Axios phân biệt NETWORK_ERROR. Test dùng store và interceptor thực với adapter giả lập, giữ trạng thái qua mất mạng và 503, tải lại hồ sơ ở 200, xóa khi 401. |
 
 **Giữ N16 mở ở phần QA.** Dashboard dự án ht_bds_database hiển thị TTL 3.600 giây, OTP 6 chữ số. Chưa xác minh hạn mức gửi thực của dự án, ranh giới hết hạn thực tế hoặc thư đến hộp QA. Lỗi gửi được mô phỏng tại cổng Supabase. Chưa gửi email hay thay đổi cấu hình trên dự án dùng chung.
 
