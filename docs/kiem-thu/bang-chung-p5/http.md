@@ -1,6 +1,6 @@
 # N03 — Phản hồi HTTP từ MockMvc
 
-P5-20261215-SE214 · 195 phản hồi trên 14 cặp phương thức và đường dẫn, gồm cả replay. Dấu gạch ngang biểu thị không ghi nhận mã lỗi. Mỗi UUID được thay bằng {id}. Chưa có OpenAPI Sprint 1/2 để xác nhận từng schema.
+P5-20261215-SE214-R2 · 284 phản hồi trên 23 cặp phương thức và đường dẫn, gồm cả replay. Chỉ tính request có gắn bộ ghi ở nhóm báo cáo, quản trị, kiểm duyệt, xác thực và gợi ý. Chưa bao phủ toàn bộ API S1/S2. UUID được thay bằng {id}. Dấu gạch ngang biểu thị không đọc được mã lỗi hoặc không có mã lỗi.
 
 | Phương thức và đường dẫn | HTTP | Mã lỗi | Lần gọi |
 |---|---:|---|---:|
@@ -9,15 +9,33 @@ P5-20261215-SE214 · 195 phản hồi trên 14 cặp phương thức và đườ
 | `GET /api/admin/accounts` | 401 | `CHUA_DANG_NHAP` | 1 |
 | `GET /api/admin/accounts` | 403 | `KHONG_DU_QUYEN` | 1 |
 | `GET /api/admin/lock-requests` | 200 | `-` | 2 |
-| `GET /api/me/listings/{id}` | 200 | `-` | 1 |
+| `GET /api/admin/lock-requests` | 401 | `CHUA_DANG_NHAP` | 1 |
+| `GET /api/admin/lock-requests` | 403 | `KHONG_DU_QUYEN` | 1 |
+| `GET /api/me/listings` | 200 | `-` | 2 |
+| `GET /api/me/listings/{id}` | 200 | `-` | 3 |
+| `GET /api/me/listings/{id}` | 401 | `CHUA_DANG_NHAP` | 1 |
+| `GET /api/me/listings/{id}` | 403 | `KHONG_DU_QUYEN` | 1 |
+| `GET /api/me/listings/{id}` | 404 | `KHONG_TIM_THAY` | 2 |
 | `GET /api/me/notifications` | 200 | `-` | 4 |
 | `GET /api/me/notifications` | 400 | `DU_LIEU_KHONG_HOP_LE` | 1 |
 | `GET /api/me/notifications` | 401 | `CHUA_DANG_NHAP` | 1 |
 | `GET /api/me/notifications` | 403 | `EMAIL_CHUA_XAC_MINH` | 1 |
 | `GET /api/me/notifications` | 403 | `KHONG_DU_QUYEN` | 2 |
 | `GET /api/me/notifications` | 403 | `TAI_KHOAN_BI_KHOA` | 1 |
-| `GET /api/moderation/reports` | 200 | `-` | 4 |
-| `GET /api/moderation/reports/{id}` | 200 | `-` | 3 |
+| `GET /api/moderation/reports` | 200 | `-` | 6 |
+| `GET /api/moderation/reports` | 400 | `DU_LIEU_KHONG_HOP_LE` | 1 |
+| `GET /api/moderation/reports` | 401 | `CHUA_DANG_NHAP` | 1 |
+| `GET /api/moderation/reports` | 403 | `KHONG_DU_QUYEN` | 1 |
+| `GET /api/moderation/reports/sai-uuid/images/{id}/content` | 404 | `KHONG_TIM_THAY` | 1 |
+| `GET /api/moderation/reports/{id}` | 200 | `-` | 13 |
+| `GET /api/moderation/reports/{id}` | 401 | `CHUA_DANG_NHAP` | 1 |
+| `GET /api/moderation/reports/{id}` | 403 | `KHONG_DU_QUYEN` | 1 |
+| `GET /api/moderation/reports/{id}` | 404 | `KHONG_TIM_THAY` | 1 |
+| `GET /api/moderation/reports/{id}/images/1-2-3-4-5/content` | 404 | `KHONG_TIM_THAY` | 1 |
+| `GET /api/moderation/reports/{id}/images/{id}/content` | 200 | `-` | 2 |
+| `GET /api/moderation/reports/{id}/images/{id}/content` | 404 | `KHONG_TIM_THAY` | 7 |
+| `GET /api/moderation/reports/{id}/images/{id}/content` | 503 | `TAM_GIAN_DOAN` | 1 |
+| `GET /api/recommendations` | 200 | `-` | 2 |
 | `GET /api/report-images/{id}/content` | 200 | `-` | 4 |
 | `GET /api/report-images/{id}/content` | 404 | `KHONG_TIM_THAY` | 12 |
 | `PATCH /api/admin/accounts/{id}` | 200 | `-` | 4 |
@@ -36,6 +54,14 @@ P5-20261215-SE214 · 195 phản hồi trên 14 cặp phương thức và đườ
 | `POST /api/admin/lock-requests/{id}/decision` | 404 | `KHONG_TIM_THAY` | 1 |
 | `POST /api/admin/lock-requests/{id}/decision` | 409 | `KHONG_THE_KHOA_TAI_KHOAN` | 1 |
 | `POST /api/admin/lock-requests/{id}/decision` | 409 | `YEU_CAU_KHOA_DA_XU_LY` | 1 |
+| `POST /api/auth/email/verification-requests` | 202 | `-` | 1 |
+| `POST /api/auth/password/reset` | 200 | `-` | 1 |
+| `POST /api/auth/password/reset` | 400 | `LIEN_KET_KHONG_HOP_LE` | 2 |
+| `POST /api/auth/password/reset-requests` | 202 | `-` | 1 |
+| `POST /api/auth/password/reset-requests` | 429 | `QUA_NHIEU_YEU_CAU` | 1 |
+| `POST /api/auth/password/reset-requests` | 503 | `TAM_GIAN_DOAN` | 1 |
+| `POST /api/auth/register` | 409 | `EMAIL_DA_TON_TAI` | 1 |
+| `POST /api/auth/register` | 503 | `TAM_GIAN_DOAN` | 1 |
 | `POST /api/listings/{id}/reports` | 201 | `-` | 44 |
 | `POST /api/listings/{id}/reports` | 400 | `DU_LIEU_KHONG_HOP_LE` | 5 |
 | `POST /api/listings/{id}/reports` | 401 | `CHUA_DANG_NHAP` | 3 |
@@ -52,9 +78,15 @@ P5-20261215-SE214 · 195 phản hồi trên 14 cặp phương thức và đườ
 | `POST /api/moderation/lock-requests` | 404 | `KHONG_TIM_THAY` | 1 |
 | `POST /api/moderation/lock-requests` | 409 | `CHUA_DU_DIEU_KIEN_DE_XUAT_KHOA` | 2 |
 | `POST /api/moderation/lock-requests` | 409 | `YEU_CAU_KHOA_DANG_CHO` | 1 |
-| `POST /api/moderation/reports/{id}/decision` | 200 | `-` | 22 |
-| `POST /api/moderation/reports/{id}/decision` | 409 | `BAO_CAO_DA_XU_LY` | 1 |
-| `POST /api/moderation/reports/{id}/decision` | 412 | `PHIEN_BAN_CU` | 1 |
+| `POST /api/moderation/reports/{id}/decision` | 200 | `-` | 47 |
+| `POST /api/moderation/reports/{id}/decision` | 400 | `DU_LIEU_KHONG_HOP_LE` | 1 |
+| `POST /api/moderation/reports/{id}/decision` | 401 | `CHUA_DANG_NHAP` | 1 |
+| `POST /api/moderation/reports/{id}/decision` | 403 | `KHONG_DU_QUYEN` | 1 |
+| `POST /api/moderation/reports/{id}/decision` | 404 | `KHONG_TIM_THAY` | 1 |
+| `POST /api/moderation/reports/{id}/decision` | 409 | `BAO_CAO_DA_XU_LY` | 2 |
+| `POST /api/moderation/reports/{id}/decision` | 409 | `XUNG_DOT_MA_Y_DINH` | 3 |
+| `POST /api/moderation/reports/{id}/decision` | 412 | `PHIEN_BAN_CU` | 5 |
+| `POST /api/moderation/reports/{id}/decision` | 428 | `THIEU_IF_MATCH` | 1 |
 | `POST /api/report-images` | 201 | `-` | 3 |
 | `POST /api/report-images` | 400 | `DU_LIEU_KHONG_HOP_LE` | 2 |
 | `POST /api/report-images` | 401 | `CHUA_DANG_NHAP` | 1 |
