@@ -1262,6 +1262,41 @@ class PostgreSqlGuiBaoCaoTests {
                 UUID.class, gui.taiKhoan().getId())).isEmpty();
     }
 
+    @Test
+    void ghiHangChoDonLoiThiVanXoaBuDuocTepKhiKhoBinhThuong() {
+        TaiKhoanSession gui = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        var kho = new InMemoryAnhStorageAdapter();
+        byte[] webp = Base64.getDecoder().decode("UklGRiAAAABXRUJQVlA4TBQAAAAvAAAAAAdQgVQIIAAKmv7HiIj+Bw==");
+        var donDep = new AnhBangChungService(permissionAndCsrfService, anhBangChungRepository,
+                new AnhBangChungStorage(kho));
+        Instant cu = Instant.parse("2000-01-01T00:00:00Z");
+        Instant mocDon = cu.plus(Duration.ofDays(1));
+        var khoa = new java.util.concurrent.atomic.AtomicReference<String>();
+        var khoGiaLoi = spy(kho);
+        doAnswer(goi -> {
+            khoa.set(goi.getArgument(0));
+            String ten = khoa.get().substring("reports/".length(), khoa.get().lastIndexOf('.'));
+            datTaoLuc(UUID.fromString(ten), cu);
+            donDep.donDepAnhQuaHan(mocDon);
+            // Chỉ lệnh ghi hàng chờ dọn bị lỗi: ràng buộc tạm này không chặn các hàng đã có.
+            jdbcTemplate.execute("ALTER TABLE se214.anh_bang_chung ADD CONSTRAINT zz_ep_loi_cho_don "
+                    + "CHECK (trang_thai <> 'cho_don') NOT VALID");
+            return goi.callRealMethod();
+        }).when(khoGiaLoi).luu(anyString(), any(), anyString());
+        var service = new AnhBangChungService(permissionAndCsrfService, anhBangChungRepository,
+                new AnhBangChungStorage(khoGiaLoi));
+        try {
+            assertThatThrownBy(() -> service.taiAnh(gui.rawCookie(), () -> new TepTaiLen(webp, "image/webp")))
+                    .isInstanceOf(AuthProviderUnavailableException.class);
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE se214.anh_bang_chung DROP CONSTRAINT IF EXISTS zz_ep_loi_cho_don");
+        }
+
+        assertThat(kho.tonTai(khoa.get())).isFalse();
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM se214.anh_bang_chung WHERE nguoi_tai_id = ?",
+                UUID.class, gui.taiKhoan().getId())).isEmpty();
+    }
+
     private UUID taoAnhBangChungTam(UUID nguoiTaiId) {
         UUID id = UUID.randomUUID();
         jdbcTemplate.update(

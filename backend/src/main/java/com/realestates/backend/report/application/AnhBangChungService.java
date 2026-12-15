@@ -172,12 +172,13 @@ public class AnhBangChungService {
     /** Xóa bù ngay khi được; lỗi ở bất kỳ bước nào thì bản ghi còn lại để tác vụ dọn xử lý sau. */
     private void boAnhChoTai(AnhBangChungRepository.AnhTam anh, RuntimeException loiGoc) {
         try {
-            Optional<UUID> choDon = repository.boAnhChoTai(anh);
-            if (choDon.isEmpty()) {
+            var ketQua = repository.boAnhChoTai(anh);
+            if (!ketQua.tepKhongConDung()) {
                 return;
             }
+            // Vẫn thử xóa dù không ghi được hàng chờ dọn: tệp đã chắc chắn không còn được dùng.
             storage.xoaNeuTonTai(anh.khoaTep());
-            repository.xoaAnhChoDon(choDon.get());
+            ketQua.hangChoDonId().ifPresent(repository::xoaAnhChoDon);
         } catch (RuntimeException ex) {
             loiGoc.addSuppressed(ex);
             log.warn("Không thể xóa bù ảnh bằng chứng {}", anh.khoaTep(), ex);

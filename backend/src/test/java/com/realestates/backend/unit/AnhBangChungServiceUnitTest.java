@@ -1,5 +1,7 @@
 package com.realestates.backend.unit;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import java.util.Optional;
 import com.realestates.backend.report.infrastructure.InMemoryBaoCaoViPhamRepository;
 import com.realestates.backend.listing.infrastructure.InMemoryTinDangRepository;
@@ -54,7 +56,8 @@ class AnhBangChungServiceUnitTest {
                 eq(ThaoTacNghiepVu.TAI_ANH_BANG_CHUNG_BAO_CAO), isNull(), isNull(), isNull(), any()))
                 .thenAnswer(goi -> ((Function<PrincipalPhienHienTai, Object>) goi.getArgument(5)).apply(principal))
                 .thenThrow(new IllegalStateException("DB unavailable"));
-        when(repository.boAnhChoTai(any())).thenReturn(Optional.of(UUID.randomUUID()));
+        when(repository.boAnhChoTai(any())).thenReturn(
+                new AnhBangChungRepository.KetQuaBoAnh(true, Optional.of(UUID.randomUUID())));
 
         assertThatThrownBy(() -> service.taiAnh("cookie", () -> new TepTaiLen(png, "image/png")))
                 .isInstanceOf(AuthProviderUnavailableException.class);
@@ -103,6 +106,39 @@ class AnhBangChungServiceUnitTest {
         xoaLoi.set(false);
         assertThat(dichVu.donDepAnhQuaHan(sauHan)).isEqualTo(1);
         assertThat(tepTrongKho).isEmpty();
+    }
+
+    @Test
+    void ghiHangChoDonLoiThiVanXoaBuTepDaKhongConDung() throws IOException {
+        byte[] png = png(8);
+        PrincipalPhienHienTai principal = mock(PrincipalPhienHienTai.class);
+        when(quyen.thucThiGhiCoKiemLaiQuyenTrongTransaction(eq("cookie"),
+                eq(ThaoTacNghiepVu.TAI_ANH_BANG_CHUNG_BAO_CAO), isNull(), isNull(), isNull(), any()))
+                .thenAnswer(goi -> ((Function<PrincipalPhienHienTai, Object>) goi.getArgument(5)).apply(principal))
+                .thenThrow(new IllegalStateException("DB unavailable"));
+        when(repository.boAnhChoTai(any()))
+                .thenReturn(new AnhBangChungRepository.KetQuaBoAnh(true, Optional.empty()));
+
+        assertThatThrownBy(() -> service.taiAnh("cookie", () -> new TepTaiLen(png, "image/png")))
+                .isInstanceOf(AuthProviderUnavailableException.class);
+        verify(storage).xoaNeuTonTai(any());
+        verify(repository, never()).xoaAnhChoDon(any());
+    }
+
+    @Test
+    void xacNhanDaCommitThiKhongXoaTep() throws IOException {
+        byte[] png = png(8);
+        PrincipalPhienHienTai principal = mock(PrincipalPhienHienTai.class);
+        when(quyen.thucThiGhiCoKiemLaiQuyenTrongTransaction(eq("cookie"),
+                eq(ThaoTacNghiepVu.TAI_ANH_BANG_CHUNG_BAO_CAO), isNull(), isNull(), isNull(), any()))
+                .thenAnswer(goi -> ((Function<PrincipalPhienHienTai, Object>) goi.getArgument(5)).apply(principal))
+                .thenThrow(new IllegalStateException("DB unavailable"));
+        when(repository.boAnhChoTai(any()))
+                .thenReturn(new AnhBangChungRepository.KetQuaBoAnh(false, Optional.empty()));
+
+        assertThatThrownBy(() -> service.taiAnh("cookie", () -> new TepTaiLen(png, "image/png")))
+                .isInstanceOf(AuthProviderUnavailableException.class);
+        verify(storage, never()).xoaNeuTonTai(any());
     }
 
     @Test
