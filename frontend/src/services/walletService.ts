@@ -1,15 +1,31 @@
-import api from "@/services/api";
+import api, { ensureCsrfToken } from "@/services/api";
 import type {
   KetQuaMuaGoiResponse,
+  TaoYeuCauNapViRequest,
   ThongTinMuaGoiResponse,
+  TrangThaiGiaoDichVi,
+  TrangYeuCauNapViResponse,
   ViDienTuResponse,
   YeuCauMuaGoiRequest,
+  YeuCauNapViResponse,
 } from "@/types/wallet";
 
 export function generatePurchaseIntentKey(): string {
   return typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
     : `BOOST-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
+}
+
+export function generateDepositIntentKey(): string {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `DEP-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
+}
+
+export interface LayDanhSachNapViParams {
+  trang?: number;
+  kichThuoc?: number;
+  trangThai?: TrangThaiGiaoDichVi;
 }
 
 export const walletService = {
@@ -66,6 +82,70 @@ export const walletService = {
           "Idempotency-Key": key,
         },
       }
+    );
+    return response.data;
+  },
+
+  /**
+   * Tạo hoặc khôi phục yêu cầu nạp tiền vào ví theo Idempotency-Key (POST /api/me/wallet/deposits)
+   */
+  async createDeposit(
+    payload: TaoYeuCauNapViRequest,
+    idempotencyKey: string
+  ): Promise<YeuCauNapViResponse> {
+    await ensureCsrfToken();
+    const cleanBody: TaoYeuCauNapViRequest = {
+      soTienVnd: payload.soTienVnd,
+      ...(payload.urlQuayLaiHienThi
+        ? { urlQuayLaiHienThi: payload.urlQuayLaiHienThi }
+        : {}),
+    };
+    const response = await api.post<YeuCauNapViResponse>(
+      "/me/wallet/deposits",
+      cleanBody,
+      {
+        headers: {
+          "Idempotency-Key": idempotencyKey,
+        },
+      }
+    );
+    return response.data;
+  },
+
+  /**
+   * Danh sách yêu cầu nạp ví của người dùng đăng nhập (GET /api/me/wallet/deposits)
+   */
+  async getDeposits(
+    params?: LayDanhSachNapViParams,
+    signal?: AbortSignal
+  ): Promise<TrangYeuCauNapViResponse> {
+    const queryParams: Record<string, string | number> = {};
+    if (typeof params?.trang === "number") queryParams.trang = params.trang;
+    if (typeof params?.kichThuoc === "number") {
+      queryParams.kichThuoc = params.kichThuoc;
+    }
+    if (params?.trangThai) queryParams.trangThai = params.trangThai;
+
+    const response = await api.get<TrangYeuCauNapViResponse>(
+      "/me/wallet/deposits",
+      {
+        params: queryParams,
+        signal,
+      }
+    );
+    return response.data;
+  },
+
+  /**
+   * Lấy trạng thái thật từ server của một yêu cầu nạp ví (GET /api/me/wallet/deposits/{depositId})
+   */
+  async getDepositDetail(
+    depositId: string,
+    signal?: AbortSignal
+  ): Promise<YeuCauNapViResponse> {
+    const response = await api.get<YeuCauNapViResponse>(
+      `/me/wallet/deposits/${encodeURIComponent(depositId)}`,
+      { signal }
     );
     return response.data;
   },
