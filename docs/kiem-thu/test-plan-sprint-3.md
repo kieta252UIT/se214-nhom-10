@@ -31,7 +31,7 @@ Mở rộng kế hoạch kiểm thử từ `TP-S1` và Sprint 2 cho toàn bộ p
 |---|---|---|
 | **Contract & Schema** | `OpenAPI 3.1.1`, parity trường bắt buộc TypeScript, JSON xuất đối soát `S3-02`, schema `oneOf` | `OpenApiSprint3ContractTest` (JUnit 5 + Jackson + SnakeYAML), `tsc --strict` |
 | **Unit** | Luật bội 10k, đối chiếu khoản thu nạp ví, chữ ký HMAC-SHA256, bảng quyết định giới hạn bù | JUnit 5, clock kiểm soát, test double |
-| **Integration DB** | Migration `V14+` (`S3-03`), lock order (`Tài khoản -> Giao dịch gốc -> Ví -> Phiếu`, xem `docs/sprint-3/s3-03-thu-tu-khoa.md`), transaction nguyên tử & rollback | Spring Boot Test + PostgreSQL 17 thật + `CountDownLatch` / inject lỗi từng bước |
+| **Integration DB** | Migration `V14+` (`S3-03`), lock order (`Tài khoản -> Ví -> Phiếu`, giao dịch gốc chỉ đọc; xem `docs/sprint-3/s3-03-thu-tu-khoa.md`), transaction nguyên tử & rollback | Spring Boot Test + PostgreSQL 17 thật + `CountDownLatch` / inject lỗi từng bước |
 | **API / Security** | RBAC (`401`/`403`/`404` IDOR ảnh bằng chứng), `Idempotency-Key`, webhook không cookie (`AC-11.4`) | MockMvc / REST Assured + Cookie/CSRF thật |
 | **E2E / UI** | `WalletPage` (nạp ví, đếm ngược 5 phút, gửi/gửi lại khiếu nại), Admin (`/admin/khieu-nai`, `/admin/doi-soat`, `/admin/thong-ke`, `/admin/giam-sat`) | Playwright / kiểm thử tay trên Desktop & Mobile có ảnh chụp |
 | **NFR** | `NFR-01` tìm kiếm, `NFR-02` chi tiết, `NFR-03` gợi ý, `NFR-04` dừng/khôi phục CSDL giữa tải, `NFR-05` | k6, Lighthouse 4G, failure harness trên dataset `10.000` tin / `1.000` tài khoản |
