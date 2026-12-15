@@ -1,0 +1,101 @@
+P5-20261215-A | Maven test | PostgreSQL 17.12
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.130 s -- in com.realestates.backend.admin.QuanTriApiTests
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 13.54 s -- in com.realestates.backend.api.ApiContractAndSecurityTest
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.165 s -- in com.realestates.backend.auth.AuthEmailVerificationTests
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.083 s -- in com.realestates.backend.auth.AuthLoginSessionAndCookieTests
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.224 s -- in com.realestates.backend.auth.AuthLogoutAndSessionRevocationTests
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.281 s -- in com.realestates.backend.auth.AuthPasswordResetAndSessionRevocationTests
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.279 s -- in com.realestates.backend.auth.AuthSessionMaintenanceAndRestartTests
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.334 s -- in com.realestates.backend.auth.CurrentPermissionAndCsrfProtectionTests
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.028 s -- in com.realestates.backend.auth.SupabaseAuthRegistrationTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.739 s -- in com.realestates.backend.BackendApplicationTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.148 s -- in com.realestates.backend.concurrency.ConcurrencyRaceConditionTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.951 s -- in com.realestates.backend.concurrency.KiemDuyetConcurrencyTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.158 s -- in com.realestates.backend.contract.OpenApiSprint3ContractTest
+[INFO] Tests run: 24, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 83.32 s -- in com.realestates.backend.database.FlywayMigrationTests
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.159 s -- in com.realestates.backend.detail.ChiTietYeuThichApiTests
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.933 s -- in com.realestates.backend.HttpsSameOriginAndApiRoutingTests
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.171 s -- in com.realestates.backend.integration.PostgresDatabaseIntegrationTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.337 s -- in com.realestates.backend.integration.PostgreSqlAnhTinRepositoryTests
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.309 s -- in com.realestates.backend.integration.PostgreSqlChiTietYeuThichTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.441 s -- in com.realestates.backend.integration.PostgreSqlGoiYAdapterTests
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.412 s -- in com.realestates.backend.integration.PostgreSqlGoiYIntegrationTests
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.298 s -- in com.realestates.backend.integration.PostgreSqlGuiBaoCaoTests
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.259 s -- in com.realestates.backend.integration.PostgreSqlJobLeaseFencingTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.013 s -- in com.realestates.backend.integration.PostgreSqlKhoaTaiKhoanAnhHuongTests
+[INFO] Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.812 s -- in com.realestates.backend.integration.PostgreSqlKiemDuyetBaoCaoTests
+[INFO] Tests run: 20, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.805 s -- in com.realestates.backend.integration.PostgreSqlKiemDuyetTests
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.405 s -- in com.realestates.backend.integration.PostgreSqlMuaGoiDongThoiVaLoiTests
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.629 s -- in com.realestates.backend.integration.PostgreSqlQuanTriTests
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.496 s -- in com.realestates.backend.integration.PostgreSqlSuaXoaTinTests
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.068 s -- in com.realestates.backend.integration.PostgreSqlTimKiemTinTests
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.246 s -- in com.realestates.backend.integration.PostgreSqlTinDangRepositoryTests
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.720 s -- in com.realestates.backend.integration.PostgreSqlWalletSmokeTests
+[INFO] Tests run: 22, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.425 s -- in com.realestates.backend.listing.AnhTinApiTests
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.549 s -- in com.realestates.backend.listing.OsmBanDoAdapterTests
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.313 s -- in com.realestates.backend.listing.QuanLyTinApiTests
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.056 s -- in com.realestates.backend.listing.SupabaseStorageRestClientAdapterTests
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.119 s -- in com.realestates.backend.listing.TinDangApiTests
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.130 s -- in com.realestates.backend.moderation.GiaQuyDoiHienThiTests
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.226 s -- in com.realestates.backend.moderation.KiemDuyetApiTests
+[INFO] Tests run: 23, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.444 s -- in com.realestates.backend.recommendation.application.GoiYApplicationServiceTest
+[INFO] Tests run: 26, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.516 s -- in com.realestates.backend.recommendation.application.JobTinhDiemGoiYNenServiceTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in com.realestates.backend.recommendation.application.ThuatToanTinhDiemGoiYTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.044 s -- in com.realestates.backend.recommendation.application.TuongTacApplicationServiceTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.045 s -- in com.realestates.backend.recommendation.controller.GhiNhanLuotXemApiTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in com.realestates.backend.recommendation.controller.InMemoryBr01ViewApiTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.300 s -- in com.realestates.backend.recommendation.GoiYApiTests
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.281 s -- in com.realestates.backend.recommendation.infrastructure.PostgreSqlKiemTraTinChoGoiYAdapterTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.368 s -- in com.realestates.backend.report.GuiBaoCaoViPhamApiTests
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.161 s -- in com.realestates.backend.report.KiemDuyetBaoCaoInMemoryApiTests
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.115 s -- in com.realestates.backend.search.TimKiemTinApiTests
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.126 s -- in com.realestates.backend.unit.AnhBangChungServiceUnitTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.036 s -- in com.realestates.backend.unit.GuiBaoCaoViPhamUnitTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in com.realestates.backend.unit.KiemDuyetSoBoVaHanMucUnitTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.589 s -- in com.realestates.backend.unit.KiemTraAnhUnitTest
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.016 s -- in com.realestates.backend.unit.KiemTraNoiDungTinUnitTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in com.realestates.backend.unit.KiemTraQuyetDinhBaoCaoUnitTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in com.realestates.backend.unit.KiemTraSoLuongAnhUnitTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.045 s -- in com.realestates.backend.unit.MaTranQuyenSprint2UnitTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.038 s -- in com.realestates.backend.unit.PriceConverterUnitTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.008 s -- in com.realestates.backend.unit.QuyenDocAnhUnitTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in com.realestates.backend.unit.QuyTacQuanLyTinUnitTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.058 s -- in com.realestates.backend.unit.RanhGioiDomainTests
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.047 s -- in com.realestates.backend.wallet.application.QuanLyGoiDayTinApplicationServiceTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.020 s -- in com.realestates.backend.wallet.application.ViDienTuApplicationServiceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.159 s -- in com.realestates.backend.wallet.controller.WalletPackageControllerMockMvcTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.019 s -- in com.realestates.backend.wallet.domain.payment.DoiChieuKhoanThuNapViTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.012 s -- in com.realestates.backend.wallet.domain.payment.QuyTacChuKyCallbackHmacSha256Test
+[INFO] Tests run: 18, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.709 s -- in com.realestates.backend.wallet.infrastructure.payment.CongThanhToanMoPhongAdapterTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.097 s -- in com.realestates.backend.wallet.WalletIntegrationSmokeTest
+[INFO] Tests run: 588, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+[INFO] Total time:  02:48 min
+[INFO] Finished at: 2026-12-15T05:10:29Z
+PASS AuthEmailVerificationTests.p5BienHetHanTheoProviderGiaLap
+PASS AuthEmailVerificationTests.p5GuiLaiSauLoiSmtp
+PASS AuthEmailVerificationTests.rateLimitResendVerificationEnforcesCooldownAndHourlyLimits
+PASS AuthEmailVerificationTests.rejectInvalidExpiredOrReusedTokenHashWithoutRevokingCurrentSession
+PASS AuthPasswordResetAndSessionRevocationTests.hoanTatDatLaiMatKhau_tokenHashKhongHopLeHoacHetHan_traVe400
+PASS AuthSessionMaintenanceAndRestartTests.temporaryDbOutageReturns503WithoutClearingSessionCookie
+PASS AuthSessionMaintenanceAndRestartTests.cacheClearPreservesLoginWhileCookieClearRequiresLoginWithoutFingerprinting
+PASS SupabaseAuthRegistrationTests.p5LoiGuiThuKhongLamMatTaiKhoanChuaXacMinh
+PASS PostgreSqlGoiYIntegrationTests.p5DiemSoThichTuTamXuongNam
+PASS PostgreSqlGoiYIntegrationTests.twoBeatsKeepQueueMarkerForViewAfterCheckpointAndRecomputeWithNextUser
+PASS PostgreSqlGuiBaoCaoTests.guiBaoCaoDongThoiVoiChuSuaTin
+PASS PostgreSqlKiemDuyetBaoCaoTests.p5BanSuaChoVaBanMoiDuocDuyet
+PASS QuanLyTinApiTests.suaTinSaiTrangThai
+PASS GuiBaoCaoViPhamApiTests.p5N03KiemTraLoiCapTruong
+PASS KiemDuyetBaoCaoInMemoryApiTests.phanTrang51BaoCaoDaDongVaMoDuocBaoCaoThu51
+
+P5-20261215-B | PostgreSqlKiemDuyetBaoCaoTests | PostgreSQL 17.12
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 28.80 s -- in com.realestates.backend.integration.PostgreSqlKiemDuyetBaoCaoTests
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+[INFO] Total time:  01:00 min
+[INFO] Finished at: 2026-12-15T05:12:04Z
+PASS KV-VP-05 a p5DungBanVaGoiKhiKetLuan(String, String, boolean)[1] (0.14s)
+PASS KV-VP-05 b p5DungBanVaGoiKhiKetLuan(String, String, boolean)[2] (0.086s)
+PASS KV-VP-05 c p5DungBanVaGoiKhiKetLuan(String, String, boolean)[3] (0.127s)
+PASS KV-VP-05 d p5DungBanVaGoiKhiKetLuan(String, String, boolean)[4] (0.093s)
+PASS KV-VP-05 e p5DungBanVaGoiKhiKetLuan(String, String, boolean)[5] (0.097s)

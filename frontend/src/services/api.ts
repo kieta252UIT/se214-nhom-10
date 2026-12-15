@@ -142,6 +142,7 @@ api.interceptors.response.use(
       status: status || 500,
       code:
         rawCode ||
+        (!error.response && "NETWORK_ERROR") ||
         (status === 401 ? "UNAUTHORIZED" : status === 403 ? "FORBIDDEN" : "INTERNAL_ERROR"),
       message:
         responseData?.message ||

@@ -1,5 +1,6 @@
 package com.realestates.backend.auth;
 
+import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -51,6 +52,14 @@ class SupabaseAuthRegistrationTests {
         final List<UUID> compensatedDeletedUserIds = new ArrayList<>();
         boolean simulateProviderDuplicate = false;
 
+        boolean smtpLoi;
+
+        private void throwIfSmtpUnavailable() {
+            if (smtpLoi) {
+                throw new AuthProviderUnavailableException();
+            }
+        }
+
         void reset() {
             registeredEmails.clear();
             verificationEmailsSent.clear();
@@ -74,6 +83,7 @@ class SupabaseAuthRegistrationTests {
 
         @Override
         public void sendSignupVerificationEmail(String normalizedEmail) {
+            throwIfSmtpUnavailable();
             verificationEmailsSent.add(normalizedEmail);
         }
 
@@ -326,5 +336,18 @@ class SupabaseAuthRegistrationTests {
         assertThat(resendRequestBody.get())
                 .contains("\"type\":\"signup\"")
                 .contains("\"email\":\"adapter@example.com\"");
+    }
+
+    @Test
+    void p5LoiGuiThuKhongLamMatTaiKhoanChuaXacMinh() {
+        supabaseAuthPort.smtpLoi = true;
+        var req = new MockHttpServletRequest("POST", "/api/auth/register");
+        var body = Map.<String, Object>of("email", "p5@example.com", "matKhau", "MatKhauAnToan123!",
+                "hoTen", "Nguyễn Văn An", "soDienThoai", "0901234567");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authRegistrationController.dangKyNguoiDung(req, body))
+                .isInstanceOf(AuthProviderUnavailableException.class);
+        assertThat(taiKhoanRepository.findByEmail("p5@example.com").orElseThrow().isEmailDaXacMinh()).isFalse();
+        assertThat(supabaseAuthPort.compensatedDeletedUserIds).isEmpty();
+        assertThat(supabaseAuthPort.verificationEmailsSent).isEmpty();
     }
 }

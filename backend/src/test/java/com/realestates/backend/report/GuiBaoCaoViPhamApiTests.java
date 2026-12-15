@@ -167,6 +167,7 @@ class GuiBaoCaoViPhamApiTests {
                         new GlobalApiExceptionHandler()
                 )
                 .addFilters(new CsrfAndOriginProtectionFilter(permissionAndCsrfService, cookieConfig))
+                .alwaysDo(com.realestates.backend.contract.P5HttpEvidence::record)
                 .build();
     }
 
@@ -227,6 +228,21 @@ class GuiBaoCaoViPhamApiTests {
     private MockHttpServletRequestBuilder yeuCauThongBao(Fixture nguoiNhan) {
         return get("/api/me/notifications")
                 .cookie(new Cookie(cookieConfig.getSessionCookieName(), nguoiNhan.rawSessionCookie()));
+    }
+
+    @Test
+    void p5N03KiemTraLoiCapTruong() throws Exception {
+        Fixture chu = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture gui = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        TinDaTao tin = taoTinCongKhai(chu, "p5-n03");
+        mockMvc.perform(yeuCauBaoCao(gui.rawSessionCookie(), tin.tinId(), "p5-invalid", Map.of("lyDo", " ")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"))
+                .andExpect(jsonPath("$.thongDiep").isNotEmpty())
+                .andExpect(jsonPath("$.truongLoi[0].truong").value("lyDo"))
+                .andExpect(jsonPath("$.truongLoi[0].maLoi").isNotEmpty())
+                .andExpect(jsonPath("$.truongLoi[0].thongDiep").isNotEmpty());
+        assertThat(baoCaoRepository.layBaoCaoTheoTinChoTest(tin.tinId())).isEmpty();
     }
 
     @Test

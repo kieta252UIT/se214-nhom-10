@@ -502,6 +502,42 @@ class PostgreSqlGoiYIntegrationTests {
         assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).isEmpty();
     }
 
+    @Test
+    @Transactional
+    void p5DiemSoThichTuTamXuongNam() {
+        UUID user = account("p5-user");
+        UUID owner = account("p5-owner");
+        UUID reviewer = account("p5-reviewer");
+        UUID target = UUID.randomUUID();
+        String area = "P5-" + target;
+        insertListing(target, UUID.randomUUID(), owner, reviewer, area, BigDecimal.TEN, T0.minusSeconds(3600));
+        jdbc.update("UPDATE se214.phien_ban_tin SET loai_bds = 'dat_nen' WHERE tin_id = ?", target);
+        var algorithm = new ThuatToanTinhDiemGoiY();
+        var ids = new java.util.HashSet<UUID>();
+        ids.add(target);
+        // Một căn hộ cùng khu vực, các căn còn lại khác khu vực. Không căn nào cùng loại đất nền.
+        for (int n = 1; n <= 8; n++) {
+            UUID id = UUID.randomUUID();
+            ids.add(id);
+            insertListing(id, UUID.randomUUID(), owner, reviewer, n == 1 ? area : "Khác",
+                    BigDecimal.TEN, T0.minusSeconds(3600));
+            Instant time = n <= 5 ? T0.minusSeconds(1) : T0.plusSeconds(1);
+            lichSuXemRepository.save(LichSuXem.taoMoi(user, id, time));
+        }
+        var listings = adapter.layThongTinTinTheoIds(new java.util.ArrayList<>(ids));
+        for (int beat = 0; beat < 3; beat++) {
+            Instant now = T0.plusSeconds(300L * beat);
+            var history = lichSuXemRepository.findByTaiKhoanIdTrongKhoang(user, now.minusSeconds(2592000), now);
+            assertThat(history).hasSize(beat == 0 ? 5 : 8);
+            var profile = algorithm.tinhDiemNhomSoThich(history, listings, now);
+            assertThat(profile.tinhDiemChoTin(listings.get(target)))
+                    .isEqualByComparingTo(beat == 0 ? "8.00" : "5.00");
+            // Điểm nền có thêm độ mới 100, chuẩn hóa theo tổng trọng số 0,70.
+            assertThat(algorithm.tinhDiemNenDocLapViTri(listings.get(target), profile, now))
+                    .isEqualByComparingTo(beat == 0 ? "34.2857" : "32.1429");
+        }
+    }
+
     private UUID account(String prefix) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
