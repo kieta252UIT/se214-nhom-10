@@ -163,7 +163,7 @@ public class KiemDuyetService {
 
         boolean pheDuyet = QUYET_DINH_PHE_DUYET.equals(yeuCau.quyetDinh());
         if (pheDuyet) {
-            xacMinhLaiToaDo(tinId, yeuCau.phienBanDaXemId());
+            xacMinhLaiToaDo(tinId, yeuCau.phienBanDaXemId(), phienBanCapNhatDaXem);
         }
         try {
             return permissionAndCsrfService.thucThiGhiCoKiemLaiQuyenTrongTransaction(
@@ -204,9 +204,10 @@ public class KiemDuyetService {
 
     /**
      * BR-03: kiểm tra lại đúng phiên bản trước khi phê duyệt. Gọi bản đồ ngoài transaction.
-     * Tin không còn chờ duyệt hoặc đã đổi phiên bản thì để transaction trả đúng lỗi hoặc phát lại.
+     * Tin không còn chờ duyệt, đã đổi phiên bản hoặc ETag đã cũ thì để transaction trả đúng lỗi hoặc phát lại,
+     * không để lỗi bản đồ che mất.
      */
-    private void xacMinhLaiToaDo(UUID tinId, UUID phienBanDaXemId) {
+    private void xacMinhLaiToaDo(UUID tinId, UUID phienBanDaXemId, long phienBanCapNhatDaXem) {
         Optional<TinQuanLy> tin;
         try {
             tin = kiemDuyetRepository.docTinCanDuyet(tinId);
@@ -214,7 +215,8 @@ public class KiemDuyetService {
             throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
         }
         if (tin.isEmpty() || !TRANG_THAI_CHO.equals(tin.get().trangThai())
-                || !phienBanDaXemId.equals(tin.get().phienBanHienTaiId())) {
+                || !phienBanDaXemId.equals(tin.get().phienBanHienTaiId())
+                || phienBanCapNhatDaXem != tin.get().phienBanCapNhat()) {
             return;
         }
         PhienBanNoiDung noiDung = tin.get().noiDung();

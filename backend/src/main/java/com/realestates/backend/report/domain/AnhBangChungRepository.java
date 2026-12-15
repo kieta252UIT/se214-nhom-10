@@ -21,10 +21,19 @@ public interface AnhBangChungRepository {
     boolean xacNhanDaTai(UUID id);
 
     /**
-     * Chuyển ảnh đang chờ tải sang chờ dọn. Trả true khi chắc chắn không ảnh nào đang dùng tệp, nên xóa tệp được;
-     * false khi ảnh đã là 'tam' hoặc 'da_gan' (xác nhận đã commit dù phía gọi nhận lỗi).
+     * Kết quả bỏ ảnh chờ tải. {@code tepKhongConDung}: đã xác nhận không ảnh nào dùng tệp nên xóa tệp được.
+     * {@code hangChoDonId}: hàng chờ dọn giữ khóa tệp; rỗng khi ghi hàng này thất bại, và khi đó vẫn phải
+     * thử xóa tệp.
      */
-    boolean boAnhChoTai(UUID id);
+    record KetQuaBoAnh(boolean tepKhongConDung, Optional<UUID> hangChoDonId) {}
+
+    /**
+     * Ghi khóa tệp vào hàng chờ dọn trước khi xóa bù. Nếu tác vụ dọn đã nhận hoặc đã xóa bản ghi trước lúc
+     * tệp xuất hiện thì tạo bản ghi chờ dọn mới, ID mới, để lượt dọn đang giữ ID cũ không xóa mất nó.
+     * Không được xóa tệp khi ảnh đã là 'tam' hoặc 'da_gan' (xác nhận đã commit dù phía gọi nhận lỗi); không
+     * xác định được trạng thái thì ném lỗi, cũng không xóa.
+     */
+    KetQuaBoAnh boAnhChoTai(AnhTam anh);
 
     Optional<AnhDeDoc> timAnhDeDoc(UUID id);
 

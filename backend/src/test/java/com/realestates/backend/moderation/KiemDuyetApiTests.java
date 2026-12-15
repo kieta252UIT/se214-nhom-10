@@ -380,6 +380,18 @@ class KiemDuyetApiTests {
 
     // ---------------------------------------------------------------- tiện ích
 
+    @Test
+    @DisplayName("BR-03: ETag cũ trả 412 PHIEN_BAN_CU và không gọi bản đồ, kể cả khi bản đồ gián đoạn")
+    void etagCuKhongGoiBanDo() throws Exception {
+        Fixture kdv = taoTaiKhoan(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        banDoGianDoan = true;
+
+        mockMvc.perform(yeuCauQuyetDinh(kdv.rawSessionCookie(), "k-etag-cu", "\"3\"", pheDuyet()))
+                .andExpect(status().isPreconditionFailed())
+                .andExpect(jsonPath("$.maLoi").value("PHIEN_BAN_CU"));
+        assertThat(soLanGoiBanDo).isZero();
+    }
+
     private String duongDanTin() {
         return DS + "/" + tinId;
     }
