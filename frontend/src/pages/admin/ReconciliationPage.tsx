@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import { adminDoiSoatService } from "@/services/adminDoiSoatService";
 import { toast } from "@/stores/useToastStore";
 import type {
   ChiTietPhienDoiSoatResponse,
+  DongSaiLechDoiSoatDto,
   PhienDoiSoatTomTatResponse,
   TrangPhienDoiSoatResponse,
   TrangThaiDoiSoat,
@@ -37,7 +39,8 @@ function laLoiApi(e: unknown): e is ApiErrorResponse {
 }
 
 function thongDiepLoi(e: unknown, macDinh: string): string {
-  return laLoiApi(e) && e.message ? e.message : macDinh;
+  if (!laLoiApi(e)) return macDinh;
+  return e.truongLoi?.[0]?.thongDiep || e.message || macDinh;
 }
 
 function ngayVn(d: Date): string {
@@ -67,6 +70,7 @@ function kiemTraKy(tuNgay: string, denNgay: string, ghiChu: string): string | nu
   if (denNgay > ngayVn(new Date())) return "Không đối soát kỳ trong tương lai.";
   const soNgay =
     Math.round((Date.parse(denNgay) - Date.parse(tuNgay)) / (24 * 60 * 60 * 1000)) + 1;
+  if (Number.isNaN(soNgay)) return "Định dạng ngày không hợp lệ.";
   if (soNgay > SO_NGAY_TOI_DA) return `Kỳ đối soát tối đa ${SO_NGAY_TOI_DA} ngày.`;
   if (ghiChu.trim().length > GHI_CHU_TOI_DA) return `Ghi chú tối đa ${GHI_CHU_TOI_DA} ký tự.`;
   return null;
@@ -93,6 +97,24 @@ export function ReconciliationPage() {
   const [loiTai, setLoiTai] = useState<string | null>(null);
   const [lanTai, setLanTai] = useState(0);
   const idYeuCauDs = useRef(0);
+  const [ganNhat, setGanNhat] = useState<PhienDoiSoatTomTatResponse | null>(null);
+  const [dongDieuChinh, setDongDieuChinh] = useState<DongSaiLechDoiSoatDto | null>(null);
+
+  // KPI "Phiên gần nhất" tải riêng, không phụ thuộc bộ lọc hay trang của bảng.
+  useEffect(() => {
+    let huy = false;
+    adminDoiSoatService
+      .layDanhSach({ trang: 0, kichThuoc: 1 })
+      .then((r) => {
+        if (!huy) setGanNhat(r.noiDung[0] ?? null);
+      })
+      .catch(() => {
+        if (!huy) setGanNhat(null);
+      });
+    return () => {
+      huy = true;
+    };
+  }, [lanTai]);
 
   // Modal chạy thủ công
   const [moChay, setMoChay] = useState(false);
@@ -162,6 +184,7 @@ export function ReconciliationPage() {
 
   const dongChiTiet = () => {
     idYeuCauCt.current++;
+    setDongDieuChinh(null);
     setChiTiet(null);
     setLoiChiTiet(null);
     setDangTaiChiTiet(false);
@@ -199,11 +222,8 @@ export function ReconciliationPage() {
             : `Đối soát xong: phát hiện ${phien.danhSachSaiLech.length} dòng sai lệch.`,
         "Đã chạy đối soát"
       );
-      if (boLoc !== "ALL" || trang !== 0) {
-        doiBoLoc("ALL");
-      } else {
-        taiLai();
-      }
+      doiBoLoc("ALL");
+      taiLai();
       idYeuCauCt.current++;
       setChiTiet(phien);
       setLoiChiTiet(null);
@@ -230,7 +250,6 @@ export function ReconciliationPage() {
   const danhSach = du?.noiDung ?? [];
   const tongSo = du?.tongSo ?? 0;
   const tongTrang = Math.max(1, Math.ceil(tongSo / KICH_THUOC_TRANG));
-  const ganNhat = trang === 0 && boLoc === "ALL" ? danhSach[0] : undefined;
   const soCoSaiLech = danhSach.filter((p) => p.trangThai === "co_sai_lech").length;
   const modalMo = chiTiet !== null || dangTaiChiTiet || loiChiTiet !== null;
 
@@ -269,7 +288,7 @@ export function ReconciliationPage() {
                 ? ganNhat.loaiChay === "tu_dong_02h"
                   ? "Chạy tự động 02:00"
                   : "Chạy thủ công"
-                : "Chưa có phiên ở bộ lọc này"}
+                : "Chưa có phiên nào"}
             </span>
           </div>
         </div>
@@ -377,7 +396,7 @@ export function ReconciliationPage() {
                     <td>
                       <BadgeNguon trangThai={p.trangThaiNguonCong} />
                       {p.laMoPhong && (
-                        <div style={{ fontSize: "0.75rem", color: "#64748b" }}>Cổng mô phỏng</div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b" }}>[MÔ PHỎNG] Cổng mô phỏng</div>
                       )}
                     </td>
                     <td>{p.soDongSaiLech}</td>
@@ -468,6 +487,7 @@ export function ReconciliationPage() {
                   rows={3}
                   className="staff-textarea"
                   value={ghiChu}
+                  maxLength={GHI_CHU_TOI_DA}
                   onChange={(e) => setGhiChu(e.target.value)}
                 />
               </div>
@@ -519,15 +539,20 @@ export function ReconciliationPage() {
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
                     <BadgeTrangThai trangThai={chiTiet.trangThai} />
                     <BadgeNguon trangThai={chiTiet.trangThaiNguonCong} />
-                    {chiTiet.laMoPhong && <span className="staff-badge slate">Cổng mô phỏng</span>}
+                    {chiTiet.laMoPhong && <span className="staff-badge slate">[MÔ PHỎNG] Cổng mô phỏng</span>}
                     <span className="staff-badge blue">
                       {chiTiet.loaiChay === "tu_dong_02h" ? "Tự động 02:00" : "Thủ công"}
                     </span>
                   </div>
                   <p style={{ fontSize: "0.85rem", color: "#475569" }}>
-                    Kỳ: {dinhDangGio(chiTiet.tuLuc)} → {dinhDangGio(chiTiet.denLuc)} · Mốc chốt:{" "}
-                    {dinhDangGio(chiTiet.mocChot)} · Nguồn: {chiTiet.maNguonCong}
+                    Kỳ: [{dinhDangGio(chiTiet.tuLuc)}, {dinhDangGio(chiTiet.denLuc)}) (không gồm mốc
+                    cuối) · Mốc chốt: {dinhDangGio(chiTiet.mocChot)} · Nguồn: {chiTiet.maNguonCong}
                   </p>
+                  {chiTiet.checksumNguonCong && (
+                    <p style={{ fontSize: "0.78rem", color: "#475569", overflowWrap: "anywhere" }}>
+                      Checksum nguồn cổng: <code>{chiTiet.checksumNguonCong}</code>
+                    </p>
+                  )}
                   {chiTiet.lyDoThieuNguon && (
                     <p role="alert" style={{ color: "#b45309", fontWeight: 600 }}>
                       Thiếu nguồn cổng: {chiTiet.lyDoThieuNguon}
@@ -543,7 +568,15 @@ export function ReconciliationPage() {
                         <tr><td>Điều chỉnh ròng</td><td>{dinhDangVnd(chiTiet.tongDieuChinhRongVnd)}</td></tr>
                         <tr><td>Tổng mua gói trong kỳ</td><td>{dinhDangVnd(chiTiet.tongMuaGoiTrongKyVnd)}</td></tr>
                         <tr><td>Tổng số dư cuối kỳ</td><td>{dinhDangVnd(chiTiet.tongSoDuCuoiKyVnd)}</td></tr>
-                        <tr><td>Tổng thu theo cổng</td><td>{dinhDangVnd(chiTiet.tongThuCongVnd)}</td></tr>
+                        <tr>
+                          <td>Tổng thu theo cổng</td>
+                          <td>
+                            {dinhDangVnd(chiTiet.tongThuCongVnd)}
+                            {chiTiet.trangThaiNguonCong !== "SAN_SANG" && (
+                              <span style={{ color: "#b45309" }}> (chưa xác minh: nguồn cổng không sẵn sàng)</span>
+                            )}
+                          </td>
+                        </tr>
                       </tbody>
                     </table>
                   </div>
@@ -560,10 +593,13 @@ export function ReconciliationPage() {
                           <tr>
                             <th>Loại sai lệch</th>
                             <th>Mã yêu cầu nạp / Mã thu tiền cổng</th>
+                            <th>Tài khoản</th>
+                            <th>Giao dịch ví</th>
                             <th>Số tiền cổng</th>
                             <th>Số tiền nội bộ</th>
                             <th>Chênh lệch</th>
                             <th>Mô tả</th>
+                            <th>Thao tác</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -576,27 +612,42 @@ export function ReconciliationPage() {
                                   {d.maThuTienCong ?? "—"}
                                 </div>
                               </td>
+                              <td style={{ fontSize: "0.75rem", overflowWrap: "anywhere" }}>
+                                {d.taiKhoanId ?? "—"}
+                              </td>
+                              <td style={{ fontSize: "0.75rem", overflowWrap: "anywhere" }}>
+                                {d.giaoDichViId ?? "—"}
+                              </td>
                               <td>{dinhDangVnd(d.soTienCongVnd)}</td>
                               <td>{dinhDangVnd(d.soTienNoiBoVnd)}</td>
                               <td style={{ fontWeight: 700, color: "#d97706" }}>
                                 {dinhDangChenhLech(d.chenhLechVnd)}
                               </td>
                               <td>{d.moTa}</td>
+                              <td>
+                                {d.taiKhoanId ? (
+                                  <button
+                                    type="button"
+                                    className="staff-btn staff-btn-warning staff-btn-sm"
+                                    onClick={() => setDongDieuChinh(d)}
+                                  >
+                                    Điều chỉnh ví
+                                  </button>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
                   )}
-                  <p style={{ fontSize: "0.8rem", color: "#64748b", marginTop: 12 }}>
-                    Điều chỉnh số dư ví cho các dòng lệch thực hiện ở mục Quản lý người dùng
-                    (điều chỉnh ví, kèm lý do và audit).
-                  </p>
                 </>
               )}
             </div>
             <div className="staff-modal-footer">
-              {chiTiet && chiTiet.trangThaiNguonCong === "SAN_SANG" && (
+              {chiTiet?.checksumNguonCong && (
                 <>
                   <button
                     type="button"
@@ -622,6 +673,16 @@ export function ReconciliationPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {dongDieuChinh?.taiKhoanId && chiTiet && (
+        <DieuChinhViModal
+          accountId={dongDieuChinh.taiKhoanId}
+          defaultGiaoDichGocId={dongDieuChinh.giaoDichViId ?? undefined}
+          defaultLaBuThietHai={false}
+          defaultReason={`Điều chỉnh theo phiên đối soát ${chiTiet.id}, dòng sai lệch ${dongDieuChinh.id} (${nhanLoaiSaiLech[dongDieuChinh.loaiSaiLech] ?? dongDieuChinh.loaiSaiLech}).`}
+          onClose={() => setDongDieuChinh(null)}
+        />
       )}
     </div>
   );

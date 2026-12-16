@@ -23,9 +23,17 @@ function taoIdempotencyKey(): string {
 /**
  * Khóa idempotency gắn với "ý định" chạy (kỳ + ghi chú) và sống ở mức module,
  * không phụ thuộc modal: đóng/mở lại form hay bấm lại sau lỗi mạng vẫn dùng đúng
- * khóa cũ nên không tạo thêm phiên trùng. Chỉ xóa khi server đã trả kết quả.
+ * khóa cũ nên không tạo thêm phiên trùng. Xóa khi server trả kết quả hoặc từ chối
+ * bằng 4xx; giữ lại khi chưa rõ kết quả (lỗi mạng, timeout, 408, 429, 5xx).
  */
 const khoaChayDangCho = new Map<string, string>();
+
+function laTuChoiChacChan(e: unknown): boolean {
+  const loi = e as { status?: number; code?: string } | null;
+  const status = loi?.status;
+  if (!status || loi?.code === "NETWORK_ERROR") return false;
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
 
 function chuKyYDinh(body: ChayDoiSoatRequest): string {
   return JSON.stringify({
@@ -51,13 +59,18 @@ export const adminDoiSoatService = {
       khoa = taoIdempotencyKey();
       khoaChayDangCho.set(chuKy, khoa);
     }
-    const response = await api.post<ChiTietPhienDoiSoatResponse>(
-      "/admin/reconciliations/run",
-      body,
-      { headers: { "Idempotency-Key": khoa } }
-    );
-    khoaChayDangCho.delete(chuKy);
-    return { phien: response.data, phatLai: response.status === 200 };
+    try {
+      const response = await api.post<ChiTietPhienDoiSoatResponse>(
+        "/admin/reconciliations/run",
+        body,
+        { headers: { "Idempotency-Key": khoa } }
+      );
+      khoaChayDangCho.delete(chuKy);
+      return { phien: response.data, phatLai: response.status === 200 };
+    } catch (e) {
+      if (laTuChoiChacChan(e)) khoaChayDangCho.delete(chuKy);
+      throw e;
+    }
   },
 
   async layDanhSach(
@@ -87,9 +100,12 @@ export const adminDoiSoatService = {
     const a = document.createElement("a");
     a.href = url;
     a.download = `doi-soat-${id}.${format}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    try {
+      document.body.appendChild(a);
+      a.click();
+    } finally {
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   },
 };

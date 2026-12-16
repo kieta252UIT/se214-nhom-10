@@ -119,7 +119,17 @@ api.interceptors.response.use(
     }
     return response;
   },
-  (error: AxiosError<ApiErrorResponse & { maLoi?: string; thongDiep?: string }>) => {
+  async (error: AxiosError<ApiErrorResponse & { maLoi?: string; thongDiep?: string }>) => {
+    // Request dùng responseType "blob" (tải file) nhận cả body lỗi dạng Blob:
+    // đọc lại thành JSON để giữ được thongDiep/maLoi cho các nhánh xử lý bên dưới.
+    const rawData: unknown = error.response?.data;
+    if (error.response && rawData instanceof Blob && rawData.type.includes("json")) {
+      try {
+        error.response.data = JSON.parse(await rawData.text());
+      } catch {
+        // Body không phải JSON hợp lệ: giữ nguyên để rơi về thông điệp mặc định.
+      }
+    }
     const status = error.response?.status;
     const responseData = error.response?.data;
     const requestUrl = error.config?.url || "";
