@@ -238,9 +238,15 @@ SELECT json_build_object('scoreCount', (SELECT count(*) FROM se214.diem_goi_y WH
     $csrf = Get-OptionalPropertyValue $response.body 'csrfToken'
     if ($csrf -notmatch '^[A-Za-z0-9._~-]+$') { return }
     $topId = $Probe.before.recommendations.organicIds[0]
+    $baselineIdsSql = ($Probe.before.recommendations.organicIds | ForEach-Object { "'$_'" }) -join ', '
     # Return the UTF-8 JSON as one ASCII line for PowerShell 5.1 native stdout.
     $targetJsonBase64 = Invoke-ProbeSql @"
-WITH baseline AS (
+WITH baseline_groups AS (
+    SELECT DISTINCT lower(pb.loai_bds) AS loai_bds, lower(pb.khu_vuc) AS khu_vuc
+    FROM se214.tin_bat_dong_san t
+    JOIN se214.phien_ban_tin pb ON pb.id = t.phien_ban_da_duyet_id
+    WHERE t.id = ANY(ARRAY[$baselineIdsSql]::uuid[])
+), top_baseline AS (
     SELECT lower(pb.loai_bds) AS loai_bds, lower(pb.khu_vuc) AS khu_vuc
     FROM se214.tin_bat_dong_san t
     JOIN se214.phien_ban_tin pb ON pb.id = t.phien_ban_da_duyet_id
@@ -251,12 +257,16 @@ SELECT replace(encode(convert_to(json_build_object('id', t.id, 'loaiBds', pb.loa
 FROM se214.tin_bat_dong_san t
 JOIN se214.phien_ban_tin pb ON pb.id = t.phien_ban_da_duyet_id
 JOIN se214.tai_khoan tk ON tk.id = t.chu_id
-LEFT JOIN baseline ON true
+LEFT JOIN top_baseline tb ON true
 WHERE t.trang_thai = 'da_duyet' AND tk.trang_thai = 'hoat_dong'
   AND t.id <> '$nfr02Listing'::uuid AND tk.id <> '$newUserId3'::uuid
   AND NOT EXISTS (SELECT 1 FROM se214.goi_day_tin g WHERE g.tin_id = t.id
                   AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > CURRENT_TIMESTAMP)
-ORDER BY (lower(pb.loai_bds) <> baseline.loai_bds OR lower(pb.khu_vuc) <> baseline.khu_vuc) DESC NULLS LAST,
+ORDER BY (NOT EXISTS (
+             SELECT 1 FROM baseline_groups bg
+             WHERE bg.loai_bds = lower(pb.loai_bds) AND bg.khu_vuc = lower(pb.khu_vuc)
+         )) DESC,
+         (lower(pb.loai_bds) <> tb.loai_bds OR lower(pb.khu_vuc) <> tb.khu_vuc) DESC NULLS LAST,
          t.id LIMIT 1;
 "@
     if (-not $targetJsonBase64) { return }
@@ -320,14 +330,20 @@ WHERE d.tai_khoan_id = '$newUserId3'::uuid AND d.cap_nhat_luc >= to_timestamp($e
                     $Probe.after.afterMatchingRecsCount = Get-MatchingOrganicCount $Probe.after.recommendations $target $listing.loaiBds $listing.khuVuc
                 }
                 $scoreReflectsView = ($scores.targetScored -eq $true) -or ($scores.matchingGroupScoreCount -gt 0)
-                $recReflectsView = ($Probe.after.topIdsChanged -eq $true) -and ($Probe.after.afterMatchingRecsCount -gt 0)
+                $recReflectsView = ($Probe.after.topIdsChanged -eq $true) -and
+                    ($null -ne $Probe.after.afterMatchingRecsCount) -and
+                    ($Probe.after.afterMatchingRecsCount -gt $Probe.after.beforeMatchingRecsCount)
+                if ($null -ne $Probe.after.afterMatchingRecsCount -and
+                    $Probe.after.afterMatchingRecsCount -le $Probe.after.beforeMatchingRecsCount) {
+                    $Probe.detail = "Matching recommendations did not increase over baseline (before: $($Probe.after.beforeMatchingRecsCount), after: $($Probe.after.afterMatchingRecsCount))."
+                }
                 $Probe.after.interactionImpactVerified = $scoreReflectsView -and $recReflectsView
                 if ($Probe.after.interactionImpactVerified) {
                     $Probe.detail = 'Fresh relevant scores and a ranking change were observed, but the response or elapsed time failed the update check.'
                     if (($t1 -le $deadline) -and (Test-RecommendationState $Probe.after.recommendations)) {
                         $Probe.after.interactionFinishedAtUtc = $t1.ToString('o')
                         $Probe.after.elapsedSeconds = [Math]::Round(($t1 - $t0).TotalSeconds, 2)
-                        $Probe.detail = 'Fresh relevant scores and a changed ranking with matching recommendations arrived within the update deadline.'
+                        $Probe.detail = 'Fresh relevant scores and a changed ranking with more matching recommendations arrived within the update deadline.'
                         $Probe.passed = $true
                         return
                     }
@@ -419,6 +435,22 @@ ORDER BY organic.position LIMIT 1;
     }
 }
 
+function New-JobLeaseRestoreSql {
+    param([string]$Snapshot, [string]$Token)
+
+    if ($Snapshot -ceq 'absent') {
+        return "DELETE FROM se214.job_lease WHERE job_name = '$jobName' AND lease_token = '$Token' RETURNING 1;"
+    }
+    if ($Snapshot -cnotmatch '^(?:[0-9a-f]{2})+\z') { throw 'Invalid job lease snapshot.' }
+    return @"
+UPDATE se214.job_lease j
+SET (instance_id, lease_token, lease_until, last_heartbeat, last_processed_at, last_failed_at) =
+    (old.instance_id, old.lease_token, old.lease_until, old.last_heartbeat, old.last_processed_at, old.last_failed_at)
+FROM json_populate_record(NULL::se214.job_lease, convert_from(decode('$Snapshot', 'hex'), 'UTF8')::json) old
+WHERE j.job_name = '$jobName' AND j.lease_token = '$Token' RETURNING 1;
+"@
+}
+
 function Invoke-JobFailureProbe {
     param($Probe, $FallbackTopIds)
 
@@ -445,33 +477,53 @@ function Invoke-JobFailureProbe {
     $Probe.before.leaseExpiredBeforeInject = $false
     $Probe.before.waitedForExpiredLeaseMs = 0
     $injected = $false
-    $restore = $null
+    $mutationAttempted = $false
+    $ownsLease = $null
+    $lastAttemptRestore = $null
+    $lastAttemptLeaseExisted = $null
+    $ownsLeaseSql = "SELECT EXISTS (SELECT 1 FROM se214.job_lease WHERE job_name = '$jobName' AND lease_token = '$token')::int;"
+    $leaseSnapshotSql = @"
+SELECT NOT EXISTS (
+    SELECT 1 FROM se214.job_lease WHERE job_name = '$jobName' AND lease_until > clock_timestamp()
+) AS expired_or_absent, COALESCE((
+    SELECT encode(convert_to(row_to_json(j)::text, 'UTF8'), 'hex')
+    FROM se214.job_lease j WHERE j.job_name = '$jobName'
+), 'absent') AS snapshot
+"@
     $leaseTimer = [Diagnostics.Stopwatch]::StartNew()
     $waitBudgetMs = $LeaseWaitSeconds * 1000.0
     try {
         do {
-            $lockTimeoutMs = [int][Math]::Min(10000, [Math]::Max(1, $waitBudgetMs - $leaseTimer.Elapsed.TotalMilliseconds))
-            # The table lock serializes the check, snapshot, and upsert with scheduler writes.
+            $candidate = $null
             try {
-                $attempt = Invoke-ProbeSql -Mutating -Sql @"
+                $candidate = Invoke-ProbeSql @"
+SELECT json_build_object('expiredOrAbsent', pre.expired_or_absent, 'snapshot', pre.snapshot)
+FROM ($leaseSnapshotSql) pre;
+"@ | ConvertFrom-Json
+            } catch { }
+            if ($null -ne $candidate -and $candidate.expiredOrAbsent -eq $true) {
+                $remaining = $waitBudgetMs - $leaseTimer.Elapsed.TotalMilliseconds
+                if ($remaining -le 0) { break }
+                $lockTimeoutMs = [int][Math]::Min(10000, [Math]::Max(1, $remaining))
+                $candidateSnapshot = $candidate.snapshot
+                # Keep the restore SQL before sending a mutation that may commit without returning a response.
+                $lastAttemptRestore = New-JobLeaseRestoreSql -Snapshot $candidateSnapshot -Token $token
+                $lastAttemptLeaseExisted = $candidateSnapshot -cne 'absent'
+                $mutationAttempted = $true
+
+                try {
+                    $attempt = Invoke-ProbeSql -Mutating -Sql @"
 BEGIN;
 SET LOCAL lock_timeout = '${lockTimeoutMs}ms';
 LOCK TABLE se214.job_lease IN EXCLUSIVE MODE;
-WITH quiet AS (
-    SELECT NOT EXISTS (
-        SELECT 1 FROM se214.job_lease WHERE job_name = '$jobName' AND lease_until > clock_timestamp()
-    ) AS expired_or_absent
-), pre AS MATERIALIZED (
-    SELECT expired_or_absent, CASE WHEN expired_or_absent THEN COALESCE((
-        SELECT encode(convert_to(row_to_json(j)::text, 'UTF8'), 'hex')
-        FROM se214.job_lease j WHERE j.job_name = '$jobName'
-    ), 'absent') END AS snapshot
-    FROM quiet
+WITH pre AS MATERIALIZED (
+    $leaseSnapshotSql
 ), injected AS (
     INSERT INTO se214.job_lease (job_name, instance_id, lease_token, lease_until, last_heartbeat, last_processed_at, last_failed_at)
     SELECT '$jobName', 'nfr03-probe-fail-sim', '$token', clock_timestamp() + interval '5 minutes',
            clock_timestamp(), clock_timestamp() - interval '2 minutes', clock_timestamp()
-    FROM pre WHERE pre.expired_or_absent
+    FROM pre
+    WHERE pre.expired_or_absent AND pre.snapshot = '$candidateSnapshot'
     ON CONFLICT (job_name) DO UPDATE SET instance_id = EXCLUDED.instance_id, lease_token = EXCLUDED.lease_token,
         lease_until = EXCLUDED.lease_until, last_heartbeat = EXCLUDED.last_heartbeat,
         last_failed_at = GREATEST(COALESCE(se214.job_lease.last_processed_at, clock_timestamp()) + interval '10 seconds', clock_timestamp())
@@ -483,9 +535,20 @@ SELECT json_build_object('expiredOrAbsent', pre.expired_or_absent,
 FROM pre;
 COMMIT;
 "@ | ConvertFrom-Json
-            } catch { $attempt = $null }
-            $injected = ($null -ne $attempt) -and ($attempt.injected -eq $true)
-            if ($injected) { break }
+                    if ($null -eq $attempt -or $attempt.injected -isnot [bool]) { throw 'Invalid job lease injection response.' }
+                    $injected = $attempt.injected
+                    if ($injected) { break }
+                    $ownsLease = '0'
+                } catch {
+                    $ownsLease = $null
+                    try { $ownsLease = Invoke-ProbeSql $ownsLeaseSql } catch { }
+                    # Preserve this attempt's snapshot until an uncertain commit has been resolved.
+                    if ($ownsLease -ne '0') {
+                        $Probe.detail = 'Failure injection SQL did not return a usable response.'
+                        return
+                    }
+                }
+            }
 
             $remaining = $waitBudgetMs - $leaseTimer.Elapsed.TotalMilliseconds
             if ($remaining -gt 0) { Start-Sleep -Milliseconds ([int][Math]::Min(1000, $remaining)) }
@@ -493,24 +556,11 @@ COMMIT;
 
         $Probe.before.waitedForExpiredLeaseMs = $leaseTimer.ElapsedMilliseconds
         if (-not $injected) {
-            $Probe.detail = 'Timed out waiting for job_lease to expire before injecting failure; active lease was not overwritten.'
+            $Probe.detail = 'Timed out before failure could be injected into an expired or absent job lease.'
             return
         }
-        $Probe.before.leaseExpiredBeforeInject = $attempt.expiredOrAbsent -eq $true
-        $snapshot = $attempt.snapshot
-        if ($snapshot -ne 'absent' -and $snapshot -notmatch '^(?:[0-9a-f]{2})+$') { return }
-        $Probe.before.leaseExisted = $snapshot -ne 'absent'
-        if ($snapshot -eq 'absent') {
-            $restore = "DELETE FROM se214.job_lease WHERE job_name = '$jobName' AND lease_token = '$token' RETURNING 1;"
-        } else {
-            $restore = @"
-UPDATE se214.job_lease j
-SET (instance_id, lease_token, lease_until, last_heartbeat, last_processed_at, last_failed_at) =
-    (old.instance_id, old.lease_token, old.lease_until, old.last_heartbeat, old.last_processed_at, old.last_failed_at)
-FROM json_populate_record(NULL::se214.job_lease, convert_from(decode('$snapshot', 'hex'), 'UTF8')::json) old
-WHERE j.job_name = '$jobName' AND j.lease_token = '$token' RETURNING 1;
-"@
-        }
+        $Probe.before.leaseExpiredBeforeInject = $true
+        $Probe.before.leaseExisted = $lastAttemptLeaseExisted
 
         $Probe.detail = 'The failure response did not reproduce the missing-scores fallback order or BR-06 behavior.'
         $Probe.after = Get-RecommendationState $Probe $session 20
@@ -524,16 +574,38 @@ WHERE j.job_name = '$jobName' AND j.lease_token = '$token' RETURNING 1;
             }
         }
     } finally {
-        if ($injected) {
+        $restoreNeeded = $injected
+        if (-not $injected) {
+            $Probe.before.waitedForExpiredLeaseMs = $leaseTimer.ElapsedMilliseconds
+            if ($mutationAttempted) {
+                # A failed recheck still allows token-guarded restoration if the catch saw our token.
+                try {
+                    $ownershipCheck = Invoke-ProbeSql $ownsLeaseSql
+                    if ($ownershipCheck -in @('0', '1')) { $ownsLease = $ownershipCheck }
+                } catch { }
+                if ($ownsLease -eq '1') {
+                    $restoreNeeded = $true
+                    $Probe.before.leaseExpiredBeforeInject = $true
+                    $Probe.before.leaseExisted = $lastAttemptLeaseExisted
+                    $Probe.passed = $false
+                    $Probe.detail = 'Failure injection SQL threw after committing the lease token.'
+                } elseif ($ownsLease -ne '0') {
+                    $Probe.restored = $false
+                    $Probe.passed = $false
+                    $Probe.detail += ' Could not determine whether the job lease requires restoration.'
+                }
+            }
+        }
+        if ($restoreNeeded) {
             try {
-                $Probe.restored = $null -ne $restore -and (Invoke-ProbeSql -Sql $restore -Mutating) -eq '1'
+                $Probe.restored = (Invoke-ProbeSql -Sql $lastAttemptRestore -Mutating) -eq '1'
             } catch { $Probe.restored = $false }
             if ($Probe.restored -ne $true) {
                 $Probe.passed = $false
                 $Probe.detail += ' Job lease restoration could not be confirmed.'
+            } elseif (-not $injected) {
+                $Probe.detail += ' Restored the pre-injection snapshot.'
             }
-        } else {
-            $Probe.before.waitedForExpiredLeaseMs = $leaseTimer.ElapsedMilliseconds
         }
     }
 }

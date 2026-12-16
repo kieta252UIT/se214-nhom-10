@@ -77,14 +77,17 @@ Lệnh tạo container `se214-nfr-postgres` ở cổng `55433` với DB `s3_nfr_
 
 ---
 
-## 4. Lệnh chạy bài đo chính thức (`S3-14`, ngày 16/12/2026)
+## 4. Lệnh chạy bài đo NFR
 
-Chạy từ thư mục gốc của repo. Dùng Run-ID mới khi đo lại để giữ nguyên kết quả đã lưu.
+Chạy từ thư mục gốc của repo. Các lệnh tạo Run-ID theo thời điểm chạy. Run-ID chính thức của đợt 1 (`S3-14`) được ghi trong [báo cáo kết quả đo](../../docs/kiem-thu/ket-qua-nfr-sprint-3.md). Khi đo lại, dùng Run-ID mới để giữ nguyên kết quả đợt 1.
 
 ```powershell
 Copy-Item .\scripts\nfr\inputs-nfr-sprint-3.example.json .\scripts\nfr\inputs-nfr-sprint-3.json -Force
-$nfr01Dir = '.\scripts\nfr\results\nfr01-s314-20261216'
-$nfr03Dir = '.\scripts\nfr\results\nfr03-s314-20261216-official'
+$runStamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$nfr01RunId = "nfr01-$runStamp"
+$nfr01Dir = ".\scripts\nfr\results\$nfr01RunId"
+$nfr03RunId = "nfr03-$runStamp"
+$nfr03Dir = ".\scripts\nfr\results\$nfr03RunId"
 New-Item -ItemType Directory -Path $nfr01Dir, $nfr03Dir -Force | Out-Null
 
 $env:S3_BASE_URL = 'https://localhost'
@@ -109,21 +112,24 @@ k6 run --out "json=$nfr03Dir\nfr-03-raw.json" `
     -BaseUrl https://localhost `
     -ListingId 32000000-0000-4000-8010-000000000004 `
     -Runs 5 `
-    -RunId nfr02-s314-20261216 `
+    -RunId "nfr02-$runStamp" `
     -IgnoreCertificateErrors
 ```
+
+Script Lighthouse cũng tự tạo Run-ID nếu bỏ tham số `-RunId`.
 
 ### Probe NFR-01 — BR-01/06 trong pha đo
 
 Mở cửa sổ PowerShell thứ hai và chạy khi k6 đang ở `scenario:measure` với 200 VUs. Probe truy vấn trước và sau khi thay đổi fixture, rồi khôi phục trạng thái fixture trên DB cô lập.
 
 ```powershell
+$runStamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 .\scripts\nfr\probe-nfr-01-br01-br06.ps1 `
     -BaseUrl https://localhost `
     -DockerContainer se214-nfr-postgres `
     -Database s3_nfr_load `
     -PgUser se214_nfr `
-    -RunId nfr01-s314-20261216-under-load `
+    -RunId "nfr01-probe-$runStamp" `
     -OutputBaseDir .\scripts\nfr\results `
     -InsecureTls
 ```
@@ -133,6 +139,7 @@ Mở cửa sổ PowerShell thứ hai và chạy khi k6 đang ở `scenario:measu
 Chạy sau lượt tải NFR-03 chính thức khi hàng đợi khởi tạo đã trống. Dùng tệp phiên thử do Bước 3 tạo và giữ các tên cấu hình phiên HTTPS khớp Bước 4.
 
 ```powershell
+$runStamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 .\scripts\nfr\probe-nfr-03-dynamic.ps1 `
     -BaseUrl https://localhost `
     -DockerContainer se214-nfr-postgres `
@@ -143,7 +150,8 @@ Chạy sau lượt tải NFR-03 chính thức khi hàng đợi khởi tạo đã
     -CsrfCookieName '__Host-se214_csrf' `
     -MaxUpdateWaitSeconds 300 `
     -PollIntervalSeconds 5 `
-    -RunId nfr03-s314-20261216-dynamic `
+    -LeaseWaitSeconds 30 `
+    -RunId "nfr03-probe-$runStamp" `
     -OutputBaseDir .\scripts\nfr\results `
     -InsecureTls
 ```
