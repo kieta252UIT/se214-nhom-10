@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import { toast } from "@/stores/useToastStore";
+import { listPendingWalletAdjustIntents } from "@/utils/adminWalletAdjustIntent";
 import { useAuthStore } from "@/stores/useAuthStore";
 import {
   capNhatTaiKhoan,
@@ -155,6 +157,14 @@ export function UserManagementPage() {
   const [decisionReason, setDecisionReason] = useState("");
   const [decisionError, setDecisionError] = useState<string | null>(null);
 
+  // Modal điều chỉnh ví tài khoản Người dùng (UC-24, S3-08)
+  const [adjustWalletTarget, setAdjustWalletTarget] = useState<{
+    id: string;
+    email: string;
+    hoTen: string;
+  } | null>(null);
+  const [pendingWalletTick, setPendingWalletTick] = useState(0);
+
   const [submitting, setSubmitting] = useState(false);
   const userId = useAuthStore((state) => state.user?.id);
   const editIntent = useIdemIntent<CapNhatTaiKhoanBody>("edit", userId);
@@ -256,6 +266,7 @@ export function UserManagementPage() {
   };
 
   const pendingIntents = listPendingIntents(userId);
+  const pendingWalletIntents = pendingWalletTick >= 0 ? listPendingWalletAdjustIntents(userId) : [];
 
   const openEdit = (acc: TaiKhoanQuanTri) => {
     const saved = editIntent.open(acc.id, acc);
@@ -486,7 +497,7 @@ export function UserManagementPage() {
         </div>
       )}
 
-      {pendingIntents.length > 0 && (
+      {(pendingIntents.length > 0 || pendingWalletIntents.length > 0) && (
         <div className="staff-card" style={{ padding: "0.75rem 1rem", marginBottom: "1rem", borderColor: "#f59e0b" }}>
           <div style={{ fontSize: "0.85rem", color: "#b45309", marginBottom: "6px" }}>
             Thao tác chưa rõ kết quả. Mở lại và bấm "Gửi lại" để xác nhận (không áp dụng lần hai):
@@ -513,6 +524,23 @@ export function UserManagementPage() {
                 </button>
               );
             })}
+            {pendingWalletIntents.map((intent) => (
+              <button
+                key={`walletAdjust.${intent.accountId}`}
+                type="button"
+                className="staff-btn staff-btn-outline staff-btn-sm"
+                disabled={submitting}
+                onClick={() =>
+                  setAdjustWalletTarget({
+                    id: intent.accountId,
+                    email: intent.accountEmail || intent.accountId,
+                    hoTen: intent.accountName || "",
+                  })
+                }
+              >
+                Điều chỉnh ví: {intent.accountEmail || intent.accountId}
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -645,6 +673,16 @@ export function UserManagementPage() {
                         >
                           Sửa / Phân quyền
                         </button>
+                        {acc.vaiTro === "nguoi_dung" && (
+                          <button
+                            type="button"
+                            className="staff-btn staff-btn-primary staff-btn-sm"
+                            disabled={submitting}
+                            onClick={() => setAdjustWalletTarget(acc)}
+                          >
+                            Điều chỉnh ví
+                          </button>
+                        )}
                         {acc.trangThai === "bi_khoa" && (
                           <button
                             type="button"
@@ -992,6 +1030,17 @@ export function UserManagementPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Modal Điều chỉnh ví tài khoản Người dùng (UC-24, S3-08) */}
+      {adjustWalletTarget && (
+        <DieuChinhViModal
+          accountId={adjustWalletTarget.id}
+          accountEmail={adjustWalletTarget.email}
+          accountName={adjustWalletTarget.hoTen}
+          onClose={() => setAdjustWalletTarget(null)}
+          onPendingChange={() => setPendingWalletTick((n) => n + 1)}
+        />
       )}
     </div>
   );
