@@ -4,7 +4,6 @@ import static com.realestates.backend.auth.domain.ThaoTacNghiepVu.KHIEU_NAI_GIAO
 import static com.realestates.backend.complaint.domain.LoiKhieuNai.khongHopLe;
 
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
-import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.complaint.domain.KhieuNaiRepository;
 import com.realestates.backend.complaint.domain.KhieuNaiRepository.BoLoc;
 import com.realestates.backend.complaint.domain.KhieuNaiRepository.Phieu;
@@ -57,7 +56,7 @@ public class KhieuNaiService {
                 if (!bam.equals(cu.get().bam())) {
                     throw LoiKhieuNai.xungDot();
                 }
-                return new KetQua<>(chiTiet(cu.get(), user), true);
+                return new KetQua<>(chiTiet(cu.get(), user.getEmail()), true);
             }
             var goc = repo.giaoDichCua(chu, yc.giaoDichGocId()).orElseThrow(LoiKhieuNai::khongTimThay);
             List<Phieu> truoc = repo.khoaPhieuCungGoc(chu, goc.id());
@@ -71,15 +70,13 @@ public class KhieuNaiService {
             Phieu moi = new Phieu(UUID.randomUUID(), chu, goc, yc.phieuTruocId(), lyDo, canCu, key, bam,
                     clock.instant().truncatedTo(ChronoUnit.MICROS), "cho_giai_quyet", null, null, null, 0, ids.size());
             repo.taoVaGanAnh(moi, ids, clock);
-            return new KetQua<>(chiTiet(moi, user), false);
+            return new KetQua<>(chiTiet(moi, user.getEmail()), false);
         });
     }
 
     public TrangKhieuNaiResponse danhSach(String cookie, int trang, int kichThuoc, String trangThai, UUID goc) {
         var user = quyen.kiemTraQuyenThaoTac(cookie, KHIEU_NAI_GIAO_DICH, null, null);
-        if (trang < 0 || kichThuoc < 1 || kichThuoc > 100 || (trangThai != null && !TRANG_THAI.contains(trangThai))) {
-            throw khongHopLe("Tham số phân trang hoặc trạng thái không hợp lệ.");
-        }
+        kiemTraTrang(trang, kichThuoc, trangThai);
         BoLoc loc = new BoLoc(user.getTaiKhoanId(), goc, trangThai);
         Map<UUID, Long> daBu = new HashMap<>();
         var noiDung = repo.danhSach(loc, (long) trang * kichThuoc, kichThuoc).stream()
@@ -89,25 +86,31 @@ public class KhieuNaiService {
 
     public ChiTietKhieuNaiResponse doc(String cookie, UUID id) {
         var user = quyen.kiemTraQuyenThaoTac(cookie, KHIEU_NAI_GIAO_DICH, null, null);
-        return chiTiet(repo.timPhieu(user.getTaiKhoanId(), id).orElseThrow(LoiKhieuNai::khongTimThay), user);
+        return chiTiet(repo.timPhieu(user.getTaiKhoanId(), id).orElseThrow(LoiKhieuNai::khongTimThay), user.getEmail());
+    }
+
+    static void kiemTraTrang(int trang, int kichThuoc, String trangThai) {
+        if (trang < 0 || kichThuoc < 1 || kichThuoc > 100 || (trangThai != null && !TRANG_THAI.contains(trangThai))) {
+            throw khongHopLe("Tham số phân trang hoặc trạng thái không hợp lệ.");
+        }
     }
 
     private long tongBu(UUID goc) {
         return dieuChinh.tongDaBuThietHai(goc).longValueExact();
     }
 
-    private ChiTietKhieuNaiResponse chiTiet(Phieu p, PrincipalPhienHienTai user) {
+    ChiTietKhieuNaiResponse chiTiet(Phieu p, String email) {
         long tong = tongBu(p.goc().id());
         var anh = repo.anhCuaPhieu(p.id()).stream().map(AnhKhieuNaiService::metadata).toList();
         var lichSu = repo.danhSach(new BoLoc(p.chu(), p.goc().id(), null), 0, Integer.MAX_VALUE).stream()
-                .filter(k -> !k.id().equals(p.id())).map(k -> tomTat(k, user.getEmail(), tong)).toList();
+                .filter(k -> !k.id().equals(p.id())).map(k -> tomTat(k, email, tong)).toList();
         return new ChiTietKhieuNaiResponse(p.id(), p.goc().id(), p.goc().loai(), p.goc().soTien(), p.chu(),
-                user.getEmail(), p.truoc(), p.trangThai(), p.lyDo(), p.canCu(), anh, p.goc().soTien(),
+                email, p.truoc(), p.trangThai(), p.lyDo(), p.canCu(), anh, p.goc().soTien(),
                 tong, Math.max(0, p.goc().soTien() - tong), p.daBu(), p.lyDoQuyetDinh(), p.nguoiQuyetDinh(),
                 p.quyetDinhLuc(), p.taoLuc(), lichSu);
     }
 
-    private static KhieuNaiItemResponse tomTat(Phieu p, String email, long tong) {
+    static KhieuNaiItemResponse tomTat(Phieu p, String email, long tong) {
         return new KhieuNaiItemResponse(p.id(), p.goc().id(), p.goc().loai(), p.goc().soTien(), p.chu(),
                 email, p.truoc(), p.trangThai(), p.lyDo(), p.canCu(), null, p.daBu(), tong, p.lyDoQuyetDinh(),
                 p.soAnh(), p.taoLuc(), p.quyetDinhLuc());
@@ -144,7 +147,7 @@ public class KhieuNaiService {
         throw khongHopLe("Mã giao dịch, phiếu hoặc ảnh phải là UUID hợp lệ.");
     }
 
-    private static String vanBan(String s, int toiThieu) {
+    static String vanBan(String s, int toiThieu) {
         s = s == null ? "" : s;
         int dau = 0;
         int cuoi = s.length();
@@ -156,7 +159,7 @@ public class KhieuNaiService {
         }
         int n = s.codePointCount(dau, cuoi);
         if (n < toiThieu || n > 2000 || s.indexOf(0) >= 0) {
-            throw khongHopLe("Kiểm tra độ dài lý do (10–2.000 ký tự) và căn cứ gửi lại (1–2.000 ký tự).");
+            throw khongHopLe("Nội dung phải có từ " + toiThieu + " đến 2.000 ký tự hợp lệ.");
         }
         return n == 0 ? null : s.substring(dau, cuoi);
     }
