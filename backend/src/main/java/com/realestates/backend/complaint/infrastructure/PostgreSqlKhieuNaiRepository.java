@@ -24,17 +24,19 @@ public class PostgreSqlKhieuNaiRepository implements KhieuNaiRepository {
         this.jdbc = jdbc;
     }
 
-    private static final String PHIEU = """
-            SELECT p.*, g.loai, g.so_tien,
+    private static final String COT_PHIEU = """
+            p.*, g.loai, g.so_tien,
                    (SELECT count(*) FROM se214.anh_khieu_nai a WHERE a.khieu_nai_id = p.id) AS so_anh,
                    COALESCE((SELECT h.so_tien FROM se214.boi_hoan_dieu_chinh_vi b
                              JOIN se214.giao_dich_vi h ON h.id = b.giao_dich_vi_id
                              WHERE b.khieu_nai_id = p.id AND b.la_bu_thiet_hai
                                AND h.trang_thai = 'thanh_cong'), 0) AS da_bu
+            """;
+    private static final String NGUON = """
             FROM se214.khieu_nai_giao_dich p
             JOIN se214.giao_dich_vi g ON g.id = p.giao_dich_goc_id
-            WHERE p.nguoi_gui_id = ?
             """;
+    private static final String PHIEU = "SELECT " + COT_PHIEU + NGUON + " WHERE p.nguoi_gui_id = ? ";
     private static final String LOC = """
              AND (?::uuid IS NULL OR p.giao_dich_goc_id = ?) AND (?::text IS NULL OR p.trang_thai = ?)
             """;
@@ -64,6 +66,60 @@ public class PostgreSqlKhieuNaiRepository implements KhieuNaiRepository {
     @Override
     public Optional<Phieu> timPhieu(UUID chu, UUID id) {
         return jdbc.query(PHIEU + " AND p.id = ?", PostgreSqlKhieuNaiRepository::phieu, chu, id).stream().findFirst();
+    }
+
+    @Override
+    public Optional<UUID> chuPhieu(UUID id) {
+        return jdbc.query("SELECT nguoi_gui_id FROM se214.khieu_nai_giao_dich WHERE id=?",
+                (rs, n) -> rs.getObject(1, UUID.class), id).stream().findFirst();
+    }
+
+    @Override
+    public TrangQuanTri trangQuanTri(String trangThai, String tuKhoa, long boQua, int gioiHan) {
+        String loc = NGUON + """
+                JOIN se214.tai_khoan t ON t.id = p.nguoi_gui_id
+                WHERE (?::text IS NULL OR p.trang_thai = ?)
+                  AND (strpos(p.id::text, lower(?)) > 0 OR strpos(lower(t.email), lower(?)) > 0
+                       OR strpos(lower(p.ly_do), lower(?)) > 0)
+                """;
+        var dong = jdbc.query("SELECT t.email, " + COT_PHIEU + loc + " ORDER BY p.tao_luc DESC, p.id LIMIT ? OFFSET ?",
+                (rs, n) -> new DongQuanTri(phieu(rs, n), rs.getString("email")),
+                trangThai, trangThai, tuKhoa, tuKhoa, tuKhoa, gioiHan, boQua);
+        long tong = jdbc.queryForObject("SELECT count(*) " + loc, Long.class,
+                trangThai, trangThai, tuKhoa, tuKhoa, tuKhoa);
+        return new TrangQuanTri(dong, tong);
+    }
+
+    @Override
+    public Optional<PhatLai> phatLaiQuyetDinh(UUID admin, String maYDinh) {
+        // V16 giữ khóa và băm trên phiếu. Audit lưu kết quả bất biến kể cả từ chối không có bút toán.
+        return jdbc.query("""
+                SELECT p.du_lieu_bam_quyet_dinh, n.du_lieu_truoc_sau -> 'sau' AS ket_qua
+                FROM se214.khieu_nai_giao_dich p
+                LEFT JOIN se214.nhat_ky_kiem_toan n ON n.nguoi_thuc_hien_id = p.nguoi_quyet_dinh_id
+                    AND n.tai_khoan_muc_tieu_id = p.nguoi_gui_id
+                    AND n.hanh_dong IN ('chap_thuan_khieu_nai','tu_choi_khieu_nai')
+                    AND n.du_lieu_truoc_sau -> 'sau' ->> 'phieuId' = p.id::text
+                WHERE p.nguoi_quyet_dinh_id=? AND p.ma_y_dinh_quyet_dinh=?
+                """, (rs, n) -> new PhatLai(rs.getString(1), rs.getString(2)), admin, maYDinh).stream().findFirst();
+    }
+
+    @Override
+    public Optional<Phieu> khoaPhieu(UUID chu, UUID id) {
+        return jdbc.query(PHIEU + " AND p.id = ? FOR UPDATE OF p", PostgreSqlKhieuNaiRepository::phieu,
+                chu, id).stream().findFirst();
+    }
+
+    @Override
+    public void ghiQuyetDinh(Phieu p, QuyetDinh q) {
+        int soDong = jdbc.update("""
+                UPDATE se214.khieu_nai_giao_dich SET trang_thai=?, nguoi_quyet_dinh_id=?, ly_do_quyet_dinh=?,
+                    ma_y_dinh_quyet_dinh=?, du_lieu_bam_quyet_dinh=?, quyet_dinh_luc=?
+                WHERE id=? AND trang_thai='cho_giai_quyet'
+                """, q.trangThai(), q.admin(), q.lyDo(), q.maYDinh(), q.bam(), Timestamp.from(q.luc()), p.id());
+        if (soDong != 1) {
+            throw new IllegalStateException("Không cập nhật được phiếu đã khóa.");
+        }
     }
 
     @Override

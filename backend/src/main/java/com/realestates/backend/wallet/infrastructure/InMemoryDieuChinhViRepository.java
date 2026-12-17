@@ -6,7 +6,9 @@ import com.realestates.backend.wallet.domain.GiaoDichViRepository;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +21,7 @@ public class InMemoryDieuChinhViRepository implements DieuChinhViRepository {
 
     private final GiaoDichViRepository giaoDichViRepository;
     private final List<LienKetDieuChinh> lienKet = new ArrayList<>();
+    private final Map<UUID, GiaoDichVi> boiHoanTheoPhieu = new HashMap<>();
 
     public InMemoryDieuChinhViRepository(GiaoDichViRepository giaoDichViRepository) {
         this.giaoDichViRepository = Objects.requireNonNull(giaoDichViRepository);
@@ -40,10 +43,25 @@ public class InMemoryDieuChinhViRepository implements DieuChinhViRepository {
 
     @Override
     public synchronized BigDecimal tongDaBuThietHai(UUID giaoDichGocId) {
+        BigDecimal boiHoan = boiHoanTheoPhieu.values().stream()
+                .filter(g -> giaoDichGocId.equals(g.giaoDichGocId()) && "thanh_cong".equals(g.trangThai()))
+                .map(GiaoDichVi::soTien).reduce(BigDecimal.ZERO, BigDecimal::add);
         return lienKet.stream()
                 .filter(lk -> lk.laBuThietHai() && giaoDichGocId.equals(lk.giaoDichGocId()))
                 .map(lk -> timGiaoDich(lk.viId(), lk.giaoDichViId()).map(GiaoDichVi::soTien).orElse(BigDecimal.ZERO))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .reduce(boiHoan, BigDecimal::add);
+    }
+
+    @Override
+    public synchronized Map<UUID, Long> tongDaBuTheoTrang(List<UUID> ids) {
+        Map<UUID, Long> tong = new HashMap<>();
+        ids.forEach(id -> tong.computeIfAbsent(id, goc -> tongDaBuThietHai(goc).longValueExact()));
+        return tong;
+    }
+
+    @Override
+    public synchronized void luuBoiHoan(UUID phieuId, UUID adminId, GiaoDichVi hoan) {
+        boiHoanTheoPhieu.put(phieuId, hoan);
     }
 
     @Override
@@ -71,6 +89,7 @@ public class InMemoryDieuChinhViRepository implements DieuChinhViRepository {
 
     public synchronized void clear() {
         lienKet.clear();
+        boiHoanTheoPhieu.clear();
     }
 
     private Optional<GiaoDichVi> timGiaoDich(UUID viId, UUID id) {

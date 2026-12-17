@@ -32,10 +32,20 @@ public interface KhieuNaiRepository {
                  String maYDinh, String bam, Instant taoLuc, String trangThai,
                  UUID nguoiQuyetDinh, String lyDoQuyetDinh, Instant quyetDinhLuc, long daBu, int soAnh) {}
     record BoLoc(UUID chu, UUID goc, String trangThai) {}
+    record DongQuanTri(Phieu phieu, String email) {}
+    record TrangQuanTri(List<DongQuanTri> dong, long tong) {}
+    record PhatLai(String bam, String ketQuaJson) {}
+    record QuyetDinh(UUID admin, String maYDinh, String bam, String trangThai, String lyDo,
+                     Instant luc, long tienBu, String ketQuaJson) {}
     record TepChoDon(UUID id, String khoaTep) {}
 
     Optional<GiaoDich> giaoDichCua(UUID chu, UUID id);
     Optional<Phieu> timPhieu(UUID chu, UUID id);
+    Optional<UUID> chuPhieu(UUID id);
+    TrangQuanTri trangQuanTri(String trangThai, String tuKhoa, long boQua, int gioiHan);
+    Optional<PhatLai> phatLaiQuyetDinh(UUID admin, String maYDinh);
+    Optional<Phieu> khoaPhieu(UUID chu, UUID id);
+    void ghiQuyetDinh(Phieu phieu, QuyetDinh quyetDinh);
     Optional<Phieu> phatLaiPhieu(UUID chu, String maYDinh);
     List<Phieu> danhSach(BoLoc loc, long boQua, int gioiHan);
     long dem(BoLoc loc);
