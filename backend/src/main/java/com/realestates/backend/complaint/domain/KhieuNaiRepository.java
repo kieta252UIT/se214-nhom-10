@@ -9,6 +9,7 @@ import java.util.UUID;
 
 public interface KhieuNaiRepository {
     Duration HAN_ANH = Duration.ofHours(1);
+    String TIEN_TO_DA_LUU = "don:da-luu:";
 
     record Anh(UUID id, UUID chu, String khoaTep, String ten, String mime, long kichThuoc,
                String sha256, String maYDinh, Instant taoLuc, String trangThai) {
@@ -20,9 +21,13 @@ public interface KhieuNaiRepository {
             return new Anh(id, chu, khoaTep, ten, mime, kichThuoc, sha256, maYDinh, taoLuc, moi);
         }
 
-        public Anh choDon(UUID idHangDon, Instant taoLucDon) {
+        public boolean daLuu() {
+            return "tam".equals(trangThai) || ("cho_don".equals(trangThai) && maDonDaLuu(maYDinh));
+        }
+
+        public Anh choDon(UUID idHangDon, Instant taoLucDon, boolean daLuu) {
             // V14 yêu cầu mã duy nhất và khác rỗng. Mã nội bộ dài hơn giới hạn 128 ký tự của client.
-            String maDon = "don:" + chu + ":" + sha256 + ":" + idHangDon;
+            String maDon = (daLuu ? TIEN_TO_DA_LUU : "don:") + chu + ":" + sha256 + ":" + idHangDon;
             return new Anh(idHangDon, chu, khoaTep, ten, mime, kichThuoc, sha256, maDon, taoLucDon, "cho_don");
         }
     }
@@ -32,7 +37,12 @@ public interface KhieuNaiRepository {
                  String maYDinh, String bam, Instant taoLuc, String trangThai,
                  UUID nguoiQuyetDinh, String lyDoQuyetDinh, Instant quyetDinhLuc, long daBu, int soAnh) {}
     record BoLoc(UUID chu, UUID goc, String trangThai) {}
-    record TepChoDon(UUID id, String khoaTep, Instant taoLuc) {}
+    record TepChoDon(UUID id, String khoaTep, Instant taoLuc, boolean daLuu) {}
+
+    // Mã cũ không phân biệt nguồn cho_tai và tam, nên vẫn phải chờ xóa được tệp.
+    static boolean maDonDaLuu(String ma) {
+        return ma.startsWith(TIEN_TO_DA_LUU) && ma.codePointCount(0, ma.length()) > 128;
+    }
 
     Optional<GiaoDich> giaoDichCua(UUID chu, UUID id);
     Optional<Phieu> timPhieu(UUID chu, UUID id);
@@ -48,7 +58,10 @@ public interface KhieuNaiRepository {
     Optional<Anh> phatLaiAnh(UUID chu, String maYDinh);
     void themAnh(Anh anh);
     boolean xacNhan(UUID id, Instant hanDuoi);
-    Optional<TepChoDon> choDonSauLoi(Anh anh, Instant taoLucDon);
+    default Optional<TepChoDon> choDonSauLoi(Anh anh, Instant taoLucDon) {
+        return choDonSauLoi(anh, taoLucDon, anh.daLuu());
+    }
+    Optional<TepChoDon> choDonSauLoi(Anh anh, Instant taoLucDon, boolean daLuu);
     void danhDauQuaHan(Instant hanDuoi);
     List<TepChoDon> choDon(int gioiHan, int boQua);
     void xoaHangChoDon(UUID id);

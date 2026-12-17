@@ -163,39 +163,44 @@ public class PostgreSqlKhieuNaiRepository implements KhieuNaiRepository {
     }
 
     @Override
-    public Optional<TepChoDon> choDonSauLoi(Anh a, Instant taoLucDon) {
+    public Optional<TepChoDon> choDonSauLoi(Anh a, Instant taoLucDon, boolean daLuu) {
         // Nếu worker vừa dọn trước khi PUT kết thúc, tạo lại hàng giữ khóa tệp.
         // Đổi id để DELETE cũ của worker không xóa nhầm hàng chờ mới. Không đụng ảnh TX2 đã commit.
-        Anh don = a.choDon(UUID.randomUUID(), taoLucDon);
+        Anh don = a.choDon(UUID.randomUUID(), taoLucDon, daLuu);
         return jdbc.query(THEM_ANH + """
                 ON CONFLICT (khoa_tep) DO UPDATE
-                SET id = EXCLUDED.id, trang_thai = 'cho_don', ma_y_dinh = EXCLUDED.ma_y_dinh,
+                SET id = EXCLUDED.id, trang_thai = 'cho_don',
+                    ma_y_dinh = CASE WHEN anh_khieu_nai.trang_thai = 'cho_don'
+                                         AND length(anh_khieu_nai.ma_y_dinh) > 128
+                                         AND starts_with(anh_khieu_nai.ma_y_dinh, ?)
+                                    THEN anh_khieu_nai.ma_y_dinh ELSE EXCLUDED.ma_y_dinh END,
                     tao_luc = EXCLUDED.tao_luc
                 WHERE anh_khieu_nai.trang_thai IN ('cho_tai','cho_don')
-                RETURNING id, khoa_tep, tao_luc
+                RETURNING id, khoa_tep, tao_luc, ma_y_dinh
                 """, PostgreSqlKhieuNaiRepository::tepChoDon,
                 don.id(), a.chu(), a.khoaTep(), a.ten(), a.mime(), a.kichThuoc(), a.sha256(),
-                don.maYDinh(), Timestamp.from(taoLucDon), "cho_don").stream().findFirst();
+                don.maYDinh(), Timestamp.from(taoLucDon), "cho_don", TIEN_TO_DA_LUU).stream().findFirst();
     }
 
     private static TepChoDon tepChoDon(ResultSet rs, int row) throws SQLException {
         return new TepChoDon(rs.getObject("id", UUID.class), rs.getString("khoa_tep"),
-                rs.getTimestamp("tao_luc").toInstant());
+                rs.getTimestamp("tao_luc").toInstant(), KhieuNaiRepository.maDonDaLuu(rs.getString("ma_y_dinh")));
     }
 
     @Override
     public void danhDauQuaHan(Instant hanDuoi) {
         jdbc.update("""
                 UPDATE se214.anh_khieu_nai SET trang_thai = 'cho_don',
-                    ma_y_dinh = concat('don:', nguoi_tai_id, ':', sha256, ':', id)
+                    ma_y_dinh = concat(CASE WHEN trang_thai = 'tam' THEN ? ELSE 'don:' END,
+                                       nguoi_tai_id, ':', sha256, ':', id)
                 WHERE trang_thai IN ('tam','cho_tai') AND khieu_nai_id IS NULL AND tao_luc <= ?
-                """, Timestamp.from(hanDuoi));
+                """, TIEN_TO_DA_LUU, Timestamp.from(hanDuoi));
     }
 
     @Override
     public List<TepChoDon> choDon(int gioiHan, int boQua) {
         return jdbc.query("""
-                SELECT id, khoa_tep, tao_luc FROM se214.anh_khieu_nai WHERE trang_thai = 'cho_don'
+                SELECT id, khoa_tep, tao_luc, ma_y_dinh FROM se214.anh_khieu_nai WHERE trang_thai = 'cho_don'
                 ORDER BY tao_luc, id LIMIT ? OFFSET ?
                 """, PostgreSqlKhieuNaiRepository::tepChoDon, gioiHan, boQua);
     }

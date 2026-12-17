@@ -38,6 +38,9 @@ import javax.imageio.ImageIO;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -387,15 +390,19 @@ class PostgreSqlKhieuNaiTests {
                 """, Boolean.class);
     }
 
-    @Test
-    void khoGhiMuonSauTimeoutVaXoaBuKhongThayTep() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void khoGhiMuonSauTimeoutVaXoaBuKhongThayTep(boolean donTruocKhiThuLai) throws Exception {
         String key = key();
         kho.truocKhiLuu = () -> { throw new AuthProviderUnavailableException("Timeout khi lưu"); };
         upload(u1, key, WEBP).andExpect(status().isServiceUnavailable());
         String cu = kho.xoaKhongThay;
         assertThat(cu).isNotNull();
         assertThat(repo.phatLaiAnh(u1.id(), key)).isEmpty();
-        worker.donQuaHan(Instant.now());
+        Instant moc = Instant.now();
+        if (donTruocKhiThuLai) {
+            worker.donQuaHan(moc);
+        }
         assertThat(runtime.queryForObject("""
                 SELECT count(*) FROM se214.anh_khieu_nai
                 WHERE khoa_tep=? AND trang_thai='cho_don' AND ma_y_dinh<>?
@@ -406,14 +413,65 @@ class PostgreSqlKhieuNaiTests {
         id(gui(mvc, u1, key(), body(goc, List.of(moi))));
         String khoaMoi = repo.timAnh(moi).orElseThrow().khoaTep();
         assertThat(khoaMoi).isNotEqualTo(cu);
+        if (!donTruocKhiThuLai) {
+            worker.donQuaHan(moc.plusSeconds(301));
+        }
+        assertThat(kho.tonTai(cu)).isFalse();
+        assertThat(runtime.queryForObject("""
+                SELECT count(*) FROM se214.anh_khieu_nai WHERE khoa_tep=? AND trang_thai='cho_don'
+                """, Integer.class, cu)).isOne();
         kho.luu(cu, WEBP, "image/webp"); // Kho hoàn tất lần ghi đầu sau khi client đã thử lại.
         assertThat(kho.tonTai(cu)).isTrue();
-        worker.donQuaHan(Instant.now().plusSeconds(7200));
+        worker.donQuaHan(moc.plusSeconds(7200));
         assertThat(kho.tonTai(cu)).isFalse();
         assertThat(runtime.queryForObject("SELECT count(*) FROM se214.anh_khieu_nai WHERE khoa_tep=?",
                 Integer.class, cu)).isZero();
         assertThat(repo.phatLaiAnh(u1.id(), key).orElseThrow().id()).isEqualTo(moi);
         assertThat(kho.doc(khoaMoi)).containsExactly(WEBP);
+        mvc.perform(get(ANH + "/" + moi + "/content").cookie(cookie(u1)))
+                .andExpect(status().isOk()).andExpect(content().bytes(WEBP));
+    }
+
+    @Test
+    @Timeout(30)
+    void choTaiQuaHanSauKhiTienTrinhDungKhongChanLoDonTiepTheo() throws Exception {
+        Instant moc = Instant.now();
+        List<String> khoaCu = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            UUID id = UUID.randomUUID();
+            String khoa = "complaints/" + id + ".webp";
+            khoaCu.add(khoa);
+            repo.themAnh(new KhieuNaiRepository.Anh(id, u1.id(), khoa, "a.webp", "image/webp",
+                    WEBP.length, "a".repeat(64), key(), moc.minusSeconds(3601), "cho_tai"));
+        }
+        UUID tam = tai(u1);
+        String khoaTam = repo.timAnh(tam).orElseThrow().khoaTep();
+        worker.donQuaHan(moc.plusSeconds(7200));
+        assertThat(repo.timAnh(tam)).isEmpty();
+        assertThat(kho.tonTai(khoaTam)).isFalse();
+
+        var sauKhoiDong = new AnhKhieuNaiService(quyen(), new PostgreSqlKhieuNaiRepository(runtime),
+                new AnhBangChungStorage(kho));
+        Instant sau30Ngay = moc.plusSeconds(TimeUnit.DAYS.toSeconds(30));
+        sauKhoiDong.donQuaHan(sau30Ngay);
+        assertThat(runtime.queryForList("""
+                SELECT khoa_tep FROM se214.anh_khieu_nai WHERE nguoi_tai_id=? AND trang_thai='cho_don'
+                """, String.class, u1.id())).containsExactlyInAnyOrderElementsOf(khoaCu);
+        khoaCu.forEach(khoa -> kho.luu(khoa, WEBP, "image/webp"));
+        sauKhoiDong.donQuaHan(sau30Ngay.plusSeconds(7200));
+        assertThat(khoaCu).noneMatch(kho::tonTai);
+        assertThat(runtime.queryForObject("SELECT count(*) FROM se214.anh_khieu_nai WHERE nguoi_tai_id=?",
+                Integer.class, u1.id())).isZero();
+    }
+
+    @Test
+    void anhTamQuaHanDaMatTepVanDonDuocHang() throws Exception {
+        UUID id = tai(u1);
+        var anh = repo.timAnh(id).orElseThrow();
+        kho.xoa(anh.khoaTep());
+        worker.donQuaHan(Instant.now().plusSeconds(3601));
+        assertThat(repo.timAnh(id)).isEmpty();
+        assertThat(repo.phatLaiAnh(u1.id(), anh.maYDinh())).isEmpty();
     }
 
     @Test
@@ -469,8 +527,9 @@ class PostgreSqlKhieuNaiTests {
                 moi = id(upload(u1, key, WEBP));
                 // Worker khác tiến trình chạy trước khi PUT cũ ghi tệp vào kho.
                 worker.donQuaHan(Instant.now());
-                assertThat(runtime.queryForObject("SELECT count(*) FROM se214.anh_khieu_nai WHERE khoa_tep=?",
-                        Integer.class, khoaCu)).isZero();
+                assertThat(runtime.queryForObject("""
+                        SELECT count(*) FROM se214.anh_khieu_nai WHERE khoa_tep=? AND trang_thai='cho_don'
+                        """, Integer.class, khoaCu)).isOne();
                 kho.loiXoaSauPut = true;
             } finally {
                 choVe.countDown();
