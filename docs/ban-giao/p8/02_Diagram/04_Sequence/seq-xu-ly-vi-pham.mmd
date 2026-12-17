@@ -1,0 +1,77 @@
+sequenceDiagram
+    %% SRS 3.1 - UC-14 UC-17 FR-08 FR-09
+    %% SDD-03: Controller thuoc Presentation, Application Service dieu phoi use case.
+    actor KDV as KiemDuyetVien
+    actor AD as QuanTriVien
+    participant GiaoDienWeb
+    participant KiemDuyetBaoCaoController
+    participant KiemDuyetBaoCaoService
+    participant QuanLyTaiKhoanController
+    participant QuanLyTaiKhoanApplicationService
+    participant XacThucService
+    participant CoSoDuLieu
+    participant HeThongThongBao
+    KDV->>GiaoDienWeb: xemBaoCaoVaBanDaDuyetGanNhat(baoCaoId)
+    GiaoDienWeb->>KiemDuyetBaoCaoController: GET /api/moderation/reports/{reportId}
+    KiemDuyetBaoCaoController->>KiemDuyetBaoCaoService: layBanDeXuLy(baoCaoId)
+    KiemDuyetBaoCaoService->>CoSoDuLieu: layBaoCaoVaBanDaDuyetGanNhat(baoCaoId)
+    CoSoDuLieu-->>KiemDuyetBaoCaoService: noiDungVaMaBanDaDuyet
+    KiemDuyetBaoCaoService-->>KiemDuyetBaoCaoController: noiDungVaMaBanDaDuyet
+    KiemDuyetBaoCaoController-->>GiaoDienWeb: phienBanDaDuyetId, phienBanDaDuyetGanNhat, anhBangChung, ETag
+    Note over GiaoDienWeb,CoSoDuLieu: Ban sua chua duyet thi xet ban cu. Ban sua da duyet thi xet ban moi. Tin cho duyet khong duoc cong khai ban cu.
+    KDV->>GiaoDienWeb: ketLuan(baoCaoId, maBanDaXem, ketLuan, lyDo)
+    GiaoDienWeb->>KiemDuyetBaoCaoController: POST /api/moderation/reports/{reportId}/decision (If-Match, Idempotency-Key)
+    KiemDuyetBaoCaoController->>KiemDuyetBaoCaoService: xuLyKetLuan(phienBanDaDuyetDaXemId, ketLuan, lyDo)
+    KiemDuyetBaoCaoService->>CoSoDuLieu: batDauGiaoDich()
+    KiemDuyetBaoCaoService->>CoSoDuLieu: khoaTaiKhoanTinGoiBaoCaoVaViPham(baoCaoId)
+    alt Bao cao da xu ly
+        KiemDuyetBaoCaoService->>CoSoDuLieu: hoanTacGiaoDich()
+        KiemDuyetBaoCaoService-->>KiemDuyetBaoCaoController: traKetQuaDaXuLy()
+        KiemDuyetBaoCaoController-->>GiaoDienWeb: traKetQuaDaXuLy()
+    else Tin da_xoa truoc quyet dinh
+        KiemDuyetBaoCaoService->>CoSoDuLieu: dongBaoCaoKhongTangViPham(da_dong, tin_da_xoa)
+        KiemDuyetBaoCaoService->>CoSoDuLieu: xacNhanGiaoDich()
+    else Ban da duyet gan nhat vua thay doi
+        KiemDuyetBaoCaoService->>CoSoDuLieu: hoanTacGiaoDich()
+        KiemDuyetBaoCaoService-->>KiemDuyetBaoCaoController: yeuCauXemLaiBanDaDuyetMoiNhat()
+        KiemDuyetBaoCaoController-->>GiaoDienWeb: yeuCauXemLaiBanDaDuyetMoiNhat()
+    else Khong thay vi pham
+        KiemDuyetBaoCaoService->>CoSoDuLieu: bacBoGiuNguyenTinGoiVaSoLan(da_bac_bo, lyDo)
+        KiemDuyetBaoCaoService->>CoSoDuLieu: xacNhanGiaoDich()
+    else Xac nhan vi pham
+        KiemDuyetBaoCaoService->>CoSoDuLieu: xacNhanGoTinKetThucGoi(da_xac_nhan, bi_go_vi_pham, ket_thuc_do_go_tin)
+        KiemDuyetBaoCaoService->>CoSoDuLieu: ghiViPhamDuyNhatTheoTinVaTinhNguong()
+        CoSoDuLieu-->>KiemDuyetBaoCaoService: tongTinViPhamVaCanCuMoiSauLanTuChoi
+        KiemDuyetBaoCaoService->>CoSoDuLieu: xacNhanGiaoDich()
+        opt Tu ba tin vi pham va can cu moi va khong co cho_admin
+            KiemDuyetBaoCaoService-->>KiemDuyetBaoCaoController: nhacKDVGuiYeuCauKhoa()
+            KiemDuyetBaoCaoController-->>GiaoDienWeb: nhacKDVGuiYeuCauKhoa()
+            KDV->>GiaoDienWeb: xacNhanGuiYeuCauKhoa()
+            GiaoDienWeb->>KiemDuyetBaoCaoController: guiYeuCauKhoa()
+            KiemDuyetBaoCaoController->>KiemDuyetBaoCaoService: guiYeuCauKhoa()
+            KiemDuyetBaoCaoService->>CoSoDuLieu: taoYeuCauKhoaNguyenTuNeuDuDieuKien(cho_admin)
+        end
+    end
+    opt Co ket qua moi da commit
+        KiemDuyetBaoCaoService->>HeThongThongBao: thongBaoKetQuaSauCommit()
+    end
+    KiemDuyetBaoCaoService-->>KiemDuyetBaoCaoController: ketThucPhienKDV()
+    KiemDuyetBaoCaoController-->>GiaoDienWeb: ketThucPhienKDV()
+    opt Phien Admin doc lap
+        AD->>GiaoDienWeb: xemXetYeuCauKhoa(quyetDinh, lyDo)
+        GiaoDienWeb->>QuanLyTaiKhoanController: xuLyYeuCauKhoa()
+        QuanLyTaiKhoanController->>QuanLyTaiKhoanApplicationService: xuLyYeuCauKhoa()
+        QuanLyTaiKhoanApplicationService->>CoSoDuLieu: batDauGiaoDich()
+        QuanLyTaiKhoanApplicationService->>CoSoDuLieu: khoaTaiKhoanVaYeuCauChoAdmin()
+        alt Yeu cau da xu ly
+            QuanLyTaiKhoanApplicationService->>CoSoDuLieu: hoanTacGiaoDich()
+        else Chap thuan
+            QuanLyTaiKhoanApplicationService->>CoSoDuLieu: khoaTaiKhoanVaThuHoiQuyenPhien(bi_khoa, da_duyet, lyDo)
+            QuanLyTaiKhoanApplicationService->>CoSoDuLieu: xacNhanGiaoDich()
+            QuanLyTaiKhoanApplicationService->>HeThongThongBao: thongBaoKhoaTaiKhoan()
+        else Tu choi
+            QuanLyTaiKhoanApplicationService->>CoSoDuLieu: tuChoiLuuMocViPham(bi_tu_choi, lyDo)
+            QuanLyTaiKhoanApplicationService->>CoSoDuLieu: xacNhanGiaoDich()
+        end
+    end
+    Note over QuanLyTaiKhoanApplicationService,XacThucService: Moi thao tac can quyen kiem tra thu hoi ngay. Khoa vo thoi han va khong doi trang thai tin. Loi ghi phai rollback.
