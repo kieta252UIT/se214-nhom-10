@@ -62,7 +62,10 @@ public interface DoiSoatRepository {
     ) {
     }
 
-    /** Số liệu một ví: đầu kỳ = tổng có dấu trước tuLuc; cuối kỳ = đầu kỳ + biến động trong kỳ (tới mốc chốt). */
+    /**
+     * Số liệu một ví: đầu kỳ = tổng có dấu trước tuLuc; cuối kỳ = đầu kỳ + biến động trong kỳ (tới mốc chốt).
+     * {@code soDuSauButToanCuoi}: so_du_sau ghi trên bút toán cuối tới ranh giới kỳ, null nếu chưa có bút toán.
+     */
     record SoLieuVi(
             UUID viId,
             UUID taiKhoanId,
@@ -73,7 +76,8 @@ public interface DoiSoatRepository {
             long muaGoiTrongKy,
             long soDuCuoiKy,
             long soDuViHienTai,
-            boolean coButToanSauKy
+            boolean coButToanSauKy,
+            Long soDuSauButToanCuoi
     ) {
     }
 

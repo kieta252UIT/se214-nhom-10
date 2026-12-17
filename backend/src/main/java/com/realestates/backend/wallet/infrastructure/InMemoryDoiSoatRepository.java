@@ -44,7 +44,7 @@ public class InMemoryDoiSoatRepository implements DoiSoatRepository {
 
     @Override
     public synchronized Optional<PhienDoiSoat> timTheoId(UUID id) {
-        return Optional.ofNullable(phien.get(id));
+        return Optional.ofNullable(phien.get(id)).filter(p -> "da_xong".equals(p.trangThaiXuLy()));
     }
 
     @Override
@@ -77,6 +77,7 @@ public class InMemoryDoiSoatRepository implements DoiSoatRepository {
 
     private List<PhienDoiSoat> loc(String trangThai) {
         List<PhienDoiSoat> ds = new ArrayList<>(phien.values().stream()
+                .filter(p -> "da_xong".equals(p.trangThaiXuLy()))
                 .filter(p -> trangThai == null || trangThai.equals(p.trangThai())).toList());
         ds.sort(Comparator.comparing(PhienDoiSoat::taoLuc).reversed());
         return ds;

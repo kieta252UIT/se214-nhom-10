@@ -83,7 +83,7 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                             FROM se214.giao_dich_vi g CROSS JOIN k
                             WHERE g.trang_thai = 'thanh_cong'
                         )
-                        SELECT v.id, v.tai_khoan_id, v.so_du_vnd,
+                        SELECT v.id, v.tai_khoan_id, v.so_du_vnd, b.so_du_sau AS so_du_sau_cuoi,
                                COALESCE(a.so_du_truoc, v.so_du_vnd) + COALESCE(SUM(g.co_dau) FILTER (WHERE g.truoc), 0) AS dau,
                                COALESCE(SUM(g.so_tien) FILTER (WHERE g.trong AND g.loai = 'nap_tien' AND g.chieu = 'cong'), 0) AS nap,
                                COALESCE(SUM(g.so_tien) FILTER (
@@ -98,8 +98,22 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                             WHERE x.vi_id = v.id AND x.trang_thai = 'thanh_cong'
                             ORDER BY x.thoi_diem_ghi_nhan, x.id LIMIT 1
                         ) a ON true
+                        -- Số dư ghi trên bút toán cuối tới ranh giới kỳ: phát hiện sổ đứt quãng kể cả khi ví có giao dịch
+                        -- sau kỳ. Cùng thời điểm thì lấy mắt xích cuối (so_du_sau không là so_du_truoc của bút toán khác).
+                        LEFT JOIN LATERAL (
+                            SELECT x.so_du_sau FROM se214.giao_dich_vi x, k
+                            WHERE x.vi_id = v.id AND x.trang_thai = 'thanh_cong'
+                              AND x.thoi_diem_ghi_nhan < k.den AND x.thoi_diem_ghi_nhan <= k.moc
+                            ORDER BY x.thoi_diem_ghi_nhan DESC,
+                                     NOT EXISTS (SELECT 1 FROM se214.giao_dich_vi y
+                                                 WHERE y.vi_id = x.vi_id AND y.id <> x.id AND y.trang_thai = 'thanh_cong'
+                                                   AND y.thoi_diem_ghi_nhan = x.thoi_diem_ghi_nhan
+                                                   AND y.so_du_truoc = x.so_du_sau) DESC,
+                                     x.id DESC
+                            LIMIT 1
+                        ) b ON true
                         LEFT JOIN g ON g.vi_id = v.id
-                        GROUP BY v.id, v.tai_khoan_id, v.so_du_vnd, a.so_du_truoc
+                        GROUP BY v.id, v.tai_khoan_id, v.so_du_vnd, a.so_du_truoc, b.so_du_sau
                         ORDER BY v.id
                         """, (rs, i) -> {
                             long dau = rs.getLong("dau");
@@ -109,7 +123,7 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                             long bienDong = rs.getLong("bien_dong");
                             return new SoLieuVi(uuid(rs, "id"), uuid(rs, "tai_khoan_id"), dau, nap, hoan,
                                     bienDong - nap - hoan + mua, mua, dau + bienDong, rs.getLong("so_du_vnd"),
-                                    rs.getBoolean("sau"));
+                                    rs.getBoolean("sau"), soHoacNull(rs, "so_du_sau_cuoi"));
                         }, tu, den, moc),
                 jdbcTemplate.query("""
                         SELECT g.id, v.tai_khoan_id, g.ma_thu_tien_cong, g.so_tien
@@ -118,7 +132,7 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                           AND g.thoi_diem_ghi_nhan >= ? AND g.thoi_diem_ghi_nhan < ? AND g.thoi_diem_ghi_nhan <= ?
                         ORDER BY g.thoi_diem_ghi_nhan, g.id
                         """, NAP, tu, den, moc),
-                napTheoMaThu(maThuTienCong),
+                napTheoMaThu(maThuTienCong, moc),
                 jdbcTemplate.query("""
                         SELECT g.id, v.tai_khoan_id, l.gia_da_mua, l.thoi_luong_da_cap_giay, g.so_tien
                         FROM se214.lan_mua_goi l
@@ -136,18 +150,22 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
         ));
     }
 
-    private Map<String, ButToanNap> napTheoMaThu(Collection<String> maThu) {
+    /** Bút toán nạp theo mã thu tiền, chỉ tới mốc chốt như truy vấn tổng (ghi sau mốc coi như ví chưa cộng). */
+    private Map<String, ButToanNap> napTheoMaThu(Collection<String> maThu, Timestamp moc) {
         if (maThu == null || maThu.isEmpty()) {
             return Map.of();
         }
-        List<String> ds = new ArrayList<>(maThu);
-        String dauHoi = String.join(",", Collections.nCopies(ds.size(), "?"));
+        List<Object> thamSo = new ArrayList<>();
+        thamSo.add(moc);
+        thamSo.addAll(maThu);
+        String dauHoi = String.join(",", Collections.nCopies(maThu.size(), "?"));
         Map<String, ButToanNap> ketQua = new HashMap<>();
         jdbcTemplate.query("""
                 SELECT g.id, v.tai_khoan_id, g.ma_thu_tien_cong, g.so_tien
                 FROM se214.giao_dich_vi g JOIN se214.vi_dien_tu v ON v.id = g.vi_id
-                WHERE g.loai = 'nap_tien' AND g.trang_thai = 'thanh_cong' AND g.ma_thu_tien_cong IN (""" + dauHoi + ")",
-                NAP, ds.toArray()).forEach(n -> ketQua.put(n.maThuTienCong(), n));
+                WHERE g.loai = 'nap_tien' AND g.trang_thai = 'thanh_cong' AND g.thoi_diem_ghi_nhan <= ?
+                  AND g.ma_thu_tien_cong IN (""" + dauHoi + ")",
+                NAP, thamSo.toArray()).forEach(n -> ketQua.put(n.maThuTienCong(), n));
         return ketQua;
     }
 
@@ -181,12 +199,19 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                         s.maYeuCauNap(), s.maThuTienCong(), s.soTienCongVnd(), s.soTienNoiBoVnd(), s.chenhLechVnd(),
                         s.moTa());
             }
+            if (p.nguoiChayId() != null) {
+                // UC-22: chỉ phiên thủ công có Admin thực hiện; V16 cho chay_doi_soat không cần tin/tài khoản mục tiêu.
+                jdbcTemplate.update("""
+                        INSERT INTO se214.nhat_ky_kiem_toan (id, nguoi_thuc_hien_id, hanh_dong, du_lieu_truoc_sau, ly_do, thoi_diem)
+                        VALUES (?, ?, 'chay_doi_soat', jsonb_build_object('phienDoiSoatId', ?::text, 'trangThai', ?::text), ?, ?)
+                        """, UUID.randomUUID(), p.nguoiChayId(), p.id(), p.trangThai(), p.ghiChu(), ts(p.taoLuc()));
+            }
         });
     }
 
     @Override
     public Optional<PhienDoiSoat> timTheoId(UUID id) {
-        return jdbcTemplate.query("SELECT " + COT_PHIEN + " FROM se214.phien_doi_soat p WHERE p.id = ?", PHIEN, id)
+        return jdbcTemplate.query("SELECT " + COT_PHIEN + " FROM se214.phien_doi_soat p WHERE p.id = ? AND p.trang_thai_xu_ly = 'da_xong'", PHIEN, id)
                 .stream().findFirst();
     }
 
@@ -221,14 +246,15 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
     @Override
     public List<PhienDoiSoat> timTrang(String trangThai, int trang, int kichThuoc) {
         return jdbcTemplate.query("SELECT " + COT_PHIEN + " FROM se214.phien_doi_soat p"
-                        + " WHERE (?::text IS NULL OR p.trang_thai = ?) ORDER BY p.tao_luc DESC, p.id LIMIT ? OFFSET ?",
+                        + " WHERE p.trang_thai_xu_ly = 'da_xong' AND (?::text IS NULL OR p.trang_thai = ?) ORDER BY p.tao_luc DESC, p.id LIMIT ? OFFSET ?",
                 PHIEN, trangThai, trangThai, kichThuoc, (long) trang * kichThuoc);
     }
 
     @Override
     public long dem(String trangThai) {
         Long so = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM se214.phien_doi_soat WHERE (?::text IS NULL OR trang_thai = ?)",
+                "SELECT count(*) FROM se214.phien_doi_soat WHERE trang_thai_xu_ly = 'da_xong'"
+                        + " AND (?::text IS NULL OR trang_thai = ?)",
                 Long.class, trangThai, trangThai);
         return so == null ? 0 : so;
     }
