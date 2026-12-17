@@ -22,11 +22,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -165,6 +167,82 @@ class JobTinhDiemGoiYNenServiceTest {
     // =========================================================================
     // 2. NHÓM TEST: DISTRIBUTED LEASE & KIỂM HAI TIẾN TRÌNH (SDD-23)
     // =========================================================================
+
+    @Test
+    void matLeaseKhiChotKhongRetryHayBatFallbackKeCaKhiHangDoiRong() {
+        var lease = new InMemoryJobLeaseRepository() {
+            @Override
+            public boolean renewLeaseWithToken(String job, String token, Duration ttl, Instant time) {
+                return false;
+            }
+        };
+        var service = new JobTinhDiemGoiYNenService(lease, lichSuXemRepository, diemGoiYRepository, kiemTraTinAdapter,
+                thuatToanTinhDiem, fixedClock, "worker-a", Duration.ofMinutes(2), 1, 0L);
+        UUID id = UUID.randomUUID();
+        var diemCu = new DiemGoiY(id, UUID.randomUUID(), BigDecimal.TEN, now.minusSeconds(60));
+        for (boolean coDuLieu : List.of(false, true)) {
+            if (coDuLieu) {
+                diemGoiYRepository.save(diemCu);
+                diemGoiYRepository.danhDauCanTinhLai(id, now.minusSeconds(1));
+                lichSuXemRepository.save(LichSuXem.taoMoi(id, diemCu.tinId(), now.minusSeconds(1)));
+            }
+            var ketQua = service.chayJobTinhDiemNen();
+            assertFalse(ketQua.thanhCong());
+            assertEquals(0, ketQua.soLanRetry());
+            assertFalse(ketQua.daKichHoatFallback());
+            assertFalse(service.isDangKichHoatFallback());
+            assertTrue(lease.findLastFailedAt(JobTinhDiemGoiYNenService.TEN_JOB).isEmpty());
+            assertTrue(lease.findLastProcessedAt(JobTinhDiemGoiYNenService.TEN_JOB).isEmpty());
+        }
+        assertEquals(List.of(diemCu), diemGoiYRepository.findByTaiKhoanId(id));
+        assertEquals(1L, diemGoiYRepository.findTaiKhoanCanTinhLai().get(id));
+        assertEquals(1L, lichSuXemRepository.findTaiKhoanCanTinhDiem().get(id));
+    }
+
+    @Test
+    void ghiBaoMatLeaseThiBoQuaChotNhungLoiThatVanNemVaRetry() {
+        String job = JobTinhDiemGoiYNenService.TEN_JOB;
+        String token = leaseRepository.acquireLeaseToken(job, "worker-a", Duration.ofMinutes(2), now).orElseThrow();
+        assertFalse(leaseRepository.executeWithRenewableLease(job, token, fixedClock,
+                () -> false, () -> fail("Không được chốt khi ghi báo mất lease")));
+        var loi = new IllegalStateException("Lỗi ghi lô");
+        assertSame(loi, assertThrows(IllegalStateException.class, () -> leaseRepository.executeWithRenewableLease(
+                job, token, fixedClock, () -> { throw loi; }, () -> true)));
+
+        var diem = Mockito.spy(diemGoiYRepository);
+        diem.danhDauCanTinhLai(UUID.randomUUID(), now.minusSeconds(1));
+        Mockito.doThrow(loi).when(diem).saveAll(Mockito.anyList());
+        var service = new JobTinhDiemGoiYNenService(leaseRepository, lichSuXemRepository, diem, kiemTraTinAdapter,
+                thuatToanTinhDiem, fixedClock, "worker-a", Duration.ofMinutes(2), 2, 0L);
+        var ketQua = service.chayJobTinhDiemNen();
+        assertEquals(2, ketQua.soLanRetry());
+        assertTrue(ketQua.daKichHoatFallback());
+        assertEquals(Optional.of(now), leaseRepository.findLastFailedAt(job));
+        Mockito.verify(diem, Mockito.times(2)).saveAll(Mockito.anyList());
+    }
+
+    @Test
+    void ghiDiemVaXacNhanHaiHangDoiCungThuTuUuidPostgres() {
+        UUID dau = new UUID(1, 0);
+        UUID cuoi = new UUID(-1, 0);
+        var nguoc = new LinkedHashMap<UUID, Long>();
+        nguoc.put(cuoi, 2L);
+        nguoc.put(dau, 1L);
+        var diem = Mockito.spy(diemGoiYRepository);
+        var xem = Mockito.spy(lichSuXemRepository);
+        Mockito.doReturn(nguoc).when(diem).findTaiKhoanCanTinhLai();
+        Mockito.doReturn(nguoc).when(xem).findTaiKhoanCanTinhDiem();
+        var service = new JobTinhDiemGoiYNenService(leaseRepository, xem, diem, kiemTraTinAdapter,
+                thuatToanTinhDiem, fixedClock, "worker-a");
+
+        assertTrue(service.chayJobTinhDiemNen().thanhCong());
+        var thuTu = Mockito.inOrder(diem, xem);
+        thuTu.verify(diem).deleteByTaiKhoanId(dau);
+        thuTu.verify(diem).deleteByTaiKhoanId(cuoi);
+        var tang = List.of(dau, cuoi);
+        thuTu.verify(diem).xacNhanDaTinhLai(Mockito.argThat(m -> List.copyOf(m.keySet()).equals(tang)));
+        thuTu.verify(xem).xacNhanDaTinhDiem(Mockito.argThat(m -> List.copyOf(m.keySet()).equals(tang)));
+    }
 
     @Test
     @DisplayName("SDD-23 & Ghi chú S2-10: Kiểm hai tiến trình cùng tick - Chỉ 1 tiến trình giành lease, tiến trình 2 bỏ qua")
@@ -1127,7 +1205,7 @@ class JobTinhDiemGoiYNenServiceTest {
                     @Override public boolean isLeaseHeldBy(String j, String i, Instant n) { return leaseRepository.isLeaseHeldBy(j, i, n); }
                     @Override public boolean updateLastProcessedAt(String j, String i, Instant l) { return leaseRepository.updateLastProcessedAt(j, i, l); }
                     @Override public boolean updateLastProcessedAtWithToken(String j, String t, Instant l) { return leaseRepository.updateLastProcessedAtWithToken(j, t, l); }
-                    @Override public boolean executeWithValidLease(String j, String t, Instant n, Runnable a) { return leaseRepository.executeWithValidLease(j, t, n, a); }
+                    @Override public boolean executeWithValidLease(String j, String t, Instant n, BooleanSupplier a) { return leaseRepository.executeWithValidLease(j, t, n, a); }
                     @Override public Optional<Instant> findLastProcessedAt(String j) { return leaseRepository.findLastProcessedAt(j); }
                     @Override public Optional<Instant> findLastFailedAt(String j) { return leaseRepository.findLastFailedAt(j); }
                     @Override public boolean recordFailure(String j, String t, Instant f) { return leaseRepository.recordFailure(j, t, f); }
@@ -1186,7 +1264,7 @@ class JobTinhDiemGoiYNenServiceTest {
                     @Override public boolean isLeaseHeldBy(String j, String i, Instant n) { return leaseRepository.isLeaseHeldBy(j, i, n); }
                     @Override public boolean updateLastProcessedAt(String j, String i, Instant l) { return leaseRepository.updateLastProcessedAt(j, i, l); }
                     @Override public boolean updateLastProcessedAtWithToken(String j, String t, Instant l) { return leaseRepository.updateLastProcessedAtWithToken(j, t, l); }
-                    @Override public boolean executeWithValidLease(String j, String t, Instant n, Runnable a) { return leaseRepository.executeWithValidLease(j, t, n, a); }
+                    @Override public boolean executeWithValidLease(String j, String t, Instant n, BooleanSupplier a) { return leaseRepository.executeWithValidLease(j, t, n, a); }
                     @Override public Optional<Instant> findLastProcessedAt(String j) { return leaseRepository.findLastProcessedAt(j); }
                     @Override public Optional<Instant> findLastFailedAt(String j) { return leaseRepository.findLastFailedAt(j); }
                     @Override public boolean recordFailure(String j, String t, Instant f) { return leaseRepository.recordFailure(j, t, f); }

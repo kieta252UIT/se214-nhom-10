@@ -10,12 +10,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
@@ -111,20 +113,23 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
 
     @Override
     @Transactional
-    public boolean executeWithValidLease(String jobName, String leaseToken, Instant now, Runnable action) {
+    public boolean executeWithValidLease(String jobName, String leaseToken, Instant now, BooleanSupplier action) {
+        return khoaLease(jobName, leaseToken, now) && hoanTat(action.getAsBoolean());
+    }
+
+    private boolean khoaLease(String jobName, String leaseToken, Instant now) {
         List<String> tokens = jdbcTemplate.query("""
                 SELECT lease_token FROM se214.job_lease
                 WHERE job_name = ? AND lease_token = ? AND lease_until > ?
                 FOR UPDATE
                 """, (rs, rowNum) -> rs.getString(1), jobName, leaseToken, Timestamp.from(now));
-        if (tokens.isEmpty()) return false;
-        action.run();
-        return true;
+        return !tokens.isEmpty();
     }
 
     @Override
     @Transactional
-    public boolean executeWithRenewableLease(String jobName, String token, Clock clock, Runnable ghi, Runnable chot) {
+    public boolean executeWithRenewableLease(String jobName, String token, Clock clock,
+            BooleanSupplier ghi, BooleanSupplier chot) {
         // Không giữ khóa dòng lease lúc ghi các lô. Heartbeat trên kết nối khác phải commit được.
         Boolean hopLe = jdbcTemplate.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM se214.job_lease
@@ -133,12 +138,15 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
         if (!Boolean.TRUE.equals(hopLe)) {
             return false;
         }
-        ghi.run();
         // Mọi thay đổi vẫn chưa commit. Mất token hoặc hết hạn phải rollback cả điểm và hàng đợi.
-        if (!executeWithValidLease(jobName, token, clock.instant(), chot)) {
-            throw new IllegalStateException("Mất lease trong khi ghi điểm gợi ý");
+        return hoanTat(ghi.getAsBoolean() && khoaLease(jobName, token, clock.instant()) && chot.getAsBoolean());
+    }
+
+    private boolean hoanTat(boolean thanhCong) {
+        if (!thanhCong) {
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
         }
-        return true;
+        return thanhCong;
     }
 
     @Override

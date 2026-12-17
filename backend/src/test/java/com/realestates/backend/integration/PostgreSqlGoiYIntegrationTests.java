@@ -46,6 +46,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -55,10 +56,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Bean;
@@ -672,8 +677,11 @@ class PostgreSqlGoiYIntegrationTests {
             String token = jobLeaseRepository.acquireLeaseToken(job, "batch", java.time.Duration.ofMinutes(2), T0)
                     .orElseThrow();
             assertThat(jobLeaseRepository.executeWithRenewableLease(job, token, Clock.fixed(T0, ZoneOffset.UTC),
-                    () -> diemGoiYRepository.saveAll(lo),
-                    () -> assertThat(jobLeaseRepository.updateLastProcessedAtWithToken(job, token, T0)).isTrue()))
+                    () -> {
+                        diemGoiYRepository.saveAll(lo);
+                        return true;
+                    },
+                    () -> jobLeaseRepository.updateLastProcessedAtWithToken(job, token, T0)))
                     .isTrue();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM se214.diem_goi_y WHERE tin_id = ?", Integer.class, tin))
                     .isEqualTo(1001);
@@ -683,6 +691,132 @@ class PostgreSqlGoiYIntegrationTests {
                     .isEqualTo(lo.getLast());
             assertThat(jobLeaseRepository.findLastProcessedAt(job)).contains(T0);
         });
+    }
+
+    @Test
+    @DisplayName("Worker khác chiếm lease sau khi ghi lô và xóa dấu chờ thì rollback, không retry hay bật fallback")
+    void matLeaseGiuaGhiVaChot() throws java.io.IOException {
+        capQuyenRuntime();
+        String job = JobTinhDiemGoiYNenService.TEN_JOB;
+        UUID id = account("lease-user");
+        UUID tin = UUID.randomUUID();
+        var diemCu = new DiemGoiY(id, tin, BigDecimal.TEN, T0.minusSeconds(60), 1);
+        Duration ttl = Duration.ofMinutes(2);
+        Instant tiepQuan = T0.plus(ttl).plusSeconds(1);
+        try {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+            insertListing(tin, UUID.randomUUID(), id, id, "lease", BigDecimal.TEN, T0.minusSeconds(60));
+            diemGoiYRepository.save(diemCu);
+            diemGoiYRepository.danhDauCanTinhLai(id, T0.minusSeconds(1));
+            var phienBan = diemGoiYRepository.findTaiKhoanCanTinhLai().get(id);
+            assertThat(phienBan).isNotNull();
+
+            // Chỉ bọc callback ghi của job. Giao dịch và kiểm tra token vẫn qua bean PostgreSQL thật.
+            var leaseA = Mockito.mock(JobLeaseRepository.class, AdditionalAnswers.delegatesTo(jobLeaseRepository));
+            var ketQuaGhi = new AtomicReference<Boolean>();
+            Mockito.doAnswer(call -> {
+                String token = call.getArgument(1);
+                BooleanSupplier ghi = call.getArgument(3);
+                boolean ok = jobLeaseRepository.executeWithRenewableLease(job, token, call.getArgument(2), () -> {
+                    jdbc.execute("SET LOCAL ROLE se214_runtime");
+                    assertThat(ghi.getAsBoolean()).isTrue();
+                    assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(id, tin).orElseThrow().capNhatLuc())
+                            .isEqualTo(T0);
+                    assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).doesNotContainKey(id);
+                    // Đồng hồ A vẫn ở T0 để phép kiểm tra cuối phải phát hiện token đã đổi.
+                    trenKetNoiKhac(() -> assertThat(jobLeaseRepository.acquireLeaseToken(
+                            job, "worker-b", ttl, tiepQuan)).isPresent());
+                    return true;
+                }, call.getArgument(4));
+                ketQuaGhi.set(ok);
+                return ok;
+            }).when(leaseA).executeWithRenewableLease(Mockito.eq(job), Mockito.anyString(), Mockito.any(),
+                    Mockito.any(), Mockito.any());
+
+            var workerA = new JobTinhDiemGoiYNenService(leaseA, lichSuXemRepository, diemGoiYRepository, adapter,
+                    new ThuatToanTinhDiemGoiY(), Clock.fixed(T0, ZoneOffset.UTC), "worker-a", ttl, 1, 0L);
+            var ketQua = workerA.chayJobTinhDiemNen();
+            assertThat(ketQuaGhi.get()).isFalse();
+            Mockito.verify(leaseA, Mockito.never()).updateLastProcessedAtWithToken(
+                    Mockito.anyString(), Mockito.anyString(), Mockito.any());
+            assertThat(ketQua.thanhCong()).isFalse();
+            assertThat(ketQua.soLanRetry()).isZero();
+            assertThat(ketQua.daKichHoatFallback()).isFalse();
+            assertThat(workerA.isDangKichHoatFallback()).isFalse();
+            assertThat(jobLeaseRepository.findLastFailedAt(job)).isEmpty();
+            assertThat(jobLeaseRepository.findLastProcessedAt(job)).isEmpty();
+            assertThat(jobLeaseRepository.isLeaseHeldBy(job, "worker-b", tiepQuan)).isTrue();
+            assertThat(diemGoiYRepository.findByTaiKhoanId(id)).containsExactly(diemCu);
+            assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).containsEntry(id, phienBan);
+        } finally {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+            jdbc.update("""
+                    WITH xoa_ban AS (DELETE FROM se214.phien_ban_tin WHERE tin_id = ?)
+                    DELETE FROM se214.tin_bat_dong_san WHERE id = ?
+                    """, tin, tin);
+            jdbc.update("DELETE FROM se214.tai_khoan WHERE id = ?", id);
+        }
+    }
+
+    @Test
+    @DisplayName("Heartbeat trên kết nối khác commit trong lúc ghi, cho phép chốt sau hạn lease ban đầu")
+    void giaHanSongSongTrongLucGhi() throws java.io.IOException {
+        capQuyenRuntime();
+        String job = "test-heartbeat-" + UUID.randomUUID();
+        UUID id = account("heartbeat-user");
+        Duration ttl = Duration.ofMinutes(2);
+        Instant giaHan = T0.plusSeconds(90);
+        Instant chot = T0.plusSeconds(150);
+        Clock clock = Mockito.mock(Clock.class);
+        Mockito.when(clock.instant()).thenReturn(T0);
+        try {
+            String token = jobLeaseRepository.acquireLeaseToken(job, "worker-a", ttl, T0).orElseThrow();
+            assertThat(jobLeaseRepository.executeWithRenewableLease(job, token, clock, () -> {
+                jdbc.execute("SET LOCAL ROLE se214_runtime");
+                diemGoiYRepository.danhDauCanTinhLai(id, T0);
+                trenKetNoiKhac(() -> {
+                    assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).doesNotContainKey(id);
+                    assertThat(jobLeaseRepository.renewLeaseWithToken(job, token, ttl, giaHan)).isTrue();
+                });
+                Mockito.when(clock.instant()).thenReturn(chot);
+                return true;
+            }, () -> jobLeaseRepository.updateLastProcessedAtWithToken(job, token, clock.instant()))).isTrue();
+            assertThat(jobLeaseRepository.findLastProcessedAt(job)).contains(chot);
+            assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).containsEntry(id, 1L);
+            assertThat(jobLeaseRepository.findByName(job).orElseThrow().leaseUntil()).isEqualTo(giaHan.plus(ttl));
+        } finally {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+            jdbc.update("DELETE FROM se214.tai_khoan WHERE id = ?", id);
+        }
+    }
+
+    private void trenKetNoiKhac(Runnable thaoTac) {
+        Integer pidGhi = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+        var daKetThuc = new CountDownLatch(1);
+        var loi = new AtomicReference<Throwable>();
+        Thread.ofPlatform().start(() -> {
+            try {
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    jdbc.execute("SET LOCAL lock_timeout = '3s'");
+                    jdbc.execute("SET LOCAL ROLE se214_runtime");
+                    assertThat(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)).isNotEqualTo(pidGhi);
+                    thaoTac.run();
+                });
+            } catch (Throwable ex) {
+                loi.set(ex);
+            } finally {
+                daKetThuc.countDown();
+            }
+        });
+        try {
+            assertThat(daKetThuc.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(ex);
+        }
+        if (loi.get() != null) {
+            throw new AssertionError("Giao dịch trên kết nối thứ hai thất bại", loi.get());
+        }
     }
 
     private UUID account(String prefix) {

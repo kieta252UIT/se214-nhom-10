@@ -73,7 +73,7 @@ class PostgreSqlJobLeaseFencingTests {
                 boolean wrote = leaseRepository.executeWithValidLease(job, tokenA, takeover, () -> {
                     diemGoiYRepository.saveAll(List.of(
                             new DiemGoiY(userId, tinId, new BigDecimal("12.0000"), takeover.plusSeconds(10))));
-                    leaseRepository.updateLastProcessedAtWithToken(job, tokenA, takeover.plusSeconds(10));
+                    return leaseRepository.updateLastProcessedAtWithToken(job, tokenA, takeover.plusSeconds(10));
                 });
                 assertThat(wrote).isFalse();
             } catch (Throwable ex) {
@@ -90,6 +90,7 @@ class PostgreSqlJobLeaseFencingTests {
                     diemGoiYRepository.saveAll(List.of(
                             new DiemGoiY(userId, tinId, new BigDecimal("88.5000"), takeover)));
                     assertThat(leaseRepository.updateLastProcessedAtWithToken(job, tokenB, takeover)).isTrue();
+                    return true;
                 });
                 assertThat(wrote).isTrue();
                 bCommitted.countDown();

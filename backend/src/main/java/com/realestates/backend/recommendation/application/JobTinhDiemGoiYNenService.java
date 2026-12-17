@@ -1,5 +1,6 @@
 package com.realestates.backend.recommendation.application;
 
+import com.realestates.backend.auth.domain.MaTranQuyenSprint2;
 import com.realestates.backend.recommendation.domain.DiemGoiY;
 import com.realestates.backend.recommendation.domain.DiemGoiYRepository;
 import com.realestates.backend.recommendation.domain.JobLeaseRepository;
@@ -355,7 +356,8 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
                 if (mocHetHanDen.isAfter(mocHetHanTu)) {
                     tapUserCanTinh.addAll(lichSuXemRepository.findTaiKhoanCoTuongTacHetHan30Ngay(mocHetHanTu, mocHetHanDen));
                 }
-                List<UUID> danhSachUserId = List.copyOf(tapUserCanTinh);
+                // Cùng thứ tự khóa cho điểm và hai LinkedHashMap xác nhận hàng đợi khi các worker chạy chồng.
+                List<UUID> danhSachUserId = MaTranQuyenSprint2.sapXepThuTuKhoaUuid(tapUserCanTinh);
 
                 if (danhSachUserId.isEmpty()) {
                     boolean checkpointed = !leaseMatTrongNen.get() && jobLeaseRepository.executeWithValidLease(
@@ -444,7 +446,7 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
                         () -> {
                             for (UUID userId : danhSachUserId) {
                                 if (leaseMatTrongNen.get()) {
-                                    throw new IllegalStateException("Mất lease trong khi ghi điểm gợi ý");
+                                    return false;
                                 }
                                 var hoSo = hoSoTheoTaiKhoan.get(userId);
                                 List<DiemGoiY> diemMoi = new ArrayList<>(danhSachTin.size());
@@ -461,6 +463,7 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
                             if (!daTinhTuXem.isEmpty()) {
                                 lichSuXemRepository.xacNhanDaTinhDiem(daTinhTuXem);
                             }
+                            return !leaseMatTrongNen.get();
                         },
                         () -> chotCheckpoint(activeToken, now, leaseMatTrongNen)
                 );
@@ -545,14 +548,11 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
         );
     }
 
-    private void chotCheckpoint(String token, Instant mocQuet, AtomicBoolean leaseMatTrongNen) {
+    private boolean chotCheckpoint(String token, Instant mocQuet, AtomicBoolean leaseMatTrongNen) {
         // Đọc lại giờ sau khi khóa dòng lease. Mốc quét có thể sớm hơn nhiều so với lúc ghi xong.
-        if (leaseMatTrongNen.get() || !jobLeaseRepository.renewLeaseWithToken(TEN_JOB, token, thoiHanLease, clock.instant())) {
-            throw new IllegalStateException("Lease đã hết hạn trước khi chốt điểm gợi ý");
-        }
-        if (!jobLeaseRepository.updateLastProcessedAtWithToken(TEN_JOB, token, mocQuet)) {
-            throw new IllegalStateException("Không thể cập nhật checkpoint với lease token hiện tại");
-        }
+        return !leaseMatTrongNen.get()
+                && jobLeaseRepository.renewLeaseWithToken(TEN_JOB, token, thoiHanLease, clock.instant())
+                && jobLeaseRepository.updateLastProcessedAtWithToken(TEN_JOB, token, mocQuet);
     }
 
     private void nhaLeaseAnToan(String activeToken) {

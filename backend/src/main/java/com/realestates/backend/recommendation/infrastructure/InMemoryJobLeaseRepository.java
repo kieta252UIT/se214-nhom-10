@@ -4,15 +4,30 @@ import com.realestates.backend.recommendation.domain.JobLease;
 import com.realestates.backend.recommendation.domain.JobLeaseRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Repository;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "in-memory", matchIfMissing = true)
 public class InMemoryJobLeaseRepository implements JobLeaseRepository {
+
+    // Chỉ công bố các lô điểm và xác nhận hàng đợi khi chốt thành công trên cùng luồng.
+    private static final ThreadLocal<List<Runnable>> GHI_CHO_CHOT = new ThreadLocal<>();
+
+    static void ghiKhiChot(Runnable ghi) {
+        var choChot = GHI_CHO_CHOT.get();
+        if (choChot == null) {
+            ghi.run();
+        } else {
+            choChot.add(ghi);
+        }
+    }
 
     private final ConcurrentHashMap<String, JobLease> store = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> tokens = new ConcurrentHashMap<>();
@@ -68,26 +83,36 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     @Override
     public synchronized boolean updateLastProcessedAtWithToken(String jobName, String leaseToken, Instant lastProcessedAt) {
         if (!leaseToken.equals(tokens.get(jobName))) return false;
-        failures.remove(jobName);
         JobLease current = store.get(jobName);
         if (current == null) return false;
-        store.put(jobName, new JobLease(
-                jobName,
-                current.instanceId(),
-                current.leaseUntil(),
-                current.lastHeartbeat(),
-                lastProcessedAt
-        ));
+        ghiKhiChot(() -> {
+            failures.remove(jobName);
+            store.put(jobName, new JobLease(jobName, current.instanceId(), current.leaseUntil(),
+                    current.lastHeartbeat(), lastProcessedAt));
+        });
         return true;
     }
 
     @Override
-    public synchronized boolean executeWithValidLease(String jobName, String leaseToken, Instant now, Runnable action) {
+    public synchronized boolean executeWithValidLease(String jobName, String leaseToken, Instant now, BooleanSupplier action) {
         JobLease current = store.get(jobName);
         if (current == null || !leaseToken.equals(tokens.get(jobName)) || !current.conHieuLuc(now)) {
             return false;
         }
-        action.run();
+        // Lần kiểm tra thứ hai trước khi chốt dùng chung các thao tác chờ của lượt ghi.
+        if (GHI_CHO_CHOT.get() != null) {
+            return action.getAsBoolean();
+        }
+        var choChot = new ArrayList<Runnable>();
+        GHI_CHO_CHOT.set(choChot);
+        try {
+            if (!action.getAsBoolean() || !leaseToken.equals(tokens.get(jobName))) {
+                return false;
+            }
+        } finally {
+            GHI_CHO_CHOT.remove();
+        }
+        choChot.forEach(Runnable::run);
         return true;
     }
 

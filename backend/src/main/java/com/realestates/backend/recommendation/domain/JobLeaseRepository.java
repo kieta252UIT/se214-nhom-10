@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 public interface JobLeaseRepository {
 
@@ -17,14 +18,14 @@ public interface JobLeaseRepository {
 
     boolean updateLastProcessedAtWithToken(String jobName, String leaseToken, Instant lastProcessedAt);
 
-    boolean executeWithValidLease(String jobName, String leaseToken, Instant now, Runnable action);
+    /** Callback trả false khi mất lease. Lỗi thực thi phải được ném ra cho bên gọi xử lý. */
+    boolean executeWithValidLease(String jobName, String leaseToken, Instant now, BooleanSupplier action);
 
     /** Ghi điểm và chốt checkpoint nguyên tử. Adapter giữ khóa suốt lượt ghi có thể gia hạn ngay trên luồng ghi. */
-    default boolean executeWithRenewableLease(String jobName, String token, Clock clock, Runnable ghi, Runnable chot) {
-        return executeWithValidLease(jobName, token, clock.instant(), () -> {
-            ghi.run();
-            chot.run();
-        });
+    default boolean executeWithRenewableLease(String jobName, String token, Clock clock,
+            BooleanSupplier ghi, BooleanSupplier chot) {
+        return executeWithValidLease(jobName, token, clock.instant(),
+                () -> ghi.getAsBoolean() && executeWithValidLease(jobName, token, clock.instant(), chot));
     }
 
     Optional<Instant> findLastProcessedAt(String jobName);
