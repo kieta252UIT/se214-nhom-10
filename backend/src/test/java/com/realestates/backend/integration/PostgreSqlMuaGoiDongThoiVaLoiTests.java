@@ -53,6 +53,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -148,6 +150,7 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
     void tearDown() {
         if (viId != null) {
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                db.update("DELETE FROM se214.boi_hoan_dieu_chinh_vi WHERE vi_id = ?", viId);
                 db.update("DELETE FROM se214.lan_mua_goi WHERE giao_dich_vi_id IN "
                         + "(SELECT id FROM se214.giao_dich_vi WHERE vi_id = ?)", viId);
                 db.update("DELETE FROM se214.giao_dich_vi WHERE vi_id = ?", viId);
@@ -250,7 +253,7 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
                 Future<MvcResult> yeuCauMua = pool.submit(
                         () -> mua(tin, "during-lock", GOI_30_NGAY, true).andExpect(status().isForbidden()).andReturn()
                 );
-                choDenKhiMuaBiChanBoiKhoa(pidGiuKhoa);
+                choDenKhiYeuCauBiChanBoiKhoa(pidGiuKhoa);
                 db.update("UPDATE se214.tai_khoan SET trang_thai = 'bi_khoa', moc_thu_hoi = moc_thu_hoi + 1 WHERE id = ?",
                         chuId);
                 return yeuCauMua;
@@ -309,6 +312,88 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
         kiemTraVi("1000", 1);
     }
 
+
+    @ParameterizedTest(name = "TS3-025: điều chỉnh trước = {0}")
+    @ValueSource(booleans = {true, false})
+    void dieuChinhXenMuaGoiVaPhatLai(boolean dieuChinhTruoc) throws Exception {
+        TinCho tin = ht.taoTinDaDuyet(chu, kdv);
+        napThu("500000");
+        TaiKhoanSession admin = ht.taoTaiKhoan(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Cookie phienAdmin = new Cookie(cookieConfig.getSessionCookieName(), admin.rawCookie());
+        String csrfAdmin = noiDung(mvc.perform(get("/api/csrf").cookie(phienAdmin))
+                .andExpect(status().isOk()).andReturn()).get("csrfToken").asString();
+
+        Callable<MvcResult> dieuChinh = () -> congVi(phienAdmin, csrfAdmin)
+                .andExpect(status().isCreated()).andReturn();
+        Callable<MvcResult> muaGoi = () -> mua(tin, "ts3-025-mua", GOI_30_NGAY, false)
+                .andExpect(status().isOk()).andReturn();
+
+        List<MvcResult> ketQua = thucThiTheoThuTuKhoa(
+                dieuChinhTruoc ? dieuChinh : muaGoi,
+                dieuChinhTruoc ? muaGoi : dieuChinh);
+        JsonNode ketQuaDieuChinh = noiDung(ketQua.get(dieuChinhTruoc ? 0 : 1));
+        JsonNode ketQuaMua = noiDung(ketQua.get(dieuChinhTruoc ? 1 : 0));
+        assertThat(ketQuaDieuChinh.get("soDuTruocVnd").asLong())
+                .isEqualTo(dieuChinhTruoc ? 500000L : 321000L);
+        assertThat(ketQuaDieuChinh.get("soDuSauVnd").asLong())
+                .isEqualTo(dieuChinhTruoc ? 700000L : 521000L);
+        assertThat(ketQuaMua.get("soDuConLaiVnd").asLong())
+                .isEqualTo(dieuChinhTruoc ? 521000L : 321000L);
+
+        assertThat(noiDung(congVi(phienAdmin, csrfAdmin).andExpect(status().isOk()).andReturn()))
+                .isEqualTo(ketQuaDieuChinh);
+        assertThat(noiDung(muaGoi.call())).isEqualTo(ketQuaMua);
+        kiemTraVi("521000", 1);
+        assertThat(db.queryForList("""
+                SELECT so_tien::bigint FROM se214.giao_dich_vi
+                WHERE vi_id = ? AND loai = 'dieu_chinh_admin' AND chieu_bien_dong = 'cong'
+                """, Long.class, viId)).containsExactly(200000L);
+        assertThat(ht.dem("""
+                SELECT count(*) FROM se214.nhat_ky_kiem_toan
+                WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'
+                """, chu.taiKhoan().getId())).isEqualTo(1);
+    }
+
+    private ResultActions congVi(Cookie phienAdmin, String csrfAdmin) throws Exception {
+        return mvc.perform(post("/api/admin/wallets/{id}/adjustments", chu.taiKhoan().getId())
+                .header(HttpHeaders.ORIGIN, ORIGIN)
+                .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfAdmin)
+                .header("Idempotency-Key", "ts3-025-dieu-chinh")
+                .cookie(phienAdmin, new Cookie(cookieConfig.getCsrfCookieName(), csrfAdmin))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"chieuBienDong":"cong","soTienVnd":200000,"lyDo":"Điều chỉnh đối soát"}
+                        """));
+    }
+
+    private List<MvcResult> thucThiTheoThuTuKhoa(Callable<MvcResult> truoc, Callable<MvcResult> sau)
+            throws Exception {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            KetQuaDangCho ketQua = new TransactionTemplate(transactionManager).execute(status -> {
+                try {
+                    MvcResult dau = truoc.call();
+                    // Giữ khóa ví trên chính kết nối dùng để xác minh PostgreSQL đang chặn luồng sau.
+                    assertThat(db.queryForObject(
+                            "SELECT id FROM se214.vi_dien_tu WHERE id = ? FOR UPDATE", UUID.class, viId))
+                            .isEqualTo(viId);
+                    int pid = db.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                    Future<MvcResult> dangCho = pool.submit(sau);
+                    choDenKhiYeuCauBiChanBoiKhoa(pid);
+                    return new KetQuaDangCho(dau, dangCho);
+                } catch (Exception ex) {
+                    throw new IllegalStateException("Không chạy được thao tác giữ khóa", ex);
+                }
+            });
+            return List.of(ketQua.dau(), ketQua.dangCho().get(15, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private record KetQuaDangCho(MvcResult dau, Future<MvcResult> dangCho) {
+    }
+
     private void napThu(String soTien) {
         viId = viService.khoiTaoSoDuThu(chu.rawCookie(), new BigDecimal(soTien), "Nap thu").viId();
     }
@@ -349,7 +434,7 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
         assertThat(viService.kiemToanNhatQuanSoDu(viId)).isTrue();
     }
 
-    private void choDenKhiMuaBiChanBoiKhoa(int pidGiuKhoa) {
+    private void choDenKhiYeuCauBiChanBoiKhoa(int pidGiuKhoa) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         do {
             Boolean dangCho = db.queryForObject("""
@@ -365,7 +450,7 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
                 throw new AssertionError("Bi gian doan khi cho khoa tai khoan", ex);
             }
         } while (System.nanoTime() < deadline);
-        throw new AssertionError("Yeu cau mua khong cho khoa tai khoan tren PostgreSQL");
+        throw new AssertionError("Yêu cầu thứ hai không chờ khóa trên PostgreSQL");
     }
 
     private List<MvcResult> muaDongThoi(Callable<MvcResult> lan1, Callable<MvcResult> lan2) throws Exception {
