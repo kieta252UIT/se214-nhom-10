@@ -46,8 +46,8 @@ public class DieuChinhViService {
     static final String MA_LOI_VUOT_THIET_HAI_CHUA_BU = "VUOT_THIET_HAI_CHUA_BU";
     private static final List<String> TRUONG_CHO_PHEP =
             List.of("chieuBienDong", "soTienVnd", "lyDo", "laBuThietHai", "giaoDichGocId");
-    // Trần chống tràn số khi ánh xạ số dư sang long (hợp đồng không đặt trần; 1.000 tỷ VND đủ rộng cho nghiệp vụ).
-    static final BigInteger SO_TIEN_TOI_DA = BigInteger.valueOf(1_000_000_000_000L);
+    // Đúng miền int64 của hợp đồng OpenAPI; số dư sau khi cộng được kiểm tràn riêng.
+    static final BigInteger SO_TIEN_TOI_DA = BigInteger.valueOf(Long.MAX_VALUE);
     private static final BigDecimal SO_DU_TOI_DA = BigDecimal.valueOf(Long.MAX_VALUE);
     private static final int LY_DO_TOI_THIEU = 5;
     private static final int LY_DO_TOI_DA = 2000;
@@ -238,7 +238,7 @@ public class DieuChinhViService {
         }
 
         Object rawLyDo = payload.get("lyDo");
-        String lyDo = rawLyDo instanceof String s ? s.trim() : "";
+        String lyDo = rawLyDo instanceof String s ? boKhoangTrangHaiDau(s) : "";
         int doDai = lyDo.codePointCount(0, lyDo.length());
         if (doDai < LY_DO_TOI_THIEU || doDai > LY_DO_TOI_DA) {
             throw QuanTriDauVao.loi("lyDo", "lyDo bắt buộc, từ " + LY_DO_TOI_THIEU + " đến " + LY_DO_TOI_DA + " ký tự.");
@@ -263,6 +263,23 @@ public class DieuChinhViService {
             throw QuanTriDauVao.loi("giaoDichGocId", "giaoDichGocId chỉ dùng khi laBuThietHai=true.");
         }
         return new YeuCau(chieu, new BigDecimal(soTien), lyDo, laBu, gocId);
+    }
+
+    /** {@link String#trim()} giữ lại khoảng trắng Unicode (U+2003...), còn {@link String#strip()} giữ U+00A0. */
+    private static String boKhoangTrangHaiDau(String s) {
+        int dau = 0;
+        int cuoi = s.length();
+        while (dau < cuoi && laKhoangTrang(s.codePointAt(dau))) {
+            dau += Character.charCount(s.codePointAt(dau));
+        }
+        while (cuoi > dau && laKhoangTrang(s.codePointBefore(cuoi))) {
+            cuoi -= Character.charCount(s.codePointBefore(cuoi));
+        }
+        return s.substring(dau, cuoi);
+    }
+
+    private static boolean laKhoangTrang(int c) {
+        return c <= ' ' || Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     // =================================================================== Replay & ánh xạ
