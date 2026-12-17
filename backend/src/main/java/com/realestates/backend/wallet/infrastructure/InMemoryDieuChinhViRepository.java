@@ -33,7 +33,7 @@ public class InMemoryDieuChinhViRepository implements DieuChinhViRepository {
     }
 
     @Override
-    public Optional<GiaoDichGoc> khoaGiaoDichGoc(UUID viId, UUID giaoDichGocId) {
+    public Optional<GiaoDichGoc> docGiaoDichGoc(UUID viId, UUID giaoDichGocId) {
         return timGiaoDich(viId, giaoDichGocId).filter(g -> "thanh_cong".equals(g.trangThai()))
                 .map(g -> new GiaoDichGoc(g.id(), g.chieuBienDong(), g.soTien()));
     }

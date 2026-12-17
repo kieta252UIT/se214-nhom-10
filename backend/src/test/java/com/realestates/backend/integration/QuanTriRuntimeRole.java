@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Chạy kho Quản trị dưới đúng quyền của se214_runtime (backend/scripts/database/cap-quyen-runtime.sql):
- * yeu_cau_ghi, nhat_ky_kiem_toan, su_kien_vi_pham chỉ có SELECT, INSERT nên mọi FOR UPDATE trên đó trả 42501.
+ * giao_dich_vi, boi_hoan_dieu_chinh_vi, yeu_cau_ghi, nhat_ky_kiem_toan, su_kien_vi_pham chỉ có SELECT, INSERT nên mọi FOR UPDATE trên đó trả 42501.
  */
 final class QuanTriRuntimeRole {
 
@@ -42,7 +42,7 @@ final class QuanTriRuntimeRole {
         quanTri.execute("""
                 GRANT SELECT, INSERT ON
                     se214.su_kien_goi, se214.su_kien_vi_pham, se214.giao_dich_vi, se214.lan_mua_goi,
-                    se214.yeu_cau_ghi, se214.nhat_ky_kiem_toan
+                    se214.yeu_cau_ghi, se214.nhat_ky_kiem_toan, se214.boi_hoan_dieu_chinh_vi
                 TO se214_runtime
                 """);
     }

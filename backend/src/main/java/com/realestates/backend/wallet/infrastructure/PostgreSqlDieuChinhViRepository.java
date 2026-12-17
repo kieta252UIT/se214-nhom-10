@@ -35,10 +35,10 @@ public class PostgreSqlDieuChinhViRepository implements DieuChinhViRepository {
     }
 
     @Override
-    public Optional<GiaoDichGoc> khoaGiaoDichGoc(UUID viId, UUID giaoDichGocId) {
+    public Optional<GiaoDichGoc> docGiaoDichGoc(UUID viId, UUID giaoDichGocId) {
         return jdbcTemplate.query("""
                 SELECT id, chieu_bien_dong, so_tien FROM se214.giao_dich_vi
-                WHERE id = ? AND vi_id = ? AND trang_thai = 'thanh_cong' FOR UPDATE
+                WHERE id = ? AND vi_id = ? AND trang_thai = 'thanh_cong'
                 """, (rs, i) -> new GiaoDichGoc(UUID.fromString(rs.getString("id")), rs.getString("chieu_bien_dong"),
                 rs.getBigDecimal("so_tien")), giaoDichGocId, viId).stream().findFirst();
     }
