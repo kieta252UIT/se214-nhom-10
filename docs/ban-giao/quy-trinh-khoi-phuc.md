@@ -77,9 +77,23 @@ if ($LASTEXITCODE -ne 0) { throw 'Grant failed' }
 docker exec se214-pg psql -X -U se214_runtime -d $dbMoi -c $kiemTra
 ```
 
-- Kiểm tra `COMMIT`, số dòng và tổng số dư dưới role runtime. Giữ lại tên `$dbMoi`. Trong **cùng cửa sổ**, làm bước 5 README nhưng **thay dòng DB_URL** bằng `$env:DB_URL = "jdbc:postgresql://127.0.0.1:55432/$dbMoi"`. Giữ `DB_USERNAME=se214_runtime` và `FLYWAY_ENABLED=false`. Các lần khởi động và migrate sau cũng phải dùng tên DB mới.
+Kiểm tra `COMMIT`, số dòng và tổng số dư dưới role runtime. Giữ lại tên `$dbMoi`.
+
+**Trước khi bật backend thử**, ghi lại tên hai bucket gốc trên Supabase local. Sao chép ảnh tin và ảnh bằng chứng vào hai bucket private mới, mỗi loại một bucket, giữ nguyên khóa tệp. Mặc định, cả hai job dọn ảnh bắt đầu quét sau 60 giây. Nếu dùng chung bucket, job có thể xóa ảnh còn tạm trong DB phục hồi dù DB nguồn đã gắn ảnh vào báo cáo sau khi sao lưu.
+
+Trong **cùng cửa sổ**, làm bước 5 README, **thay dòng `DB_URL` bằng cả ba dòng dưới đây**. Dùng đúng tên hai bản sao vừa tạo. Giữ `DB_USERNAME=se214_runtime` và `FLYWAY_ENABLED=false`. Nếu chưa xác nhận cả hai bucket đều tách khỏi nguồn, không khởi động backend.
+
+```powershell
+$env:DB_URL = "jdbc:postgresql://127.0.0.1:55432/$dbMoi"
+$env:SUPABASE_STORAGE_BUCKET = 'anh-tin-restore'
+$env:SUPABASE_REPORT_STORAGE_BUCKET = 'anh-bang-chung-restore'
+```
+
 - Trước khi cho ghi trở lại, kiểm tra `/api/hello`, đăng nhập mới, tìm tin, mở ảnh và so sánh sổ ví. Kiểm tra riêng Auth, tài khoản bị khóa và phiên đã thu hồi vì bản sao có thể cũ hơn trạng thái hiện tại.
-- Nếu kiểm tra thất bại, dừng backend, trả `DB_URL` và `FLYWAY_DB_URL` về DB cũ còn tốt, dùng bản ứng dụng tương ứng. Nếu đã có giao dịch sau khi chuyển DB, ngừng ghi và đối chiếu trước khi quay lại. Không tự chép đè sổ ví.
+- Trước khi dùng lại Storage gốc, dừng backend. So sánh khóa tệp và trạng thái ảnh giữa hai DB trong `se214.anh_tin` (ảnh gốc và ảnh hiển thị) và `se214.anh_bang_chung`. Đối chiếu từng khóa với tệp trong bucket gốc tương ứng. Nếu còn chênh lệch chưa xử lý, tiếp tục dùng hai bucket sao chép cho DB phục hồi. Các lần khởi động và migrate sau cũng phải dùng đúng DB đích.
+- Nếu kiểm tra thất bại, dừng backend, trả `DB_URL` và `FLYWAY_DB_URL` về DB cũ còn tốt, đặt lại cả hai biến bucket về tên gốc rồi chạy bản ứng dụng tương ứng. Nếu đã có giao dịch sau khi chuyển DB, ngừng ghi và đối chiếu trước khi quay lại. Không tự chép đè sổ ví.
+
+**Kiểm tra bảo toàn ảnh trên máy local.** Sao lưu khi ảnh bằng chứng còn tạm, rồi gắn ảnh vào báo cáo ở DB nguồn trước khi hết hạn. Sau hơn 1 giờ kể từ lúc tạo ảnh, phục hồi và chạy thử với hai bucket sao chép như trên. Chờ một lượt quét, xác nhận tệp đã bị dọn ở bản sao. Dừng backend thử, quay lại DB nguồn cùng hai bucket gốc và kiểm tra báo cáo vẫn mở được ảnh.
 
 ## 3. Migration hỏng giữa chừng
 
@@ -103,7 +117,15 @@ Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue
 ```
 
 - Nếu container của mình đang dừng, chạy `docker start se214-pg`. Nếu 8080 bận, xác định tiến trình đang nghe. Không dừng dịch vụ khác.
-- Đọc `Caused by` đầu tiên liên quan đến lỗi. Kiểm tra JDK, tên DB, `APP_REPOSITORY_TYPE` và mật khẩu đã nhập ở đúng cửa sổ. Kiểm tra mật khẩu qua TCP bằng `docker exec -it se214-pg psql -X -h 127.0.0.1 -W -U se214_runtime -d se214_demo -c 'SELECT count(*) FROM se214.tai_khoan;'`.
+- Đọc `Caused by` đầu tiên liên quan đến lỗi. Kiểm tra JDK, tên DB, `APP_REPOSITORY_TYPE` và mật khẩu đã nhập ở đúng cửa sổ.
+- Kiểm tra mật khẩu từ **máy Windows có cài `psql`** qua cổng PostgreSQL mà backend sử dụng. Trong container, PostgreSQL có thể cho phép kết nối tới `127.0.0.1` mà không kiểm tra mật khẩu. Cờ `-W` chỉ buộc hiện lời nhắc.
+
+```powershell
+psql -X -h 127.0.0.1 -p 55432 -W -U se214_runtime -d se214_demo -c 'SELECT count(*) FROM se214.tai_khoan;'
+$LASTEXITCODE
+```
+
+- Lần đầu cố ý nhập sai. Chỉ khi thấy lỗi dự kiến `password authentication failed` và mã thoát khác 0 mới chạy lại với mật khẩu đúng. Lần này phải thấy số dòng và mã thoát 0. Nếu nhập sai vẫn đọc được bảng, dừng và kiểm tra cấu hình xác thực PostgreSQL.
 - Nếu thiếu bảng, kiểm tra Flyway trước. Nếu `permission denied`, chạy lại [script cấp quyền](../../backend/scripts/database/cap-quyen-runtime.sql) bằng migrator. Không chạy ứng dụng bằng superuser. Khởi động lại theo README, xác nhận `Invoke-RestMethod http://localhost:8080/api/hello`. Nếu chỉ đăng nhập lỗi 503, kiểm tra Supabase.
 
 ## 5. Job kẹt
