@@ -115,14 +115,16 @@ public class InMemoryKhieuNaiRepository implements KhieuNaiRepository {
 
     @Override
     public synchronized Optional<TepChoDon> choDonSauLoi(Anh a) {
-        Anh cu = anh.get(a.id());
+        // Một lần tiếp quản có thể đã đổi id hàng dọn trong lúc PUT cũ còn chạy.
+        Anh cu = anh.values().stream().filter(t -> t.khoaTep().equals(a.khoaTep())).findFirst().orElse(null);
         if (cu != null && ("tam".equals(cu.trangThai()) || "da_gan".equals(cu.trangThai()))) {
             return Optional.empty();
         }
         UUID id = UUID.randomUUID();
-        anh.remove(a.id());
-        anh.put(id, new Anh(id, a.chu(), a.khoaTep(), a.ten(), a.mime(), a.kichThuoc(), a.sha256(),
-                cu == null ? "don-" + id : a.maYDinh(), a.taoLuc(), "cho_don"));
+        if (cu != null) {
+            anh.remove(cu.id());
+        }
+        anh.put(id, a.choDon(id));
         return Optional.of(new TepChoDon(id, a.khoaTep()));
     }
 
@@ -130,7 +132,7 @@ public class InMemoryKhieuNaiRepository implements KhieuNaiRepository {
     public synchronized void danhDauQuaHan(Instant hanDuoi) {
         anh.replaceAll((id, a) -> !a.taoLuc().isAfter(hanDuoi)
                 && ("cho_tai".equals(a.trangThai()) || "tam".equals(a.trangThai()))
-                ? a.doiTrangThai("cho_don") : a);
+                ? a.choDon(id) : a);
     }
 
     @Override

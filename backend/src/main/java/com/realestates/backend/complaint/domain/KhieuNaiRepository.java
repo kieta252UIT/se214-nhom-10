@@ -19,6 +19,12 @@ public interface KhieuNaiRepository {
         public Anh doiTrangThai(String moi) {
             return new Anh(id, chu, khoaTep, ten, mime, kichThuoc, sha256, maYDinh, taoLuc, moi);
         }
+
+        public Anh choDon(UUID idHangDon) {
+            // V14 yêu cầu mã duy nhất và khác rỗng. Mã nội bộ dài hơn giới hạn 128 ký tự của client.
+            String maDon = "don:" + chu + ":" + sha256 + ":" + idHangDon;
+            return new Anh(idHangDon, chu, khoaTep, ten, mime, kichThuoc, sha256, maDon, taoLuc, "cho_don");
+        }
     }
 
     record GiaoDich(UUID id, UUID vi, String loai, long soTien) {}

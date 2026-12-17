@@ -166,20 +166,22 @@ public class PostgreSqlKhieuNaiRepository implements KhieuNaiRepository {
     public Optional<TepChoDon> choDonSauLoi(Anh a) {
         // Nếu worker vừa dọn trước khi PUT kết thúc, tạo lại hàng giữ khóa tệp.
         // Đổi id để DELETE cũ của worker không xóa nhầm hàng chờ mới. Không đụng ảnh TX2 đã commit.
-        UUID id = UUID.randomUUID();
+        Anh don = a.choDon(UUID.randomUUID());
         return jdbc.query(THEM_ANH + """
-                ON CONFLICT (khoa_tep) DO UPDATE SET id = EXCLUDED.id, trang_thai = 'cho_don'
+                ON CONFLICT (khoa_tep) DO UPDATE
+                SET id = EXCLUDED.id, trang_thai = 'cho_don', ma_y_dinh = EXCLUDED.ma_y_dinh
                 WHERE anh_khieu_nai.trang_thai IN ('cho_tai','cho_don')
                 RETURNING id, khoa_tep
                 """, (rs, n) -> new TepChoDon(rs.getObject(1, UUID.class), rs.getString(2)),
-                id, a.chu(), a.khoaTep(), a.ten(), a.mime(), a.kichThuoc(), a.sha256(),
-                "don-" + id, Timestamp.from(a.taoLuc()), "cho_don").stream().findFirst();
+                don.id(), a.chu(), a.khoaTep(), a.ten(), a.mime(), a.kichThuoc(), a.sha256(),
+                don.maYDinh(), Timestamp.from(a.taoLuc()), "cho_don").stream().findFirst();
     }
 
     @Override
     public void danhDauQuaHan(Instant hanDuoi) {
         jdbc.update("""
-                UPDATE se214.anh_khieu_nai SET trang_thai = 'cho_don'
+                UPDATE se214.anh_khieu_nai SET trang_thai = 'cho_don',
+                    ma_y_dinh = concat('don:', nguoi_tai_id, ':', sha256, ':', id)
                 WHERE trang_thai IN ('tam','cho_tai') AND khieu_nai_id IS NULL AND tao_luc <= ?
                 """, Timestamp.from(hanDuoi));
     }
