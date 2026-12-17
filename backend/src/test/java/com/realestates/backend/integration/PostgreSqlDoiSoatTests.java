@@ -455,6 +455,17 @@ class PostgreSqlDoiSoatTests {
                 .isNotInstanceOf(AuthValidationException.class);
         assertThat(soPhienCuaAdmin(admin.id())).isZero();
 
+        // Phiên bị thu hồi khi đang đọc nguồn: cũng không công bố.
+        Phien adminThuHoi = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        DoiSoatService thuHoi = service(now, (tu, den) -> {
+            jdbcTemplate.update("UPDATE se214.phien_xac_thuc SET thu_hoi_luc = now(), ly_do_thu_hoi = 'thu_nghiem'"
+                    + " WHERE tai_khoan_id = ?", adminThuHoi.id());
+            return nguonSanSang(tu, den, den);
+        });
+        assertThatThrownBy(() -> thuHoi.chayThuCong(adminThuHoi.cookie(), "thu-hoi-1", () -> body))
+                .isNotInstanceOf(AuthValidationException.class);
+        assertThat(soPhienCuaAdmin(adminThuHoi.id())).isZero();
+
         // Replay: phiên đã chạy trước khi Admin bị khóa cũng không được trả lại.
         Phien admin2 = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
         DoiSoatService thuong = service(now, (tu, den) -> nguonSanSang(tu, den, den));

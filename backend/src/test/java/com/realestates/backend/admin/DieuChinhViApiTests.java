@@ -94,24 +94,24 @@ class DieuChinhViApiTests {
         String url = "/api/admin/wallets/" + chu.id() + "/adjustments";
         String cong = "{\"chieuBienDong\":\"cong\",\"soTienVnd\":150000,\"lyDo\":\"Hoàn tiền thủ công\"}";
 
-        mockMvc.perform(ghi(post(url), admin, "k-1", cong))
+        mockMvc.perform(ghi(post(url), admin, "k-khoa-1", cong))
                 .andExpect(status().isCreated())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.soDuTruocVnd").value(0))
                 .andExpect(jsonPath("$.soDuSauVnd").value(150000))
                 .andExpect(jsonPath("$.laBuThietHai").value(false))
                 .andExpect(jsonPath("$.nguoiThucHienId").value(admin.id().toString()));
-        mockMvc.perform(ghi(post(url), admin, "k-1", cong))
+        mockMvc.perform(ghi(post(url), admin, "k-khoa-1", cong))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.soDuSauVnd").value(150000));
-        mockMvc.perform(ghi(post(url), admin, "k-2",
+        mockMvc.perform(ghi(post(url), admin, "k-khoa-2",
                         "{\"chieuBienDong\":\"tru\",\"soTienVnd\":150001,\"lyDo\":\"Thu hồi cộng nhầm\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.maLoi").value("SO_DU_KHONG_DU"));
-        mockMvc.perform(ghi(post(url), admin, "k-3", "{\"chieuBienDong\":\"cong\",\"soTienVnd\":1000}"))
+        mockMvc.perform(ghi(post(url), admin, "k-khoa-3", "{\"chieuBienDong\":\"cong\",\"soTienVnd\":1000}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
-        mockMvc.perform(ghi(post(url), kdv, "k-4", cong))
+        mockMvc.perform(ghi(post(url), kdv, "k-khoa-4", cong))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
 

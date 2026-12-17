@@ -104,13 +104,24 @@ class PostgreSqlDieuChinhViTests {
         }
         assertThatThrownBy(() -> dieuChinh(admin, chu.id(), null, body("cong", 1000, "Điều chỉnh thử", null, null)))
                 .isInstanceOf(AuthValidationException.class);
+        // openapi-sprint-3: Idempotency-Key 8..128 ký tự, kichThuoc 1..100.
+        String goc = UUID.randomUUID().toString().replace("-", "");
+        String k128 = (goc + goc + goc + goc).substring(0, 128);
+        for (String sai : List.of(goc.substring(0, 7), k128 + "x")) {
+            assertThatThrownBy(() -> dieuChinh(admin, chu.id(), sai, body("cong", 1000, "Điều chỉnh thử", null, null)))
+                    .isInstanceOf(AuthValidationException.class);
+        }
+        assertThat(service().layLichSu(admin.cookie(), chu.id(), null, "100").kichThuoc()).isEqualTo(100);
+        assertThatThrownBy(() -> service().layLichSu(admin.cookie(), chu.id(), null, "101"))
+                .isInstanceOf(AuthValidationException.class);
+        assertThat(soDu(vi)).isEqualTo(500000);
 
-        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "tru-1", body("tru", 500001, "Thu hồi cộng nhầm", null, null)))
+        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "tru-khoa-1", body("tru", 500001, "Thu hồi cộng nhầm", null, null)))
                 .isInstanceOf(AdminConflictException.class)
                 .extracting("maLoi").isEqualTo("SO_DU_KHONG_DU");
         assertThat(soDu(vi)).isEqualTo(500000);
 
-        KetQuaDieuChinh kq = dieuChinh(admin, chu.id(), "tru-2", body("tru", 500000, "Thu hồi cộng nhầm", null, null));
+        KetQuaDieuChinh kq = dieuChinh(admin, chu.id(), "tru-khoa-2", body("tru", 500000, "Thu hồi cộng nhầm", null, null));
         assertThat(kq.phatLai()).isFalse();
         assertThat(kq.body().soDuTruocVnd()).isEqualTo(500000);
         assertThat(kq.body().soDuSauVnd()).isZero();
@@ -165,19 +176,19 @@ class PostgreSqlDieuChinhViTests {
         taoVi(nguoiKhac.id(), 0);
         UUID goc = taoGiaoDichMuaGoi(vi, 179000);
 
-        KetQuaDieuChinh bu = dieuChinh(admin, chu.id(), "bu-1", body("cong", 100000, "Bù lỗi hiển thị gói", true, goc));
+        KetQuaDieuChinh bu = dieuChinh(admin, chu.id(), "bu-khoa-1", body("cong", 100000, "Bù lỗi hiển thị gói", true, goc));
         assertThat(bu.body().laBuThietHai()).isTrue();
         assertThat(bu.body().giaoDichGocId()).isEqualTo(goc);
         assertThat(dieuChinhViRepository.tongDaBuThietHai(goc)).isEqualByComparingTo("100000");
 
-        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "bu-2", body("cong", 80000, "Bù thêm lần hai", true, goc)))
+        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "bu-khoa-2", body("cong", 80000, "Bù thêm lần hai", true, goc)))
                 .isInstanceOf(AdminConflictException.class)
                 .extracting("maLoi").isEqualTo("VUOT_THIET_HAI_CHUA_BU");
-        dieuChinh(admin, chu.id(), "bu-3", body("cong", 79000, "Bù nốt phần còn lại", true, goc));
+        dieuChinh(admin, chu.id(), "bu-khoa-3", body("cong", 79000, "Bù nốt phần còn lại", true, goc));
         assertThat(soDu(vi)).isEqualTo(179000);
 
         // Giao dịch gốc thuộc ví khác không được dùng để bù.
-        assertThatThrownBy(() -> dieuChinh(admin, nguoiKhac.id(), "bu-4", body("cong", 1000, "Bù sai chủ ví", true, goc)))
+        assertThatThrownBy(() -> dieuChinh(admin, nguoiKhac.id(), "bu-khoa-4", body("cong", 1000, "Bù sai chủ ví", true, goc)))
                 .isInstanceOf(AdminNotFoundException.class);
 
         TrangDieuChinhViResponse lichSu = service().layLichSu(admin.cookie(), chu.id(), null, null);
@@ -196,12 +207,12 @@ class PostgreSqlDieuChinhViTests {
         Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
         UUID vi = taoVi(chu.id(), 0);
 
-        KetQuaDieuChinh dau = dieuChinh(admin, chu.id(), "rp-1", body("cong", 200000, "Hoàn tiền thủ công", null, null));
-        KetQuaDieuChinh lai = dieuChinh(admin, chu.id(), "rp-1", body("cong", 200000, "Hoàn tiền thủ công", null, null));
+        KetQuaDieuChinh dau = dieuChinh(admin, chu.id(), "rp-khoa-1", body("cong", 200000, "Hoàn tiền thủ công", null, null));
+        KetQuaDieuChinh lai = dieuChinh(admin, chu.id(), "rp-khoa-1", body("cong", 200000, "Hoàn tiền thủ công", null, null));
         assertThat(lai.phatLai()).isTrue();
         assertThat(lai.body()).isEqualTo(dau.body());
         assertThat(soDu(vi)).isEqualTo(200000);
-        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "rp-1", body("cong", 300000, "Hoàn tiền thủ công", null, null)))
+        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "rp-khoa-1", body("cong", 300000, "Hoàn tiền thủ công", null, null)))
                 .isInstanceOf(AdminConflictException.class)
                 .extracting("maLoi").isEqualTo("XUNG_DOT_MA_Y_DINH");
         assertThat(jdbcTemplate.queryForObject(
@@ -218,21 +229,21 @@ class PostgreSqlDieuChinhViTests {
         UUID vi = taoVi(chu.id(), 100000);
         UUID viKhac = taoVi(chuKhac.id(), 0);
 
-        dieuChinh(admin, chu.id(), "rv-1", body("cong", 1000, "Hoàn tiền thủ công", null, null));
-        assertThatThrownBy(() -> dieuChinh(admin, chuKhac.id(), "rv-1", body("cong", 1000, "Hoàn tiền thủ công", null, null)))
+        dieuChinh(admin, chu.id(), "rv-khoa-1", body("cong", 1000, "Hoàn tiền thủ công", null, null));
+        assertThatThrownBy(() -> dieuChinh(admin, chuKhac.id(), "rv-khoa-1", body("cong", 1000, "Hoàn tiền thủ công", null, null)))
                 .isInstanceOf(AdminConflictException.class)
                 .extracting("maLoi").isEqualTo("XUNG_DOT_MA_Y_DINH");
         assertThat(soDu(viKhac)).isZero();
 
         UUID napTien = jdbcTemplate.queryForObject(
                 "SELECT id FROM se214.giao_dich_vi WHERE vi_id = ? AND loai = 'khoi_tao_thu_nghiem'", UUID.class, vi);
-        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "rv-2", body("cong", 1000, "Bù trên giao dịch cộng", true, napTien)))
+        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "rv-khoa-2", body("cong", 1000, "Bù trên giao dịch cộng", true, napTien)))
                 .isInstanceOf(AdminConflictException.class)
                 .extracting("maLoi").isEqualTo("TRANG_THAI_KHONG_HOP_LE");
 
         Phien chuGiau = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
         UUID viGiau = taoVi(chuGiau.id(), Long.MAX_VALUE - 5);
-        assertThatThrownBy(() -> dieuChinh(admin, chuGiau.id(), "rv-3", body("cong", 10, "Cộng vượt giới hạn", null, null)))
+        assertThatThrownBy(() -> dieuChinh(admin, chuGiau.id(), "rv-khoa-3", body("cong", 10, "Cộng vượt giới hạn", null, null)))
                 .isInstanceOf(AdminConflictException.class)
                 .extracting("maLoi").isEqualTo("TRANG_THAI_KHONG_HOP_LE");
         assertThat(soDu(viGiau)).isEqualTo(Long.MAX_VALUE - 5);
@@ -253,8 +264,8 @@ class PostgreSqlDieuChinhViTests {
             assertThatThrownBy(() -> service().layLichSu(khongPhaiAdmin.cookie(), chu.id(), null, null))
                     .isInstanceOf(InsufficientPermissionException.class);
         }
-        assertThatThrownBy(() -> dieuChinh(admin, kdv.id(), "q-kdv", hopLe)).isInstanceOf(AdminNotFoundException.class);
-        assertThatThrownBy(() -> dieuChinh(admin, UUID.randomUUID(), "q-none", hopLe))
+        assertThatThrownBy(() -> dieuChinh(admin, kdv.id(), "q-khoa-kdv", hopLe)).isInstanceOf(AdminNotFoundException.class);
+        assertThatThrownBy(() -> dieuChinh(admin, UUID.randomUUID(), "q-khoa-none", hopLe))
                 .isInstanceOf(AdminNotFoundException.class);
     }
 
@@ -271,11 +282,11 @@ class PostgreSqlDieuChinhViTests {
         try {
             Future<KetQuaDieuChinh> cong = pool.submit(() -> {
                 batDau.await();
-                return dieuChinh(admin1, chu.id(), "dt-1", body("cong", 200000, "Cộng bù đồng thời", null, null));
+                return dieuChinh(admin1, chu.id(), "dt-khoa-1", body("cong", 200000, "Cộng bù đồng thời", null, null));
             });
             Future<KetQuaDieuChinh> tru = pool.submit(() -> {
                 batDau.await();
-                return dieuChinh(admin2, chu.id(), "dt-2", body("tru", 179000, "Trừ đồng thời", null, null));
+                return dieuChinh(admin2, chu.id(), "dt-khoa-2", body("tru", 179000, "Trừ đồng thời", null, null));
             });
             batDau.countDown();
             cong.get(30, TimeUnit.SECONDS);
@@ -311,11 +322,11 @@ class PostgreSqlDieuChinhViTests {
                 new PostgreSqlViDienTuRepository(jdbc), new PostgreSqlGiaoDichViRepository(jdbc),
                 new PostgreSqlDieuChinhViRepository(jdbc), Clock.fixed(T0, ZoneOffset.UTC));
 
-        KetQuaDieuChinh bu = runtime.dieuChinhVi(admin.cookie(), chu.id(), "rt-1",
+        KetQuaDieuChinh bu = runtime.dieuChinhVi(admin.cookie(), chu.id(), "rt-khoa-1",
                 () -> body("cong", 100000, "Bù lỗi hiển thị gói", true, goc));
         assertThat(bu.body().giaoDichGocId()).isEqualTo(goc);
         assertThat(soDu(vi)).isEqualTo(100000);
-        assertThatThrownBy(() -> runtime.dieuChinhVi(admin.cookie(), chu.id(), "rt-2",
+        assertThatThrownBy(() -> runtime.dieuChinhVi(admin.cookie(), chu.id(), "rt-khoa-2",
                 () -> body("cong", 80000, "Bù thêm lần hai", true, goc)))
                 .isInstanceOf(AdminConflictException.class)
                 .extracting("maLoi").isEqualTo("VUOT_THIET_HAI_CHUA_BU");

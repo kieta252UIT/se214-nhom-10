@@ -106,7 +106,7 @@ public class DieuChinhViService {
         permissionAndCsrfService.kiemTraQuyenThaoTac(rawSessionCookie, ThaoTacNghiepVu.DIEU_CHINH_VI_QUAN_TRI, null, null);
         Map<String, Object> payload = docPayload.get();
         YeuCau yc = docYeuCau(payload);
-        String khoa = QuanTriDauVao.chuanHoaMaYDinh(rawIdempotencyKey);
+        String khoa = QuanTriDauVao.chuanHoaMaYDinh(rawIdempotencyKey, 8);
 
         Map<String, Object> canonical = new LinkedHashMap<>();
         canonical.put("accountId", QuanTriDauVao.uuidChuThuong(accountId));
@@ -201,7 +201,7 @@ public class DieuChinhViService {
     // =================================================================== GET /api/admin/wallets/{accountId}/adjustments
     public TrangDieuChinhViResponse layLichSu(String rawSessionCookie, UUID accountId, String rawTrang, String rawKichThuoc) {
         permissionAndCsrfService.kiemTraQuyenThaoTac(rawSessionCookie, ThaoTacNghiepVu.DIEU_CHINH_VI_QUAN_TRI, null, null);
-        QuanTriDauVao.PhanTrang pt = QuanTriDauVao.docPhanTrang(rawTrang, rawKichThuoc);
+        QuanTriDauVao.PhanTrang pt = QuanTriDauVao.docPhanTrang(rawTrang, rawKichThuoc, 100);
         if (quanTriRepository.docTaiKhoanKhongKhoa(accountId).isEmpty()) {
             throw new AdminNotFoundException("Không tìm thấy tài khoản.");
         }
