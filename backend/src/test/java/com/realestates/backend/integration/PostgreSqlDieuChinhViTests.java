@@ -89,7 +89,10 @@ class PostgreSqlDieuChinhViTests {
                         "soTienVnd", new java.math.BigInteger("9223372036854775808"), "lyDo", "Điều chỉnh thử"),
                 body("cong", 1000, "\u2003".repeat(5), null, null),
                 body("cong", 1000, "\u00A0".repeat(5), null, null),
+                body("cong", 1000, "\u0085".repeat(5), null, null),
+                body("cong", 1000, "\u0085\u0085abc\u0085\u0085", null, null),
                 body("cong", 1000, "\u00A0\u2003abc\u2003\u00A0", null, null),
+                body("cong", 1000, "Lý do\u0000thử", null, null),
                 body("tang", 1000, "Điều chỉnh thử", null, null),
                 Map.<String, Object>of("chieuBienDong", "cong", "soTienVnd", 1.5, "lyDo", "Điều chỉnh thử"),
                 Map.<String, Object>of("chieuBienDong", "cong", "soTienVnd", 1000, "lyDo", "Điều chỉnh thử", "la", 1)

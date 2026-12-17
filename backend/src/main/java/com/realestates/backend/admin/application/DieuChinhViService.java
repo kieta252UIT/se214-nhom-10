@@ -238,6 +238,9 @@ public class DieuChinhViService {
         }
 
         Object rawLyDo = payload.get("lyDo");
+        if (rawLyDo instanceof String s && s.indexOf(0) >= 0) {
+            throw QuanTriDauVao.loi("lyDo", "lyDo không được chứa ký tự NUL.");
+        }
         String lyDo = rawLyDo instanceof String s ? boKhoangTrangHaiDau(s) : "";
         int doDai = lyDo.codePointCount(0, lyDo.length());
         if (doDai < LY_DO_TOI_THIEU || doDai > LY_DO_TOI_DA) {
@@ -279,7 +282,7 @@ public class DieuChinhViService {
     }
 
     private static boolean laKhoangTrang(int c) {
-        return c <= ' ' || Character.isWhitespace(c) || Character.isSpaceChar(c);
+        return c <= ' ' || c == 0x0085 || Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     // =================================================================== Replay & ánh xạ
