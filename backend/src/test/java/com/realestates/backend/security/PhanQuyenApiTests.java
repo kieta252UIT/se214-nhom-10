@@ -43,7 +43,11 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
         PHIEU_KHOA("GET /api/admin/lock-requests", QUAN_TRI_VIEN),
         DUYET_PHIEU("POST /api/admin/lock-requests/{requestId}/decision", QUAN_TRI_VIEN),
         LICH_SU_VI("GET /api/admin/wallets/{accountId}/adjustments", QUAN_TRI_VIEN),
-        DIEU_CHINH_VI("POST /api/admin/wallets/{accountId}/adjustments", QUAN_TRI_VIEN);
+        DIEU_CHINH_VI("POST /api/admin/wallets/{accountId}/adjustments", QUAN_TRI_VIEN),
+        DS_DOI_SOAT("GET /api/admin/reconciliations", QUAN_TRI_VIEN),
+        CHAY_DOI_SOAT("POST /api/admin/reconciliations/run", QUAN_TRI_VIEN),
+        CHI_TIET_DOI_SOAT("GET /api/admin/reconciliations/{reconciliationId}", QUAN_TRI_VIEN),
+        XUAT_DOI_SOAT("GET /api/admin/reconciliations/{reconciliationId}/export", QUAN_TRI_VIEN);
 
         final String mapping;
         final String url;
@@ -72,8 +76,10 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
 
     static Stream<Arguments> maTran() {
         // InMemoryKiemDuyetRepository chỉ trả rỗng. Hai hàng này dùng tin thật ở BaoMatTinPostgreSqlTests.
+        // Chi tiết/xuất đối soát cần phiên có sẵn: phân quyền đã kiểm ở PostgreSqlDoiSoatTests/DoiSoatApiTests.
         return Arrays.stream(Api.values())
-                .filter(api -> api != Api.CHI_TIET_TIN && api != Api.DUYET_TIN)
+                .filter(api -> api != Api.CHI_TIET_TIN && api != Api.DUYET_TIN
+                        && api != Api.CHI_TIET_DOI_SOAT && api != Api.XUAT_DOI_SOAT)
                 .flatMap(api -> Arrays.stream(NguoiGoi.values()).map(nguoi -> Arguments.of(api, nguoi)));
     }
 
@@ -87,7 +93,11 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
             return;
         }
         MockHttpServletRequestBuilder request = switch (api) {
-            case HANG_CHO_TIN, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA -> voiPhien(get(api.url), raw);
+            case HANG_CHO_TIN, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA, DS_DOI_SOAT -> voiPhien(get(api.url), raw);
+            case CHAY_DOI_SOAT -> {
+                String homQua = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).minusDays(1).toString();
+                yield ghiJson(post(api.url), raw, Map.of("tuNgay", homQua, "denNgay", homQua));
+            }
             case CHI_TIET_BAO_CAO -> voiPhien(get(api.url, taoBaoCao().id()), raw);
             case DUYET_BAO_CAO -> {
                 var bc = taoBaoCao();
@@ -109,9 +119,9 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
             case LICH_SU_VI -> voiPhien(get(api.url, nguoiDungMoi()), raw);
             case DIEU_CHINH_VI -> ghiJson(post(api.url, nguoiDungMoi()), raw,
                     Map.of("chieuBienDong", "cong", "soTienVnd", 150000, "lyDo", "Hoàn tiền thủ công"));
-            case CHI_TIET_TIN, DUYET_TIN, ANH_TRONG_BAO_CAO -> throw new AssertionError(api);
+            case CHI_TIET_TIN, DUYET_TIN, ANH_TRONG_BAO_CAO, CHI_TIET_DOI_SOAT, XUAT_DOI_SOAT -> throw new AssertionError(api);
         };
-        int thanhCong = api == Api.DE_XUAT_KHOA || api == Api.DIEU_CHINH_VI ? 201 : 200;
+        int thanhCong = api == Api.DE_XUAT_KHOA || api == Api.DIEU_CHINH_VI || api == Api.CHAY_DOI_SOAT ? 201 : 200;
         kiemTraQuyen(request, nguoi, api.choPhep, thanhCong);
     }
 
