@@ -20,6 +20,8 @@ import com.realestates.backend.complaint.domain.KhieuNaiRepository;
 import com.realestates.backend.complaint.infrastructure.PostgreSqlKhieuNaiRepository;
 import com.realestates.backend.config.AuthSessionCookieConfig;
 import com.realestates.backend.database.TestDatabaseSettings;
+import com.realestates.backend.listing.domain.DinhDangAnh;
+import com.realestates.backend.listing.domain.KiemTraAnh;
 import com.realestates.backend.listing.infrastructure.InMemoryAnhStorageAdapter;
 import com.realestates.backend.report.application.AnhBangChungStorage;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlDieuChinhViRepository;
@@ -152,14 +154,17 @@ class PostgreSqlKhieuNaiTests {
             UUID tx = muaGoi();
             UUID cu = id(gui(mvc, u1, key(), body(tx, List.of(tai(u1)))));
             quyetDinhMau(tx, cu, bu);
-            var yc = body(tx, List.of(tai(u1)));
+            UUID anhMoi = tai(u1);
+            var yc = body(tx, List.of(anhMoi));
             gui(mvc, u1, key(), yc).andExpect(status().isBadRequest());
             yc.put("phieuTruocId", cu);
             gui(mvc, u1, key(), yc).andExpect(status().isBadRequest());
-            for (String sai : Arrays.asList(null, "", " ", "\u2003", "\u00a0", "\u00a0\u2003 ")) {
+            for (String sai : Arrays.asList(null, "", " ", "\u2003", "\u00a0", "\u00a0\u2003 ", "\u0085")) {
                 yc.put("canCuBoSung", sai);
                 gui(mvc, u1, key(), yc).andExpect(status().isBadRequest());
             }
+            assertThat(repo.dem(new KhieuNaiRepository.BoLoc(u1.id(), tx, null))).isOne();
+            assertThat(repo.timAnh(anhMoi).orElseThrow().trangThai()).isEqualTo("tam");
             yc.put("canCuBoSung", "\u00a0Ảnh mới\u2003");
             yc.put("phieuTruocId", UUID.randomUUID());
             gui(mvc, u1, key(), yc).andExpect(status().isBadRequest());
@@ -233,6 +238,21 @@ class PostgreSqlKhieuNaiTests {
         upload(u1, key(), new byte[0]).andExpect(status().isBadRequest());
         upload(u1, key(), Arrays.copyOf(png, 10000001)).andExpect(status().is(413))
                 .andExpect(jsonPath("$.maLoi").value("NOI_DUNG_QUA_LON"));
+    }
+
+    @Test
+    void ts015PngDungCrcNhungIdatRongBiTuChoiTruocKhiGhi() throws Exception {
+        byte[] hong = HexFormat.of().parseHex("89504e470d0a1a0a"
+                + "0000000d49484452000000010000000108060000001f15c489"
+                + "000000004944415435af061e"
+                + "0000000049454e44ae426082");
+        assertThat(KiemTraAnh.nhanDang(hong)).contains(DinhDangAnh.PNG);
+        String key = key();
+        upload(u1, key, hong).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        assertThat(kho.khoa).isNull();
+        assertThat(repo.phatLaiAnh(u1.id(), key)).isEmpty();
+        assertThat(soPhieu()).isZero();
     }
 
     @Test
@@ -365,6 +385,35 @@ class PostgreSqlKhieuNaiTests {
                 SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'
                                AND query LIKE '%UPDATE se214.anh_khieu_nai SET trang_thai%cho_don%')
                 """, Boolean.class);
+    }
+
+    @Test
+    void khoGhiMuonSauTimeoutVaXoaBuKhongThayTep() throws Exception {
+        String key = key();
+        kho.truocKhiLuu = () -> { throw new AuthProviderUnavailableException("Timeout khi lưu"); };
+        upload(u1, key, WEBP).andExpect(status().isServiceUnavailable());
+        String cu = kho.xoaKhongThay;
+        assertThat(cu).isNotNull();
+        assertThat(repo.phatLaiAnh(u1.id(), key)).isEmpty();
+        worker.donQuaHan(Instant.now());
+        assertThat(runtime.queryForObject("""
+                SELECT count(*) FROM se214.anh_khieu_nai
+                WHERE khoa_tep=? AND trang_thai='cho_don' AND ma_y_dinh<>?
+                """, Integer.class, cu, key)).isOne();
+
+        kho.truocKhiLuu = () -> {};
+        UUID moi = id(upload(u1, key, WEBP));
+        id(gui(mvc, u1, key(), body(goc, List.of(moi))));
+        String khoaMoi = repo.timAnh(moi).orElseThrow().khoaTep();
+        assertThat(khoaMoi).isNotEqualTo(cu);
+        kho.luu(cu, WEBP, "image/webp"); // Kho hoàn tất lần ghi đầu sau khi client đã thử lại.
+        assertThat(kho.tonTai(cu)).isTrue();
+        worker.donQuaHan(Instant.now().plusSeconds(7200));
+        assertThat(kho.tonTai(cu)).isFalse();
+        assertThat(runtime.queryForObject("SELECT count(*) FROM se214.anh_khieu_nai WHERE khoa_tep=?",
+                Integer.class, cu)).isZero();
+        assertThat(repo.phatLaiAnh(u1.id(), key).orElseThrow().id()).isEqualTo(moi);
+        assertThat(kho.doc(khoaMoi)).containsExactly(WEBP);
     }
 
     @Test
@@ -512,6 +561,7 @@ class PostgreSqlKhieuNaiTests {
         boolean loiXoaSauPut;
         boolean matPhanHoiPut;
         String khoa;
+        String xoaKhongThay;
 
         @Override
         public void luu(String key, byte[] bytes, String mime) {
@@ -531,7 +581,11 @@ class PostgreSqlKhieuNaiTests {
             if (loiXoaSauPut && key.equals(khoa)) {
                 throw new IllegalStateException("Kho chưa xóa được tệp");
             }
-            return super.xoaNeuTonTai(key);
+            boolean daXoa = super.xoaNeuTonTai(key);
+            if (!daXoa) {
+                xoaKhongThay = key;
+            }
+            return daXoa;
         }
     }
 

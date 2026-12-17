@@ -162,6 +162,6 @@ public class KhieuNaiService {
     }
 
     private static boolean trang(int c) {
-        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+        return c == 0x0085 || Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 }

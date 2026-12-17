@@ -54,12 +54,14 @@ class InMemoryKhieuNaiHttpTests {
         Anh cu = new Anh(UUID.randomUUID(), chu, "complaints/cu.png", "a.png", "image/png",
                 100, "a".repeat(64), raw, Instant.now().minusSeconds(3601), "cho_tai");
         repo.themAnh(cu);
-        var lanDau = repo.choDonSauLoi(cu).orElseThrow();
+        var lanDau = repo.choDonSauLoi(cu, cu.taoLuc()).orElseThrow();
         assertThat(repo.phatLaiAnh(chu, raw)).isEmpty();
         Anh moi = new Anh(UUID.randomUUID(), chu, "complaints/moi.png", "a.png", "image/png",
                 100, cu.sha256(), raw, Instant.now(), "cho_tai");
         repo.themAnh(moi);
-        var khiPutVe = repo.choDonSauLoi(cu).orElseThrow();
+        Instant lucLoi = Instant.now();
+        var khiPutVe = repo.choDonSauLoi(cu, lucLoi).orElseThrow();
+        assertThat(khiPutVe.taoLuc()).isEqualTo(lucLoi);
         repo.xoaHangChoDon(lanDau.id());
         assertThat(repo.choDon(100, 0)).containsExactly(khiPutVe);
         assertThat(repo.phatLaiAnh(chu, raw)).contains(moi);

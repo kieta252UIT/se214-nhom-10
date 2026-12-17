@@ -114,7 +114,7 @@ public class InMemoryKhieuNaiRepository implements KhieuNaiRepository {
     }
 
     @Override
-    public synchronized Optional<TepChoDon> choDonSauLoi(Anh a) {
+    public synchronized Optional<TepChoDon> choDonSauLoi(Anh a, Instant taoLucDon) {
         // Một lần tiếp quản có thể đã đổi id hàng dọn trong lúc PUT cũ còn chạy.
         Anh cu = anh.values().stream().filter(t -> t.khoaTep().equals(a.khoaTep())).findFirst().orElse(null);
         if (cu != null && ("tam".equals(cu.trangThai()) || "da_gan".equals(cu.trangThai()))) {
@@ -124,22 +124,22 @@ public class InMemoryKhieuNaiRepository implements KhieuNaiRepository {
         if (cu != null) {
             anh.remove(cu.id());
         }
-        anh.put(id, a.choDon(id));
-        return Optional.of(new TepChoDon(id, a.khoaTep()));
+        anh.put(id, a.choDon(id, taoLucDon));
+        return Optional.of(new TepChoDon(id, a.khoaTep(), taoLucDon));
     }
 
     @Override
     public synchronized void danhDauQuaHan(Instant hanDuoi) {
         anh.replaceAll((id, a) -> !a.taoLuc().isAfter(hanDuoi)
                 && ("cho_tai".equals(a.trangThai()) || "tam".equals(a.trangThai()))
-                ? a.choDon(id) : a);
+                ? a.choDon(id, a.taoLuc()) : a);
     }
 
     @Override
     public synchronized List<TepChoDon> choDon(int gioiHan, int boQua) {
         return anh.values().stream().filter(a -> "cho_don".equals(a.trangThai()))
                 .sorted(Comparator.comparing(Anh::taoLuc).thenComparing(a -> a.id().toString()))
-                .skip(boQua).limit(gioiHan).map(a -> new TepChoDon(a.id(), a.khoaTep())).toList();
+                .skip(boQua).limit(gioiHan).map(a -> new TepChoDon(a.id(), a.khoaTep(), a.taoLuc())).toList();
     }
 
     @Override
