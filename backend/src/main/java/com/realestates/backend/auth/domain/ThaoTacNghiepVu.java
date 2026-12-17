@@ -39,6 +39,8 @@ public enum ThaoTacNghiepVu {
     CAP_NHAT_HO_SO_VA_VAI_TRO_QUAN_TRI(false, false),
     XEM_VA_QUYET_DINH_YEU_CAU_KHOA(false, false),
     MO_KHOA_TAI_KHOAN_CO_CAN_CU(false, false),
+    // Sprint 3 (S3-08, UC-24): Admin điều chỉnh số dư ví và xem lịch sử điều chỉnh
+    DIEU_CHINH_VI_QUAN_TRI(false, false),
     // Sprint 3 (S3-10, UC-22): Admin chạy, xem và xuất phiên đối soát giao dịch
     DOI_SOAT_GIAO_DICH_QUAN_TRI(false, false);
 

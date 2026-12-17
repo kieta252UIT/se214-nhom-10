@@ -1,4 +1,4 @@
--- V16__anh_chup_nguon_doi_soat.sql
+-- V17__anh_chup_nguon_doi_soat.sql
 -- S3-10 (Sang): lưu ảnh chụp nguồn cổng đã dùng cho phiên đối soát để GET .../export trả đúng dữ liệu đã đối chiếu
 -- (gọi lại cổng sau đó có thể ra kết quả khác vì mốc chốt mới). Mã yêu cầu nạp của cổng lưu dạng chữ vì yêu cầu
 -- nạp có thể chưa tồn tại trong hệ thống (cổng thu nhưng ví chưa ghi nhận).

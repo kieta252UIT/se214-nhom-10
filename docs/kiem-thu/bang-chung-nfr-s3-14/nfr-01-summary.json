@@ -1,0 +1,170 @@
+{
+    "metrics": {
+        "http_req_sending": {
+            "count": 340978,
+            "avg": 0.10430354509675219,
+            "min": 0,
+            "p(50)": 0,
+            "p(95)": 0.546,
+            "p(99)": 0.6559689999999945,
+            "max": 46.6371
+        },
+        "checks{scenario:measure}": {
+            "passes": 833883,
+            "fails": 261,
+            "thresholds": {
+                "rate==1": true
+            },
+            "value": 0.9996871043848544
+        },
+        "http_reqs": {
+            "count": 340978,
+            "rate": 473.28914301617124
+        },
+        "http_req_receiving": {
+            "p(99)": 4.2134,
+            "max": 395.9751,
+            "count": 340978,
+            "avg": 0.4204428913302203,
+            "min": 0,
+            "p(50)": 0.5163,
+            "p(95)": 0.7366
+        },
+        "http_req_failed": {
+            "passes": 87,
+            "fails": 340891,
+            "value": 0.00025514842599815826
+        },
+        "data_sent": {
+            "count": 36511544,
+            "rate": 50679.27364802782
+        },
+        "http_req_blocked": {
+            "count": 340978,
+            "avg": 0.05196936547225925,
+            "min": 0,
+            "p(50)": 0,
+            "p(95)": 0,
+            "p(99)": 0,
+            "max": 156.2373
+        },
+        "http_req_tls_handshaking": {
+            "count": 340978,
+            "avg": 0.04023451014434949,
+            "min": 0,
+            "p(50)": 0,
+            "p(95)": 0,
+            "p(99)": 0,
+            "max": 135.674
+        },
+        "vus_max": {
+            "value": 200,
+            "min": 200,
+            "max": 200
+        },
+        "http_req_duration{expected_response:true}": {
+            "p(50)": 410.3607,
+            "p(95)": 522.28125,
+            "p(99)": 739.21994,
+            "max": 1873.3855,
+            "count": 340891,
+            "avg": 421.74285922155985,
+            "min": 3.7501
+        },
+        "http_req_connecting": {
+            "p(50)": 0,
+            "p(95)": 0,
+            "p(99)": 0,
+            "max": 9.8363,
+            "count": 340978,
+            "avg": 0.0027903586155118526,
+            "min": 0
+        },
+        "vus": {
+            "value": 200,
+            "min": 200,
+            "max": 200
+        },
+        "iterations": {
+            "count": 340978,
+            "rate": 473.28914301617124
+        },
+        "data_received": {
+            "rate": 5357564.885387802,
+            "count": 3859821816
+        },
+        "http_req_duration": {
+            "avg": 421.6409113611341,
+            "min": 3.7501,
+            "p(50)": 410.3467,
+            "p(95)": 522.270335,
+            "p(99)": 739.1842029999991,
+            "max": 1873.3855,
+            "count": 340978
+        },
+        "http_req_waiting": {
+            "avg": 421.11616492471654,
+            "min": 1.0558,
+            "p(50)": 409.8424,
+            "p(95)": 521.6611699999999,
+            "p(99)": 737.8002639999993,
+            "max": 1871.8244,
+            "count": 340978
+        },
+        "checks": {
+            "passes": 1022673,
+            "fails": 261,
+            "value": 0.9997448515740018
+        },
+        "http_req_duration{scenario:measure}": {
+            "max": 1873.3855,
+            "count": 278048,
+            "avg": 431.08095368821415,
+            "min": 4.158,
+            "p(50)": 418.3658,
+            "p(95)": 529.8861899999998,
+            "p(99)": 767.0622349999985,
+            "thresholds": {
+                "p(95)<=400": true
+            }
+        },
+        "iteration_duration": {
+            "count": 340978,
+            "avg": 422.30200039386904,
+            "min": 4.1407,
+            "p(50)": 410.9673,
+            "p(95)": 523.1366749999999,
+            "p(99)": 740.6663059999997,
+            "max": 1873.923
+        }
+    },
+    "root_group": {
+        "checks": {
+            "status 200": {
+                "passes": 340891,
+                "fails": 87,
+                "name": "status 200",
+                "path": "::status 200",
+                "id": "fad9fa412b86fcb03bee97c80dcd61f1"
+            },
+            "co du khu tuNhien va taiTro (KetQuaTimKiem)": {
+                "name": "co du khu tuNhien va taiTro (KetQuaTimKiem)",
+                "path": "::co du khu tuNhien va taiTro (KetQuaTimKiem)",
+                "id": "650089f7a41bdef88b41c952a79de83b",
+                "passes": 340891,
+                "fails": 87
+            },
+            "BR-06 khong trung tin giua tuNhien va taiTro": {
+                "name": "BR-06 khong trung tin giua tuNhien va taiTro",
+                "path": "::BR-06 khong trung tin giua tuNhien va taiTro",
+                "id": "2386641e7dc022f9b4b4473a7e7e1a36",
+                "passes": 340891,
+                "fails": 87
+            }
+        },
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {}
+    }
+}

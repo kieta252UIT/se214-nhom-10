@@ -30,7 +30,7 @@ public class PostgreSqlGiaoDichViRepository implements GiaoDichViRepository {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate không được null");
     }
 
-    private static final RowMapper<GiaoDichVi> ROW_MAPPER = (rs, rowNum) -> {
+    static final RowMapper<GiaoDichVi> ROW_MAPPER = (rs, rowNum) -> {
         String gocIdStr = rs.getString("giao_dich_goc_id");
         UUID gocId = gocIdStr != null ? UUID.fromString(gocIdStr) : null;
         return new GiaoDichVi(
