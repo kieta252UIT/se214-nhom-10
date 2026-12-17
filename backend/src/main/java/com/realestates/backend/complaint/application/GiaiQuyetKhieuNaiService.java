@@ -53,6 +53,7 @@ public class GiaiQuyetKhieuNaiService {
     private final QuanTriTaiKhoanRepository audit;
     private final ObjectMapper json;
     private final TransactionOperations giaoDichDoc;
+    private final Object khoaPhieuVaTongBu;
     private final Clock clock = Clock.systemUTC();
 
     public GiaiQuyetKhieuNaiService(CurrentPermissionAndCsrfService quyen, KhieuNaiRepository repo,
@@ -68,6 +69,7 @@ public class GiaiQuyetKhieuNaiService {
         this.audit = audit;
         this.json = json;
         var ds = KhoCoGiaoDich.nguonDuLieuCua(taiKhoan);
+        this.khoaPhieuVaTongBu = ds == null ? new Object() : null;
         if (ds == null) {
             this.giaoDichDoc = TransactionOperations.withoutTransaction();
         } else {
@@ -79,13 +81,28 @@ public class GiaiQuyetKhieuNaiService {
         }
     }
 
+    // Trong bộ nhớ, giữ cùng một khóa từ lúc đọc phiếu đến khi có tổng bù.
+    // Luồng ghi chỉ lấy khóa này sau khóa chủ ví dùng chung với điều chỉnh ví.
+    private <T> T trongKhoaBoNho(Supplier<T> thaoTac) {
+        if (khoaPhieuVaTongBu == null) {
+            return thaoTac.get();
+        }
+        synchronized (khoaPhieuVaTongBu) {
+            return thaoTac.get();
+        }
+    }
+
+    private <T> T docNhatQuan(Supplier<T> doc) {
+        return giaoDichDoc.execute(tx -> trongKhoaBoNho(doc));
+    }
+
     public TrangKhieuNaiResponse danhSach(String cookie, int trang, int kichThuoc, String trangThai, String tuKhoa) {
         quyen.kiemTraQuyenThaoTac(cookie, GIAI_QUYET_KHIEU_NAI, null, null);
         KhieuNaiService.kiemTraTrang(trang, kichThuoc, trangThai);
         if (tuKhoa != null && tuKhoa.indexOf(0) >= 0) {
             throw khongHopLe("Từ khóa không được chứa ký tự NUL.");
         }
-        return giaoDichDoc.execute(tx -> {
+        return docNhatQuan(() -> {
             var kq = repo.trangQuanTri(trangThai, tuKhoa == null ? "" : tuKhoa.strip(), (long) trang * kichThuoc, kichThuoc);
             var tong = bu.tongDaBuTheoTrang(kq.dong().stream().map(d -> d.phieu().goc().id()).distinct().toList());
             var dong = kq.dong().stream().map(d -> KhieuNaiService.tomTat(d.phieu(), d.email(),
@@ -96,7 +113,7 @@ public class GiaiQuyetKhieuNaiService {
 
     public ChiTietKhieuNaiResponse chiTiet(String cookie, UUID id) {
         quyen.kiemTraQuyenThaoTac(cookie, GIAI_QUYET_KHIEU_NAI, null, null);
-        return giaoDichDoc.execute(tx -> {
+        return docNhatQuan(() -> {
             UUID chu = repo.chuPhieu(id).orElseThrow(LoiKhieuNai::khongTimThay);
             var p = repo.timPhieu(chu, id).orElseThrow(LoiKhieuNai::khongTimThay);
             return doc.chiTiet(p, taiKhoan.findById(chu).orElseThrow(LoiKhieuNai::khongTimThay).getEmail());
@@ -116,7 +133,7 @@ public class GiaiQuyetKhieuNaiService {
         return quyen.thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(cookie, GIAI_QUYET_KHIEU_NAI,
                 List.of(chu), null, null, CurrentPermissionAndCsrfService::kiemTraKhongCoTruongTuKhaiBiCam,
                 body, (admin, daKhoa) -> vi.thucThiTrongKhoaTaiKhoan(chu,
-                        () -> xuLy(admin.getTaiKhoanId(), chu, id, key, bam, yc)));
+                        () -> trongKhoaBoNho(() -> xuLy(admin.getTaiKhoanId(), chu, id, key, bam, yc))));
     }
 
     private KetQuaQuyetDinhKhieuNaiResponse xuLy(UUID admin, UUID chu, UUID id, String key, String bam,

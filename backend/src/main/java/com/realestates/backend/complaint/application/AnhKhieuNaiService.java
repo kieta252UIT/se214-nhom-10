@@ -105,8 +105,10 @@ public class AnhKhieuNaiService {
         }
 
         dangTai.add(khoa);
+        boolean daLuu = false;
         try {
             kho.luu(khoa, bytes, anh.mime());
+            daLuu = true;
             quyen.thucThiGhiCoKiemLaiQuyenTrongTransaction(cookie, KHIEU_NAI_GIAO_DICH, null, null, null, user -> {
                 if (!anh.chu().equals(user.getTaiKhoanId()) || !repo.xacNhan(id, clock.instant().minus(HAN_ANH))) {
                     throw LoiKhieuNai.anhKhongHopLe();
@@ -117,7 +119,7 @@ public class AnhKhieuNaiService {
         } catch (RuntimeException ex) {
             try {
                 Instant lucLoi = clock.instant().truncatedTo(ChronoUnit.MICROS);
-                repo.choDonSauLoi(anh, lucLoi).ifPresent(hang -> xoa(hang, lucLoi));
+                repo.choDonSauLoi(anh, lucLoi, daLuu).ifPresent(this::xoa);
             } catch (RuntimeException loiDon) {
                 ex.addSuppressed(loiDon);
                 LOG.warn("Cần thử dọn lại ảnh khiếu nại {}", id);
@@ -164,7 +166,7 @@ public class AnhKhieuNaiService {
                     continue;
                 }
                 try {
-                    if (!xoa(tep, moc)) {
+                    if (!xoa(tep)) {
                         boQua++;
                     }
                 } catch (RuntimeException ex) {
@@ -175,9 +177,9 @@ public class AnhKhieuNaiService {
         } while (lo.size() == 100);
     }
 
-    private boolean xoa(TepChoDon tep, Instant moc) {
-        // Sau timeout, kho có thể chưa ghi xong. Chỉ coi "không thấy" là kết quả cuối sau hạn chờ.
-        if (!kho.xoaNeuTonTai(tep.khoaTep()) && tep.taoLuc().plus(HAN_CHO_TAI).isAfter(moc)) {
+    private boolean xoa(TepChoDon tep) {
+        // PUT chưa xác nhận có thể hoàn tất sau bất kỳ lượt dọn nào.
+        if (!kho.xoaNeuTonTai(tep.khoaTep()) && !tep.daLuu()) {
             return false;
         }
         repo.xoaHangChoDon(tep.id());
