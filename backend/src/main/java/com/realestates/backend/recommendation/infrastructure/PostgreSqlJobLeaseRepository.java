@@ -3,6 +3,7 @@ package com.realestates.backend.recommendation.infrastructure;
 import com.realestates.backend.recommendation.domain.JobLease;
 import com.realestates.backend.recommendation.domain.JobLeaseRepository;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -102,7 +103,7 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
     public boolean updateLastProcessedAtWithToken(String jobName, String leaseToken, Instant lastProcessedAt) {
         int rows = jdbcTemplate.update("""
                 UPDATE se214.job_lease
-                SET last_processed_at = ?, last_heartbeat = ?, last_failed_at = NULL
+                SET last_processed_at = ?, last_heartbeat = GREATEST(last_heartbeat, ?), last_failed_at = NULL
                 WHERE job_name = ? AND lease_token = ?
                 """, Timestamp.from(lastProcessedAt), Timestamp.from(lastProcessedAt), jobName, leaseToken);
         return rows > 0;
@@ -118,6 +119,25 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
                 """, (rs, rowNum) -> rs.getString(1), jobName, leaseToken, Timestamp.from(now));
         if (tokens.isEmpty()) return false;
         action.run();
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public boolean executeWithRenewableLease(String jobName, String token, Clock clock, Runnable ghi, Runnable chot) {
+        // Không giữ khóa dòng lease lúc ghi các lô. Heartbeat trên kết nối khác phải commit được.
+        Boolean hopLe = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM se214.job_lease
+                               WHERE job_name = ? AND lease_token = ? AND lease_until > ?)
+                """, Boolean.class, jobName, token, Timestamp.from(clock.instant()));
+        if (!Boolean.TRUE.equals(hopLe)) {
+            return false;
+        }
+        ghi.run();
+        // Mọi thay đổi vẫn chưa commit. Mất token hoặc hết hạn phải rollback cả điểm và hàng đợi.
+        if (!executeWithValidLease(jobName, token, clock.instant(), chot)) {
+            throw new IllegalStateException("Mất lease trong khi ghi điểm gợi ý");
+        }
         return true;
     }
 

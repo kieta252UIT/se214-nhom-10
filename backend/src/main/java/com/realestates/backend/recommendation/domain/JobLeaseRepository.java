@@ -1,5 +1,6 @@
 package com.realestates.backend.recommendation.domain;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -17,6 +18,14 @@ public interface JobLeaseRepository {
     boolean updateLastProcessedAtWithToken(String jobName, String leaseToken, Instant lastProcessedAt);
 
     boolean executeWithValidLease(String jobName, String leaseToken, Instant now, Runnable action);
+
+    /** Ghi điểm và chốt checkpoint nguyên tử. Adapter giữ khóa suốt lượt ghi có thể gia hạn ngay trên luồng ghi. */
+    default boolean executeWithRenewableLease(String jobName, String token, Clock clock, Runnable ghi, Runnable chot) {
+        return executeWithValidLease(jobName, token, clock.instant(), () -> {
+            ghi.run();
+            chot.run();
+        });
+    }
 
     Optional<Instant> findLastProcessedAt(String jobName);
 
