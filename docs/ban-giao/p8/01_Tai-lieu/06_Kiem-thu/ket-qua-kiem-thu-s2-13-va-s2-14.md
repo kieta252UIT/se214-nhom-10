@@ -9,6 +9,24 @@
 
 ---
 
+## Đối chiếu với main tại afcd072
+
+Các mục 1–4 bên dưới lưu lần chạy lịch sử trên nhánh S2-13/S2-14 ngày 13/12. Số lượng test và trạng thái trong snapshot chỉ áp dụng cho nhánh và lượt chạy đó.
+
+| Phạm vi | Test hiện hành trên `afcd072` |
+|---|---|
+| 412 khi đã duyệt bản mới | `PostgreSqlKiemDuyetBaoCaoTests#p5BanSuaChoVaBanMoiDuocDuyet` từ PR #60. |
+| Vai trò, tự hạ quyền và khóa | `PostgreSqlQuanTriTests` và `PostgreSqlKhoaTaiKhoanAnhHuongTests` cho các phần có lớp kiểm thử tương ứng. |
+| Reset và thu hồi phiên | `AuthPasswordResetAndSessionRevocationTests` và `AuthLogoutAndSessionRevocationTests`. Ca PG tổng hợp `PostgreSqlQuyenVaPhienResetKhoaTests` chỉ có trên nhánh lịch sử. |
+
+Trên `afcd072`, dùng DB thử riêng và biến môi trường ở mục 4.2, sau đó chạy:
+
+```powershell
+.\mvnw.cmd --batch-mode test "-Dtest=PostgreSqlKiemDuyetBaoCaoTests#p5BanSuaChoVaBanMoiDuocDuyet,PostgreSqlQuanTriTests,PostgreSqlKhoaTaiKhoanAnhHuongTests,PostgreSqlGuiBaoCaoTests,AuthPasswordResetAndSessionRevocationTests,AuthLogoutAndSessionRevocationTests"
+```
+
+Lệnh trên là ánh xạ tái lập cho mốc main.
+
 ## 1. Tổng hợp trạng thái thực thi (Bước 1 — Tự động hóa)
 
 | Hạng mục kiểm chứng | Phạm vi & Số lượng ca | Trạng thái trên nhánh này | Ghi chú |
@@ -67,7 +85,7 @@ cd backend
 .\mvnw.cmd --batch-mode test "-Dtest=MaTranQuyenSprint2UnitTest,KiemTraQuyetDinhBaoCaoUnitTest,GuiBaoCaoViPhamUnitTest,QuyenDocAnhUnitTest,KiemDuyetBaoCaoInMemoryApiTests,GuiBaoCaoViPhamApiTests,QuanTriApiTests,CurrentPermissionAndCsrfProtectionTests,AuthPasswordResetAndSessionRevocationTests,AuthLogoutAndSessionRevocationTests"
 ```
 
-### 4.2. Chạy bộ tích hợp PostgreSQL 17 thật (cần bật Docker Desktop trước)
+### 4.2. Chạy PostgreSQL 17 trên nhánh lịch sử
 ```powershell
 docker run -d --name se214-pg17-test -e POSTGRES_DB=se214_test -e POSTGRES_USER=se214_test -e POSTGRES_PASSWORD=local-ci-only -p 5432:5432 postgres:17
 

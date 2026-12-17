@@ -1,9 +1,11 @@
 # Thiết kế phần mềm SDD cho hệ thống bất động sản SE214
 
-**Phiên bản:** 0.16 — 13/11/2026. **Trạng thái:** đang xây dựng cùng chủ dự án.
+**Phiên bản:** 0.16 + P8 — 17/12/2026.
 SDD hiện ghi nhận các quyết định đã chốt và phần cần thiết kế tiếp; chưa là thiết kế chi tiết hoàn chỉnh hoặc bằng chứng đã hiện thực.
 
 **Đồng bộ Flyway Sprint 1 (13/11/2026):** runbook database và bằng chứng kiểm là nguồn trạng thái triển khai. Flyway sở hữu schema `se214`, Hibernate `validate`, fixture sau migration, quyền migrator/runtime tách riêng. V1 giữ cấu trúc 12 bảng; không thay kiến trúc sáu module/bốn tầng hoặc Class/ERD. DB ứng dụng được chủ dự án xác nhận trống; chưa chạy migration vào DB triển khai trong lần đồng bộ này.
+
+**Phạm vi phiên bản.** Mục 1–10 lưu baseline thiết kế ngày 13/11/2026. Mục 12–13 ghi trạng thái triển khai theo mốc đối chiếu `afcd072` với Spring Boot `4.1.2`.
 
 ## 1 Mục đích và căn cứ
 

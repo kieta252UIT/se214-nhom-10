@@ -18,9 +18,9 @@ sequenceDiagram
         GiaoDienWeb-->>ND: ketThucKhongTruTien()
     else Xac nhan mua voi ma y dinh
         GiaoDienWeb->>QuanLyGoiDayTinController: POST /api/listings/{listingId}/boost-purchases (Idempotency-Key, maGoi, dongYCongDon)
-        QuanLyGoiDayTinController->>QuanLyGoiDayTinApplicationService: muaGoi(tinId, goiId, dongYCongDon, maYDinH)
+        QuanLyGoiDayTinController->>QuanLyGoiDayTinApplicationService: muaGoi(tinId, goiId, dongYCongDon, maYDinh)
         QuanLyGoiDayTinApplicationService->>CoSoDuLieu: batDauGiaoDich()
-        QuanLyGoiDayTinApplicationService->>CoSoDuLieu: khoaTaiKhoanTinViGoiVaYDinH()
+        QuanLyGoiDayTinApplicationService->>CoSoDuLieu: Khoa tai_khoan → phien_xac_thuc → vi_dien_tu → tin_bat_dong_san → goi_day_tin
         alt Cung y dinh da thanh cong
             QuanLyGoiDayTinApplicationService->>CoSoDuLieu: xacNhanGiaoDich()
             QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: traKetQuaMuaCu()
@@ -31,7 +31,7 @@ sequenceDiagram
             QuanLyGoiDayTinController-->>GiaoDienWeb: baoLoiHoacYeuCauXacNhanLai()
         else Du dieu kien
             QuanLyGoiDayTinApplicationService->>CoSoDuLieu: ketThucGoiDaHetHanThucTeNeuCo()
-            QuanLyGoiDayTinApplicationService->>CoSoDuLieu: truViGhiLanMuaVaCongThoiLuong(mua_goi, thanh_cong, maYDinH)
+            QuanLyGoiDayTinApplicationService->>CoSoDuLieu: truViGhiLanMuaVaCongThoiLuong(mua_goi, thanh_cong, maYDinh)
             alt Loi ghi
                 QuanLyGoiDayTinApplicationService->>CoSoDuLieu: hoanTacGiaoDich()
                 QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: baoLoiHoacTraCuuYDinH()

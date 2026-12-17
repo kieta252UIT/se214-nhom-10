@@ -66,7 +66,7 @@ paths:
         '401':
           description: Cần phiên hợp lệ
         '403':
-          description: Không đủ quyền hoặc CSRF không hợp lệ
+          description: Không đủ quyền
       description: Alias tương thích của GET /api/me/wallet.
   /api/listings/{listingId}/packages/current:
     get:
@@ -83,7 +83,7 @@ paths:
         '401':
           description: Cần phiên hợp lệ
         '403':
-          description: Không đủ quyền hoặc CSRF không hợp lệ
+          description: Không đủ quyền
         '404':
           description: Không thấy tin của chính chủ
       parameters:
@@ -128,6 +128,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Bắt buộc gửi header này hoặc maYDinh trong JSON.
       requestBody:
         required: true
         content:
@@ -204,10 +210,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KetQuaTuongTac'
+        '400':
+          description: Dữ liệu không hợp lệ
+        '403':
+          description: Không đủ quyền hoặc không qua kiểm tra bảo mật của yêu cầu ghi
       parameters:
         - name: X-CSRF-Token
           in: header
-          required: true
+          required: false
           schema:
             type: string
       requestBody:
@@ -216,6 +226,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/LuotXem'
+      description: Có thể gọi khi là khách. Khi có phiên, cần X-CSRF-Token. Khách xem tin công khai không ghi lịch sử theo tài khoản.
   /api/me/wallet:
     get:
       summary: Đọc số dư và giao dịch gần đây
@@ -231,7 +242,7 @@ paths:
         '401':
           description: Cần phiên hợp lệ
         '403':
-          description: Không đủ quyền hoặc CSRF không hợp lệ
+          description: Không đủ quyền
   /api/listings/{listingId}/boost-quote:
     get:
       summary: Chủ tin đọc báo giá và số dư
@@ -247,7 +258,7 @@ paths:
         '401':
           description: Cần phiên hợp lệ
         '403':
-          description: Không đủ quyền hoặc CSRF không hợp lệ
+          description: Không đủ quyền
         '404':
           description: Không thấy tin của chính chủ
       parameters:
@@ -510,6 +521,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -632,6 +648,8 @@ paths:
                 format: binary
         '404':
           description: Không tìm thấy tài nguyên
+        '503':
+          description: Dịch vụ lưu trữ tạm thời không khả dụng
   /api/report-images:
     post:
       security:
@@ -674,6 +692,12 @@ paths:
           description: Cần phiên hợp lệ
         '403':
           description: Không đủ quyền
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
   /api/report-images/{imageId}/content:
     get:
       security:
@@ -715,6 +739,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -741,7 +770,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
+                $ref: '#/components/schemas/YeuCauKhoaTaiKhoan'
         '400':
           description: Yêu cầu không hợp lệ
         '401':
@@ -752,6 +781,426 @@ paths:
           description: Không tìm thấy tài nguyên
         '409':
           description: Xung đột
+  /api/admin/accounts:
+    get:
+      security:
+        - phien: []
+      summary: Admin đọc danh sách tài khoản
+      parameters:
+        - name: tuKhoa
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: vaiTro
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: trangThai
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: trang
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: kichThuoc
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  noiDung:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HoSo'
+                  trang:
+                    type: integer
+                  kichThuoc:
+                    type: integer
+                  tongSo:
+                    type: integer
+        '400':
+          description: Dữ liệu không hợp lệ
+        '401':
+          description: Cần phiên hợp lệ
+        '403':
+          description: Không đủ quyền
+  /api/admin/accounts/{accountId}/unlock:
+    post:
+      security:
+        - phien: []
+      summary: Admin mở khóa tài khoản
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                lyDo:
+                  type: string
+                canCuEmail:
+                  type: string
+              required:
+                - lyDo
+                - canCuEmail
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HoSo'
+        '400':
+          description: Dữ liệu không hợp lệ
+        '401':
+          description: Cần phiên hợp lệ
+        '403':
+          description: Không đủ quyền hoặc không qua kiểm tra bảo mật của yêu cầu ghi
+        '404':
+          description: Không tìm thấy tài nguyên
+        '409':
+          description: Xung đột nghiệp vụ hoặc ý định
+  /api/admin/lock-requests:
+    get:
+      security:
+        - phien: []
+      summary: Admin đọc danh sách phiếu khóa
+      parameters:
+        - name: trangThai
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: trang
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: kichThuoc
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  noiDung:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/YeuCauKhoaTaiKhoan'
+                  trang:
+                    type: integer
+                  kichThuoc:
+                    type: integer
+                  tongSo:
+                    type: integer
+        '400':
+          description: Dữ liệu không hợp lệ
+        '401':
+          description: Cần phiên hợp lệ
+        '403':
+          description: Không đủ quyền
+  /api/admin/lock-requests/{requestId}/decision:
+    post:
+      security:
+        - phien: []
+      summary: Admin quyết định phiếu khóa
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quyetDinh:
+                  type: string
+                  enum:
+                    - chap_thuan
+                    - tu_choi
+                lyDo:
+                  type: string
+              required:
+                - quyetDinh
+                - lyDo
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  yeuCau:
+                    $ref: '#/components/schemas/YeuCauKhoaTaiKhoan'
+                  taiKhoan:
+                    $ref: '#/components/schemas/HoSo'
+        '400':
+          description: Dữ liệu không hợp lệ
+        '401':
+          description: Cần phiên hợp lệ
+        '403':
+          description: Không đủ quyền hoặc không qua kiểm tra bảo mật của yêu cầu ghi
+        '404':
+          description: Không tìm thấy tài nguyên
+        '409':
+          description: Xung đột nghiệp vụ hoặc ý định
+  /api/listings/{listingId}/reports:
+    post:
+      security:
+        - phien: []
+      summary: Gửi báo cáo vi phạm tin đăng
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                lyDo:
+                  type: string
+                  maxLength: 200
+                moTa:
+                  type:
+                    - string
+                    - 'null'
+                  maxLength: 1000
+                anhIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                  maxItems: 5
+                  uniqueItems: true
+              required:
+                - lyDo
+      responses:
+        '201':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  baoCaoId:
+                    type: string
+                    format: uuid
+                  tinId:
+                    type: string
+                    format: uuid
+                  phienBanThamChieuId:
+                    type: string
+                    format: uuid
+                  trangThai:
+                    type: string
+                  lyDo:
+                    type: string
+                  moTa:
+                    type:
+                      - string
+                      - 'null'
+                  anhIds:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+                  guiLuc:
+                    type: string
+                    format: date-time
+        '400':
+          description: Dữ liệu không hợp lệ
+        '401':
+          description: Cần phiên hợp lệ
+        '403':
+          description: Không đủ quyền hoặc không qua kiểm tra bảo mật của yêu cầu ghi
+        '404':
+          description: Không tìm thấy tài nguyên
+        '409':
+          description: Xung đột nghiệp vụ hoặc ý định
+        '429':
+          description: Vượt hạn mức báo cáo
+  /api/me/listings:
+    get:
+      security:
+        - phien: []
+      summary: Danh sách tin của chính chủ
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TinCuaToi'
+        '401':
+          description: Cần phiên hợp lệ
+        '403':
+          description: Không đủ quyền
+  /api/me/listings/{listingId}:
+    get:
+      security:
+        - phien: []
+      summary: Chi tiết tin của chính chủ
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TinCuaToi'
+        '401':
+          description: Cần phiên hợp lệ
+        '403':
+          description: Không đủ quyền
+        '404':
+          description: Không tìm thấy tài nguyên
+  /api/me/notifications:
+    get:
+      security:
+        - phien: []
+      summary: Đọc thông báo kết quả báo cáo
+      parameters:
+        - name: trang
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: kichThuoc
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  noiDung:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ThongBaoBaoCao'
+                  trang:
+                    type: integer
+                  kichThuoc:
+                    type: integer
+                  coTrangTiep:
+                    type: boolean
+        '400':
+          description: Dữ liệu không hợp lệ
+        '401':
+          description: Cần phiên hợp lệ
+        '403':
+          description: Không đủ quyền
+  /api/listings/{listingId}/views:
+    post:
+      summary: Ghi nhận lượt xem tin đăng
+      description: Gửi X-CSRF-Token khi có phiên. Khách không tạo lịch sử xem theo tài khoản.
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: X-CSRF-Token
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  thanhCong:
+                    type: boolean
+                  thongDiep:
+                    type: string
+        '403':
+          description: Không đủ quyền hoặc không qua kiểm tra bảo mật của yêu cầu ghi
+        '404':
+          description: Không tìm thấy tài nguyên
 components:
   schemas:
     HoSo:
@@ -765,9 +1214,9 @@ components:
         hoTen:
           type: string
         soDienThoai:
-          anyOf:
-            - type: string
-            - type: 'null'
+          type:
+            - string
+            - 'null'
         vaiTro:
           type: string
           enum:
@@ -796,9 +1245,9 @@ components:
             hoTen:
               type: string
             soDienThoai:
-              anyOf:
-                - type: string
-                - type: 'null'
+              type:
+                - string
+                - 'null'
           minProperties: 1
           additionalProperties: false
     DongSoVi:
@@ -821,9 +1270,9 @@ components:
           type: string
           format: date-time
         ghiChu:
-          anyOf:
-            - type: string
-            - type: 'null'
+          type:
+            - string
+            - 'null'
     SoDuVi:
       type: object
       properties:
@@ -848,26 +1297,26 @@ components:
         coGoi:
           type: boolean
         trangThai:
-          anyOf:
-            - type: string
-            - type: 'null'
+          type:
+            - string
+            - 'null'
         hetHanLuc:
-          anyOf:
-            - type: string
-              format: date-time
-            - type: 'null'
+          type:
+            - string
+            - 'null'
+          format: date-time
         thoiLuongConLaiGiay:
-          anyOf:
-            - type: integer
-            - type: 'null'
+          type:
+            - integer
+            - 'null'
     GoiHoTro:
       type: object
       properties:
         maGoi:
           type: string
           enum:
-            - GOI_7_NGAY
-            - GOI_30_NGAY
+            - 7_ngay
+            - 30_ngay
         tenGoi:
           type: string
         giaVnd:
@@ -888,25 +1337,34 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GoiHoTro'
+        trangThaiTin:
+          type: string
+        duDieuKienMua:
+          type: boolean
+        canXacNhanCongDon:
+          type: boolean
     MuaGoi:
       type: object
       properties:
         maGoi:
           type: string
           enum:
+            - 7_ngay
+            - 30_ngay
             - GOI_7_NGAY
             - GOI_30_NGAY
         maYDinh:
-          type: string
+          type:
+            - string
+            - 'null'
           minLength: 1
         dongYCongDon:
-          anyOf:
-            - type: boolean
-              default: false
-            - type: 'null'
+          type:
+            - boolean
+            - 'null'
+          default: false
       required:
         - maGoi
-        - maYDinh
     KetQuaMuaGoi:
       type: object
       properties:
@@ -928,10 +1386,17 @@ components:
             trangThai:
               type: string
             hetHanLuc:
-              anyOf:
-                - type: string
-                  format: date-time
-                - type: 'null'
+              type:
+                - string
+                - 'null'
+              format: date-time
+            thoiLuongConLaiGiay:
+              type:
+                - integer
+                - 'null'
+        lanMuaId:
+          type: string
+          format: uuid
     TinGoiY:
       type: object
       properties:
@@ -957,29 +1422,29 @@ components:
         khuVuc:
           type: string
         viDo:
-          anyOf:
-            - type: number
-            - type: 'null'
+          type:
+            - number
+            - 'null'
         kinhDo:
-          anyOf:
-            - type: number
-            - type: 'null'
+          type:
+            - number
+            - 'null'
         khoangCachKm:
-          anyOf:
-            - type: number
-            - type: 'null'
+          type:
+            - number
+            - 'null'
         diemGoiY:
-          anyOf:
-            - type: number
-            - type: 'null'
+          type:
+            - number
+            - 'null'
         ngayDang:
           type: string
           format: date-time
         anhDaiDienId:
-          anyOf:
-            - type: string
-              format: uuid
-            - type: 'null'
+          type:
+            - string
+            - 'null'
+          format: uuid
         duocTaiTro:
           type: boolean
     GoiY:
@@ -1007,6 +1472,12 @@ components:
         tinId:
           type: string
           format: uuid
+        loaiTuongTac:
+          type:
+            - string
+            - 'null'
+          default: xem
+          description: Chấp nhận xem, không phân biệt hoa thường. Thiếu, null hoặc chuỗi trắng dùng giá trị mặc định.
       required:
         - tinId
     KetQuaTuongTac:
@@ -1016,6 +1487,130 @@ components:
           type: boolean
         thongDiep:
           type: string
+    YeuCauKhoaTaiKhoan:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        taiKhoanBiDeXuat:
+          $ref: '#/components/schemas/HoSo'
+        nguoiDeXuatId:
+          type: string
+          format: uuid
+        nguoiDeXuatHoTen:
+          type:
+            - string
+            - 'null'
+        trangThai:
+          type: string
+        lyDoDeXuat:
+          type: string
+        canCu:
+          type: object
+          additionalProperties: true
+        taoLuc:
+          type: string
+          format: date-time
+        nguoiQuyetDinhId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        quyetDinhLuc:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        lyDoQuyetDinh:
+          type:
+            - string
+            - 'null'
+    TinCuaToi:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        tieuDe:
+          type: string
+        moTa:
+          type: string
+        loaiGiaoDich:
+          type: string
+        loaiBds:
+          type: string
+        giaGoc:
+          type: number
+        donViGia:
+          type: string
+        dienTichM2:
+          type: number
+        diaChi:
+          type:
+            - string
+            - 'null'
+        khuVuc:
+          type: string
+        viDo:
+          type:
+            - number
+            - 'null'
+        kinhDo:
+          type:
+            - number
+            - 'null'
+        trangThai:
+          type: string
+        lyDoTuChoi:
+          type:
+            - string
+            - 'null'
+        phienBanHienTaiId:
+          type: string
+          format: uuid
+        soPhienBan:
+          type: integer
+        phienBanCapNhat:
+          type: integer
+        ngayDang:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        anhIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        anhDaiDienUrl:
+          type:
+            - string
+            - 'null'
+        lyDoNgungHienThi:
+          type:
+            - string
+            - 'null'
+    ThongBaoBaoCao:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        baoCaoId:
+          type: string
+          format: uuid
+        loaiThongBao:
+          type: string
+        tieuDe:
+          type: string
+        noiDung:
+          type: string
+        daDoc:
+          type: boolean
+        taoLuc:
+          type: string
+          format: date-time
   securitySchemes:
     phien:
       type: apiKey
