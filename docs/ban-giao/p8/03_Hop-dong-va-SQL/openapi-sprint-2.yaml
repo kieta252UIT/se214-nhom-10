@@ -201,7 +201,6 @@ paths:
     post:
       summary: Ghi lượt xem cho Người dùng; khách không ghi lượt định danh
       security:
-        - {}
         - phien: []
       responses:
         '200':
@@ -212,12 +211,16 @@ paths:
                 $ref: '#/components/schemas/KetQuaTuongTac'
         '400':
           description: Dữ liệu không hợp lệ
+        '401':
+          description: Cần phiên người dùng hợp lệ (CHUA_DANG_NHAP)
         '403':
           description: Không đủ quyền hoặc không qua kiểm tra bảo mật của yêu cầu ghi
+        '404':
+          description: Không tìm thấy tin công khai (KHONG_TIM_THAY)
       parameters:
         - name: X-CSRF-Token
           in: header
-          required: false
+          required: true
           schema:
             type: string
       requestBody:
@@ -226,7 +229,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/LuotXem'
-      description: Có thể gọi khi là khách. Khi có phiên, cần X-CSRF-Token. Khách xem tin công khai không ghi lịch sử theo tài khoản.
+      description: Dành cho Người dùng đăng nhập với CSRF hợp lệ. Chỉ ghi lượt xem cho tin công khai.
   /api/me/wallet:
     get:
       summary: Đọc số dư và giao dịch gần đây
@@ -1172,7 +1175,7 @@ paths:
   /api/listings/{listingId}/views:
     post:
       summary: Ghi nhận lượt xem tin đăng
-      description: Gửi X-CSRF-Token khi có phiên. Khách không tạo lịch sử xem theo tài khoản.
+      description: Dành cho Người dùng đăng nhập với CSRF hợp lệ. Chỉ ghi lượt xem cho tin công khai.
       parameters:
         - name: listingId
           in: path
@@ -1182,7 +1185,7 @@ paths:
             format: uuid
         - name: X-CSRF-Token
           in: header
-          required: false
+          required: true
           schema:
             type: string
       responses:
@@ -1197,10 +1200,14 @@ paths:
                     type: boolean
                   thongDiep:
                     type: string
+        '401':
+          description: Cần phiên người dùng hợp lệ (CHUA_DANG_NHAP)
         '403':
           description: Không đủ quyền hoặc không qua kiểm tra bảo mật của yêu cầu ghi
         '404':
-          description: Không tìm thấy tài nguyên
+          description: Không tìm thấy tin công khai (KHONG_TIM_THAY)
+      security:
+        - phien: []
 components:
   schemas:
     HoSo:

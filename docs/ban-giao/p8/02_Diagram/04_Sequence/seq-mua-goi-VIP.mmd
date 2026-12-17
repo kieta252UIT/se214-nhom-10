@@ -34,8 +34,8 @@ sequenceDiagram
             QuanLyGoiDayTinApplicationService->>CoSoDuLieu: truViGhiLanMuaVaCongThoiLuong(mua_goi, thanh_cong, maYDinh)
             alt Loi ghi
                 QuanLyGoiDayTinApplicationService->>CoSoDuLieu: hoanTacGiaoDich()
-                QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: baoLoiHoacTraCuuYDinH()
-                QuanLyGoiDayTinController-->>GiaoDienWeb: baoLoiHoacTraCuuYDinH()
+                QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: baoLoiHoacTraCuuYDinh()
+                QuanLyGoiDayTinController-->>GiaoDienWeb: baoLoiHoacTraCuuYDinh()
             else Thanh cong
                 QuanLyGoiDayTinApplicationService->>CoSoDuLieu: xacNhanGiaoDich()
                 QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: muaThanhCongChiThamGiaKhuVucTaiTro()
