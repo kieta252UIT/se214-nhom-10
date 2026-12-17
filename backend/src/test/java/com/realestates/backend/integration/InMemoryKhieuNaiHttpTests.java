@@ -49,7 +49,7 @@ class InMemoryKhieuNaiHttpTests {
 
     @Test
     void hangDonKhongGiuMaTaiVaPutCuKhongTaoHaiHangDonTrongBoNho() {
-        var repo = new InMemoryKhieuNaiRepository(vi, so);
+        var repo = new InMemoryKhieuNaiRepository(vi, so, taiKhoan);
         UUID chu = UUID.randomUUID();
         Anh cu = new Anh(UUID.randomUUID(), chu, "complaints/cu.png", "a.png", "image/png",
                 100, "a".repeat(64), raw, Instant.now().minusSeconds(3601), "cho_tai");
@@ -67,15 +67,56 @@ class InMemoryKhieuNaiHttpTests {
         assertThat(repo.phatLaiAnh(chu, raw)).isEmpty();
     }
 
-    @Test
-    void ts015MultipartQuaTomcatVaGuiPhieuTrongBoNho() throws Exception {
+    private UUID taoPhien(String maCookie, VaiTroTaiKhoan vaiTro) {
         UUID chu = UUID.randomUUID();
         Instant now = Instant.now();
         taiKhoan.save(TaiKhoan.khoiPhucTuLuuTru(chu, UUID.randomUUID(), chu + "@example.test", "Người thử",
-                "0901234567", VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true, 0L,
+                "0901234567", vaiTro, TrangThaiTaiKhoan.HOAT_DONG, true, 0L,
                 "san_sang", null, now, now, now));
-        phien.save(new PhienXacThuc(UUID.randomUUID(), chu, session.hashSessionCookie(raw), 0L, now, null, null,
+        phien.save(new PhienXacThuc(UUID.randomUUID(), chu, session.hashSessionCookie(maCookie), 0L, now, null, null,
                 UUID.randomUUID(), new byte[]{1}, new byte[]{2}, now.plusSeconds(3600), "v1", 0L, null, null, false));
+        return chu;
+    }
+
+    @Test
+    void adminQuaTomcatDocDuyetVaPhatLai() throws Exception {
+        UUID chu = taoPhien(raw, VaiTroTaiKhoan.NGUOI_DUNG);
+        String admin = UUID.randomUUID().toString();
+        taoPhien(admin, VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        var goc = so.save(GiaoDichVi.taoButToanTruTien(vi.createIfAbsent(chu).id(), "mua_goi",
+                BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO, raw, "Mua gói", Instant.now()));
+        try (var client = HttpClient.newHttpClient()) {
+            var tep = client.send(upload(PostgreSqlKhieuNaiTests.anh("png")), HttpResponse.BodyHandlers.ofString());
+            String body = """
+                    {"giaoDichGocId":"%s","lyDo":"Thiếu ngày sử dụng","anhBangChungIds":["%s"]}
+                    """.formatted(goc.id(), json.readTree(tep.body()).get("id").asString());
+            var gui = request("/api/me/complaints").header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+            var phieu = client.send(gui, HttpResponse.BodyHandlers.ofString());
+            assertThat(phieu.statusCode()).isEqualTo(201);
+            String id = json.readTree(phieu.body()).get("id").asString();
+            String api = "/api/admin/complaints";
+            var ds = client.send(request(api + "?tuKhoa=" + id, admin).GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(ds.statusCode()).isEqualTo(200);
+            assertThat(json.readTree(ds.body()).get("tongSo").asLong()).isOne();
+            var duyet = request(api + "/" + id + "/decision", admin).header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("""
+                            {"quyetDinh":"da_chap_thuan","lyDo":"Đã xác minh","soTienBuVnd":7}
+                            """)).build();
+            var kq = client.send(duyet, HttpResponse.BodyHandlers.ofString());
+            assertThat(kq.statusCode()).as(kq.body()).isEqualTo(200);
+            assertThat(client.send(duyet, HttpResponse.BodyHandlers.ofString()).body()).isEqualTo(kq.body());
+            assertThat(vi.findByTaiKhoanId(chu).orElseThrow().soDuVnd()).isEqualByComparingTo("7");
+            var ct = client.send(request(api + "/" + id, admin).GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(ct.statusCode()).isEqualTo(200);
+            assertThat(json.readTree(ct.body()).get("phanThietHaiChuaBuVnd").asLong()).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void ts015MultipartQuaTomcatVaGuiPhieuTrongBoNho() throws Exception {
+        UUID chu = taoPhien(raw, VaiTroTaiKhoan.NGUOI_DUNG);
+        Instant now = Instant.now();
         var goc = so.save(GiaoDichVi.taoButToanCongTien(vi.createIfAbsent(chu).id(), "nap_tien",
                 BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.TEN, raw, "Nạp thử", now));
         byte[] png = PostgreSqlKhieuNaiTests.pngDung10M();
@@ -116,6 +157,10 @@ class InMemoryKhieuNaiHttpTests {
     }
 
     private HttpRequest.Builder request(String path) {
+        return request(path, raw);
+    }
+
+    private HttpRequest.Builder request(String path, String raw) {
         String csrf = session.issueSessionCsrfToken(raw);
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(30))
                 .header("Cookie", cookies.getSessionCookieName() + "=" + raw + "; " + cookies.getCsrfCookieName() + "=" + csrf)
