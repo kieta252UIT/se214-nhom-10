@@ -34,10 +34,10 @@ final class QuanTriRuntimeRole {
                 GRANT SELECT, INSERT, UPDATE ON
                     se214.tai_khoan, se214.phien_xac_thuc, se214.tin_bat_dong_san, se214.phien_ban_tin,
                     se214.han_muc_thang, se214.bao_cao_vi_pham, se214.thong_bao, se214.yeu_cau_khoa_tai_khoan,
-                    se214.goi_day_tin, se214.vi_dien_tu
+                    se214.goi_day_tin, se214.vi_dien_tu, se214.khieu_nai_giao_dich
                 TO se214_runtime
                 """);
-        quanTri.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_tin, se214.anh_bang_chung TO se214_runtime");
+        quanTri.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_tin, se214.anh_bang_chung, se214.anh_khieu_nai TO se214_runtime");
         quanTri.execute("GRANT SELECT, INSERT, DELETE ON se214.yeu_thich_tin TO se214_runtime");
         quanTri.execute("""
                 GRANT SELECT, INSERT ON
