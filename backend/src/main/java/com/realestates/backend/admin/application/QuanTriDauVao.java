@@ -40,6 +40,11 @@ final class QuanTriDauVao {
     }
 
     static String chuanHoaMaYDinh(String raw) {
+        return chuanHoaMaYDinh(raw, 1);
+    }
+
+    /** openapi-sprint-3 IdempotencyKeyHeader: độ dài {@code toiThieu}..128 sau trim. */
+    static String chuanHoaMaYDinh(String raw, int toiThieu) {
         if (raw == null || raw.isBlank()) {
             throw loi(HEADER_IDEMPOTENCY_KEY, "Thiếu header Idempotency-Key.");
         }
@@ -47,13 +52,20 @@ final class QuanTriDauVao {
         if (trimmed.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
             throw loi(HEADER_IDEMPOTENCY_KEY, "Idempotency-Key vượt quá " + MAX_IDEMPOTENCY_KEY_LENGTH + " ký tự.");
         }
+        if (trimmed.length() < toiThieu) {
+            throw loi(HEADER_IDEMPOTENCY_KEY, "Idempotency-Key tối thiểu " + toiThieu + " ký tự.");
+        }
         return trimmed;
     }
 
     static PhanTrang docPhanTrang(String rawTrang, String rawKichThuoc) {
+        return docPhanTrang(rawTrang, rawKichThuoc, KICH_THUOC_TOI_DA);
+    }
+
+    static PhanTrang docPhanTrang(String rawTrang, String rawKichThuoc, int kichThuocToiDa) {
         List<FieldErrorItem> loi = new ArrayList<>();
         int trang = docSoTrongKhoang(rawTrang, THAM_SO_TRANG, 0, 0, TRANG_TOI_DA, loi);
-        int kichThuoc = docSoTrongKhoang(rawKichThuoc, THAM_SO_KICH_THUOC, KICH_THUOC_MAC_DINH, 1, KICH_THUOC_TOI_DA, loi);
+        int kichThuoc = docSoTrongKhoang(rawKichThuoc, THAM_SO_KICH_THUOC, KICH_THUOC_MAC_DINH, 1, kichThuocToiDa, loi);
         if (!loi.isEmpty()) {
             throw new AuthValidationException(MA_LOI_DU_LIEU_KHONG_HOP_LE, THONG_DIEP_KHONG_HOP_LE, loi);
         }

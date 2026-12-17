@@ -11,6 +11,7 @@ import com.realestates.backend.auth.domain.PrincipalPhienHienTai;
 import com.realestates.backend.auth.domain.ThaoTacNghiepVu;
 import com.realestates.backend.listing.domain.ChuanHoaJson;
 import com.realestates.backend.recommendation.domain.JobLeaseRepository;
+import com.realestates.backend.wallet.application.payment.BangChungThuTienCong;
 import com.realestates.backend.wallet.application.payment.CongThanhToanPort;
 import com.realestates.backend.wallet.application.payment.KhoanThuDoiSoatDocLap;
 import com.realestates.backend.wallet.application.payment.NguonDoiSoatDocLap;
@@ -179,7 +180,7 @@ public class DoiSoatService {
         if (ghiChu != null && ghiChu.codePointCount(0, ghiChu.length()) > GHI_CHU_TOI_DA) {
             throw QuanTriDauVao.loi("ghiChu", "ghiChu tối đa " + GHI_CHU_TOI_DA + " ký tự.");
         }
-        String maYDinh = QuanTriDauVao.chuanHoaMaYDinh(rawIdempotencyKey);
+        String maYDinh = QuanTriDauVao.chuanHoaMaYDinh(rawIdempotencyKey, 8);
 
         Map<String, Object> canonical = new LinkedHashMap<>();
         canonical.put("tuNgay", tuNgay.toString());
@@ -188,16 +189,29 @@ public class DoiSoatService {
         String duLieuBam = ChuanHoaJson.bamYeuCau("POST", "/api/admin/reconciliations/run", canonical);
 
         UUID adminId = admin.getTaiKhoanId();
-        Optional<PhienDoiSoat> daChay = doiSoatRepository.timTheoYDinh(adminId, maYDinh);
-        if (daChay.isPresent()) {
-            return phatLai(daChay.get(), duLieuBam);
-        }
         Instant tuLuc = tuNgay.atStartOfDay(MUI_GIO).toInstant();
         Instant denLuc = denNgay.plusDays(1).atStartOfDay(MUI_GIO).toInstant();
+        // Gọi cổng ngoài transaction (không giữ khóa DB); replay thì khỏi gọi.
+        KetQuaTinh kq = doiSoatRepository.timTheoYDinh(adminId, maYDinh).isPresent() ? null
+                : tinh(DoiSoatRepository.THU_CONG, adminId, maYDinh, duLieuBam, tuLuc, denLuc, ghiChu);
         try {
-            KetQuaTinh kq = tinh(DoiSoatRepository.THU_CONG, adminId, maYDinh, duLieuBam, tuLuc, denLuc, ghiChu);
-            doiSoatRepository.luu(kq.phien(), kq.saiLech());
-            return new KetQuaChayDoiSoat(chiTiet(kq.phien()), false);
+            // Kiểm lại phiên/quyền trong transaction có khóa tai_khoan của Admin trước khi công bố hoặc phát lại:
+            // Admin bị khóa/thu hồi phiên khi đang đọc nguồn thì không nhận kết quả, không ghi gì.
+            return permissionAndCsrfService.thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
+                    rawSessionCookie, ThaoTacNghiepVu.DOI_SOAT_GIAO_DICH_QUAN_TRI, List.of(), null, null,
+                    CurrentPermissionAndCsrfService::kiemTraKhongCoTruongTuKhaiBiCam, payload,
+                    (freshAdmin, ignored) -> {
+                        if (!adminId.equals(freshAdmin.getTaiKhoanId())) {
+                            throw new IllegalStateException("Phiên đổi chủ giữa lúc đối soát.");
+                        }
+                        Optional<PhienDoiSoat> daChay = doiSoatRepository.timTheoYDinh(adminId, maYDinh);
+                        if (daChay.isPresent()) {
+                            return phatLai(daChay.get(), duLieuBam);
+                        }
+                        KetQuaTinh ghi = Objects.requireNonNull(kq, "Phiên theo Idempotency-Key biến mất.");
+                        doiSoatRepository.luu(ghi.phien(), ghi.saiLech());
+                        return new KetQuaChayDoiSoat(chiTiet(ghi.phien()), false);
+                    });
         } catch (DuplicateKeyException ex) {
             // Hai yêu cầu cùng khóa chạy song song: bên ghi sau phát lại phiên của bên ghi trước.
             return phatLai(doiSoatRepository.timTheoYDinh(adminId, maYDinh).orElseThrow(() -> ex), duLieuBam);
@@ -207,7 +221,7 @@ public class DoiSoatService {
     // =================================================================== GET danh sách / chi tiết / export
     public TrangPhienDoiSoatResponse layDanhSach(String rawSessionCookie, String rawTrangThai, String rawTrang, String rawKichThuoc) {
         permissionAndCsrfService.kiemTraQuyenThaoTac(rawSessionCookie, ThaoTacNghiepVu.DOI_SOAT_GIAO_DICH_QUAN_TRI, null, null);
-        QuanTriDauVao.PhanTrang pt = QuanTriDauVao.docPhanTrang(rawTrang, rawKichThuoc);
+        QuanTriDauVao.PhanTrang pt = QuanTriDauVao.docPhanTrang(rawTrang, rawKichThuoc, 100);
         String trangThai = rawTrangThai == null || rawTrangThai.isBlank() ? null : rawTrangThai.trim();
         if (trangThai != null && !Set.of(KHOP, CO_SAI_LECH).contains(trangThai)) {
             throw QuanTriDauVao.loi("trangThai", "trangThai phải là khop_hoan_toan hoặc co_sai_lech.");
@@ -342,32 +356,55 @@ public class DoiSoatService {
                         "Số tiền cổng thu khác số tiền đã cộng ví."));
             }
         }
-        Set<String> maKyTruoc = null;
+        Map<LocalDate, List<KhoanThuDoiSoatDocLap>> nguonTheoNgay = new LinkedHashMap<>();
         for (ButToanNap n : soCai.napTrongKy()) {
-            if (n.maThuTienCong() == null || !theoMa.containsKey(n.maThuTienCong())) {
-                if (n.maThuTienCong() != null) {
-                    if (maKyTruoc == null) {
-                        maKyTruoc = maThuCuaKyTruoc(tuLuc);
-                    }
-                    if (maKyTruoc.contains(n.maThuTienCong())) {
-                        continue; // Callback qua nửa đêm: cổng thu ở kỳ trước, kỳ đó đã tính khoản thu này.
-                    }
-                }
+            if (n.maThuTienCong() != null && theoMa.containsKey(n.maThuTienCong())) {
+                continue;
+            }
+            // Callback qua nửa đêm: cổng thu trước kỳ, ví cộng trong kỳ. Tra bằng chứng theo mã để biết ngày thu thật,
+            // rồi so số tiền và mã trùng với nguồn cổng của đúng ngày đó; khớp mới bỏ qua.
+            Optional<BangChungThuTienCong> bc = n.maThuTienCong() == null ? Optional.empty() : traBangChung(n.maThuTienCong());
+            Instant thuLuc = bc.map(BangChungThuTienCong::thoiDiemThanhToanTaiCong).orElse(null);
+            if (thuLuc == null || !thuLuc.isBefore(tuLuc)) {
                 saiLech.add(new SaiLech(UUID.randomUUID(), "VI_CONG_KHONG_CO_CONG", n.giaoDichId(), n.taiKhoanId(), null,
                         n.maThuTienCong(), null, n.soTienVnd(), -n.soTienVnd(),
                         "Ví đã cộng nạp nhưng nguồn cổng trong kỳ không có khoản thu tương ứng."));
+                continue;
+            }
+            List<KhoanThuDoiSoatDocLap> cungMa = nguonTheoNgay
+                    .computeIfAbsent(LocalDate.ofInstant(thuLuc, MUI_GIO), this::nguonCuaNgay).stream()
+                    .filter(x -> n.maThuTienCong().equals(x.maThuTienCong())).toList();
+            long tongCong = cungMa.isEmpty() ? bc.get().soTienVnd().longValueExact()
+                    : cungMa.stream().mapToLong(x -> x.soTienVnd().longValueExact()).sum();
+            String maYeuCau = bc.get().maYeuCauNap();
+            if (cungMa.size() > 1) {
+                saiLech.add(new SaiLech(UUID.randomUUID(), "CONG_LAP_MA_THU_TIEN", n.giaoDichId(), n.taiKhoanId(), maYeuCau,
+                        n.maThuTienCong(), tongCong, n.soTienVnd(), tongCong - n.soTienVnd(),
+                        "Cổng báo " + cungMa.size() + " khoản thu cùng mã thu tiền (thu trước kỳ, ví cộng trong kỳ)."));
+            } else if (tongCong != n.soTienVnd()) {
+                saiLech.add(new SaiLech(UUID.randomUUID(), "LECH_SO_TIEN", n.giaoDichId(), n.taiKhoanId(), maYeuCau,
+                        n.maThuTienCong(), tongCong, n.soTienVnd(), tongCong - n.soTienVnd(),
+                        "Số tiền cổng thu trước kỳ khác số tiền ví cộng trong kỳ."));
             }
         }
     }
 
-    /** shortcut: chỉ tra nguồn cổng 1 ngày liền trước kỳ, nâng lên khi callback có thể trễ quá một ngày. */
-    private Set<String> maThuCuaKyTruoc(Instant tuLuc) {
+    private Optional<BangChungThuTienCong> traBangChung(String maThu) {
         try {
-            NguonDoiSoatDocLap truoc = congThanhToanPort.layNguonThuTienDocLapTheoKy(tuLuc.minus(Duration.ofDays(1)), tuLuc);
-            return truoc.laThieuNguonHoacLoi() ? Set.of() : truoc.danhSachKhoanThu().stream()
-                    .map(KhoanThuDoiSoatDocLap::maThuTienCong).collect(Collectors.toSet());
+            return congThanhToanPort.traCuuBangChungThuTien(null, maThu);
         } catch (RuntimeException ex) {
-            return Set.of(); // Không xác minh được thì giữ sai lệch.
+            return Optional.empty(); // Không xác minh được thì giữ sai lệch.
+        }
+    }
+
+    /** Khoản thu của cổng trong một ngày VN; nguồn thiếu/lỗi trả rỗng (khi đó dùng số tiền trên bằng chứng). */
+    private List<KhoanThuDoiSoatDocLap> nguonCuaNgay(LocalDate ngay) {
+        try {
+            NguonDoiSoatDocLap n = congThanhToanPort.layNguonThuTienDocLapTheoKy(
+                    ngay.atStartOfDay(MUI_GIO).toInstant(), ngay.plusDays(1).atStartOfDay(MUI_GIO).toInstant());
+            return n.laThieuNguonHoacLoi() ? List.of() : n.danhSachKhoanThu();
+        } catch (RuntimeException ex) {
+            return List.of();
         }
     }
 

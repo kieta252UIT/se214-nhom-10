@@ -102,7 +102,7 @@ class DoiSoatApiTests {
         String body = "{\"tuNgay\":\"2026-12-14\",\"denNgay\":\"2026-12-14\"}";
 
         cong.datTrangThaiNguonDoiSoat(TrangThaiNguonDoiSoat.SAN_SANG, null);
-        String json = mockMvc.perform(ghi(admin, "ds-1", body))
+        String json = mockMvc.perform(ghi(admin, "ds-khoa-1", body))
                 .andExpect(status().isCreated())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                 .andExpect(jsonPath("$.loaiChay").value("thu_cong"))
@@ -110,7 +110,7 @@ class DoiSoatApiTests {
                 .andExpect(jsonPath("$.laMoPhong").value(true))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         String id = JsonPath.read(json, "$.id");
-        mockMvc.perform(ghi(admin, "ds-1", body))
+        mockMvc.perform(ghi(admin, "ds-khoa-1", body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id));
 
@@ -123,7 +123,7 @@ class DoiSoatApiTests {
                 .andExpect(jsonPath("$.nhanMoPhong").value("[MÔ PHỎNG]"));
 
         cong.datTrangThaiNguonDoiSoat(TrangThaiNguonDoiSoat.THIEU_NGUON, "[MÔ PHỎNG] Sổ cổng mất dữ liệu");
-        mockMvc.perform(ghi(admin, "ds-2", body))
+        mockMvc.perform(ghi(admin, "ds-khoa-2", body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.trangThai").value("co_sai_lech"))
                 .andExpect(jsonPath("$.trangThaiNguonCong").value("THIEU_NGUON"))
@@ -132,10 +132,10 @@ class DoiSoatApiTests {
         mockMvc.perform(get("/api/admin/reconciliations").param("trangThai", "co_sai_lech").cookie(phien(admin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tongSo").value(1));
-        mockMvc.perform(ghi(kdv, "ds-3", body))
+        mockMvc.perform(ghi(kdv, "ds-khoa-3", body))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
-        mockMvc.perform(ghi(admin, "ds-4", "{\"tuNgay\":\"2026-12-14\"}"))
+        mockMvc.perform(ghi(admin, "ds-khoa-4", "{\"tuNgay\":\"2026-12-14\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
     }

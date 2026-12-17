@@ -93,10 +93,17 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                                COALESCE(bool_or(g.sau), false) AS sau
                         FROM se214.vi_dien_tu v
                         -- Mốc của sổ: số dư trước bút toán đầu tiên (ví cũ/seed có thể mở sổ với số dư khác 0).
+                        -- Cùng thời điểm thì lấy mắt xích đầu (so_du_truoc không là so_du_sau của bút toán khác).
                         LEFT JOIN LATERAL (
                             SELECT x.so_du_truoc FROM se214.giao_dich_vi x
                             WHERE x.vi_id = v.id AND x.trang_thai = 'thanh_cong'
-                            ORDER BY x.thoi_diem_ghi_nhan, x.id LIMIT 1
+                            ORDER BY x.thoi_diem_ghi_nhan,
+                                     EXISTS (SELECT 1 FROM se214.giao_dich_vi y
+                                             WHERE y.vi_id = x.vi_id AND y.id <> x.id AND y.trang_thai = 'thanh_cong'
+                                               AND y.thoi_diem_ghi_nhan = x.thoi_diem_ghi_nhan
+                                               AND y.so_du_sau = x.so_du_truoc),
+                                     x.id
+                            LIMIT 1
                         ) a ON true
                         -- Số dư ghi trên bút toán cuối tới ranh giới kỳ: phát hiện sổ đứt quãng kể cả khi ví có giao dịch
                         -- sau kỳ. Cùng thời điểm thì lấy mắt xích cuối (so_du_sau không là so_du_truoc của bút toán khác).

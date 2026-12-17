@@ -78,8 +78,14 @@ class PostgreSqlDoiSoatTests {
     @Autowired private JobLeaseRepository jobLeaseRepository;
 
     private DoiSoatService service(Instant now, BiFunction<Instant, Instant, NguonDoiSoatDocLap> nguon) {
-        return new DoiSoatService(permissionAndCsrfService, doiSoatRepository, new CongGia(nguon, now), xuatNguonPort,
-                jobLeaseRepository, Clock.fixed(now, ZoneOffset.UTC));
+        return service(now, nguon, Map.of());
+    }
+
+    /** {@code bangChung}: khoản thu cổng tra được theo mã (traCuuBangChungThuTien). */
+    private DoiSoatService service(Instant now, BiFunction<Instant, Instant, NguonDoiSoatDocLap> nguon,
+                                   Map<String, KhoanThuDoiSoatDocLap> bangChung) {
+        return new DoiSoatService(permissionAndCsrfService, doiSoatRepository, new CongGia(nguon, now, bangChung),
+                xuatNguonPort, jobLeaseRepository, Clock.fixed(now, ZoneOffset.UTC));
     }
 
     @Test
@@ -144,7 +150,7 @@ class PostgreSqlDoiSoatTests {
                 khoan(lechTien, 90000, trongKy)));
         Map<String, Object> body = Map.of("tuNgay", "2030-07-15", "denNgay", "2030-07-15", "ghiChu", "Kiểm tra ngày 15/07");
 
-        KetQuaChayDoiSoat kq = svc.chayThuCong(admin.cookie(), "ds-1", () -> body);
+        KetQuaChayDoiSoat kq = svc.chayThuCong(admin.cookie(), "ds-khoa-1", () -> body);
         ChiTietPhienDoiSoatResponse p = kq.body();
         assertThat(kq.phatLai()).isFalse();
         assertThat(p.loaiChay()).isEqualTo("thu_cong");
@@ -178,14 +184,14 @@ class PostgreSqlDoiSoatTests {
         assertThatThrownBy(() -> svc.xuatNguon(admin.cookie(), p.id(), "xml")).isInstanceOf(AuthValidationException.class);
 
         // Replay cùng khóa trả lại phiên cũ; khóa cũ khác nội dung 409; chạy lại khóa mới tạo phiên mới.
-        KetQuaChayDoiSoat lai = svc.chayThuCong(admin.cookie(), "ds-1", () -> body);
+        KetQuaChayDoiSoat lai = svc.chayThuCong(admin.cookie(), "ds-khoa-1", () -> body);
         assertThat(lai.phatLai()).isTrue();
         assertThat(lai.body().id()).isEqualTo(p.id());
-        assertThatThrownBy(() -> svc.chayThuCong(admin.cookie(), "ds-1",
+        assertThatThrownBy(() -> svc.chayThuCong(admin.cookie(), "ds-khoa-1",
                 () -> Map.of("tuNgay", "2030-07-14", "denNgay", "2030-07-15")))
                 .isInstanceOf(AdminConflictException.class).extracting("maLoi").isEqualTo("XUNG_DOT_MA_Y_DINH");
         daoThuTu[0] = true;
-        ChiTietPhienDoiSoatResponse lan2 = svc.chayThuCong(admin.cookie(), "ds-2", () -> body).body();
+        ChiTietPhienDoiSoatResponse lan2 = svc.chayThuCong(admin.cookie(), "ds-khoa-2", () -> body).body();
         assertThat(lan2.id()).isNotEqualTo(p.id());
         assertThat(theoMa(lan2, chuaCong)).hasSize(1);
         assertThat(theoMa(lan2, lap)).singleElement()
@@ -210,7 +216,7 @@ class PostgreSqlDoiSoatTests {
         DoiSoatService thieu = service(now, (tu, den) -> new NguonDoiSoatDocLap("SRC-THIEU", "Nguồn " + NHAN, "MO_PHONG",
                 CheDoCongThanhToan.MO_PHONG, true, NHAN, tu, den, now, TrangThaiNguonDoiSoat.THIEU_NGUON,
                 NHAN + " Sổ cổng chưa đầy đủ", List.of(), 0, BigDecimal.ZERO, "abc"));
-        ChiTietPhienDoiSoatResponse p = thieu.chayThuCong(admin.cookie(), "thieu-1",
+        ChiTietPhienDoiSoatResponse p = thieu.chayThuCong(admin.cookie(), "thieu-khoa-1",
                 () -> Map.of("tuNgay", "2030-08-10", "denNgay", "2030-08-11")).body();
         assertThat(p.trangThai()).isEqualTo("co_sai_lech");
         assertThat(p.trangThaiNguonCong()).isEqualTo("THIEU_NGUON");
@@ -220,7 +226,7 @@ class PostgreSqlDoiSoatTests {
         DoiSoatService loi = service(now, (tu, den) -> {
             throw new IllegalStateException("cổng timeout");
         });
-        ChiTietPhienDoiSoatResponse p2 = loi.chayThuCong(admin.cookie(), "loi-1",
+        ChiTietPhienDoiSoatResponse p2 = loi.chayThuCong(admin.cookie(), "loi-khoa-1",
                 () -> Map.of("tuNgay", "2030-08-12", "denNgay", "2030-08-12")).body();
         assertThat(p2.trangThai()).isEqualTo("co_sai_lech");
         assertThat(p2.trangThaiNguonCong()).isEqualTo("LOI_KET_NOI_CONG");
@@ -241,7 +247,7 @@ class PostgreSqlDoiSoatTests {
         DoiSoatService svc = service(now, (tu, den) -> nguonSanSang(tu, den, now));
         Map<String, Object> hopLe = Map.of("tuNgay", "2030-09-01", "denNgay", "2030-09-01");
 
-        assertThatThrownBy(() -> svc.chayThuCong(kdv.cookie(), "q-1", () -> hopLe))
+        assertThatThrownBy(() -> svc.chayThuCong(kdv.cookie(), "q-khoa-1", () -> hopLe))
                 .isInstanceOf(InsufficientPermissionException.class);
         assertThatThrownBy(() -> svc.layDanhSach(kdv.cookie(), null, null, null))
                 .isInstanceOf(InsufficientPermissionException.class);
@@ -275,14 +281,15 @@ class PostgreSqlDoiSoatTests {
         DoiSoatService svc = service(now, (tu, den) -> tu.equals(ngay1)
                 ? nguonSanSang(tu, den, den.minusSeconds(1), khoan(muon, 100000, den.minusSeconds(2)),
                         khoan(dungMoc, 80000, den.minusSeconds(2)))
-                : nguonSanSang(tu, den, den.minusSeconds(1)));
+                : nguonSanSang(tu, den, den.minusSeconds(1)),
+                Map.of(muon, khoan(muon, 100000, ngay2.minusSeconds(2))));
 
-        ChiTietPhienDoiSoatResponse d1 = svc.chayThuCong(admin.cookie(), "moc-1",
+        ChiTietPhienDoiSoatResponse d1 = svc.chayThuCong(admin.cookie(), "moc-khoa-1",
                 () -> Map.of("tuNgay", "2030-10-10", "denNgay", "2030-10-10")).body();
         assertThat(theoMa(d1, muon)).extracting(DongSaiLechDoiSoatDto::loaiSaiLech).containsExactly("CONG_THU_CHUA_CONG_VI");
         assertThat(theoMa(d1, dungMoc)).isEmpty();
 
-        ChiTietPhienDoiSoatResponse d2 = svc.chayThuCong(admin.cookie(), "moc-2",
+        ChiTietPhienDoiSoatResponse d2 = svc.chayThuCong(admin.cookie(), "moc-khoa-2",
                 () -> Map.of("tuNgay", "2030-10-11", "denNgay", "2030-10-11")).body();
         assertThat(theoMa(d2, muon)).isEmpty();
         assertThat(theoMa(d2, thieuThat)).extracting(DongSaiLechDoiSoatDto::loaiSaiLech).containsExactly("VI_CONG_KHONG_CO_CONG");
@@ -307,7 +314,7 @@ class PostgreSqlDoiSoatTests {
 
         Instant now = vn("2030-11-15T10:00:00");
         ChiTietPhienDoiSoatResponse p = service(now, (tu, den) -> nguonSanSang(tu, den, den)).chayThuCong(admin.cookie(),
-                "lech-1", () -> Map.of("tuNgay", "2030-11-10", "denNgay", "2030-11-10")).body();
+                "lech-khoa-1", () -> Map.of("tuNgay", "2030-11-10", "denNgay", "2030-11-10")).body();
         assertThat(cuaTaiKhoan(p, lech.id())).singleElement().satisfies(s -> {
             assertThat(s.loaiSaiLech()).isEqualTo("LECH_SO_DU_KY");
             assertThat(s.soTienNoiBoVnd()).isEqualTo(150000L);
@@ -356,7 +363,7 @@ class PostgreSqlDoiSoatTests {
             }
         };
         DoiSoatService loi = new DoiSoatService(permissionAndCsrfService, doiSoatRepository,
-                new CongGia((tu, den) -> nguonSanSang(tu, den, haiGio), haiGio), hong, jobLeaseRepository,
+                new CongGia((tu, den) -> nguonSanSang(tu, den, haiGio), haiGio, Map.of()), hong, jobLeaseRepository,
                 Clock.fixed(haiGio, ZoneOffset.UTC));
         assertThatThrownBy(loi::chayTuDong).hasMessageContaining("xuất JSON lỗi");
         UUID thatBai = jdbcTemplate.queryForObject(
@@ -374,7 +381,124 @@ class PostgreSqlDoiSoatTests {
         xoaLease();
     }
 
+    @Test
+    @DisplayName("Review #64 lần 2 (1): callback qua nửa đêm vẫn so số tiền; thu trước kỳ hơn 1 ngày đúng tiền không báo")
+    void callbackQuaNuaDemVanSoSoTien() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id());
+        String thieuTien = ma("MT-UNDER"), tre25h = ma("MT-25H");
+        Instant ngayB = vn("2031-02-11T00:00:00");
+        KhoanThuDoiSoatDocLap thu70k = khoan(thieuTien, 70000, ngayB.minusSeconds(2));       // 23:59:58 hôm trước
+        KhoanThuDoiSoatDocLap thu25h = khoan(tre25h, 60000, ngayB.minus(Duration.ofHours(25))); // 23:00 hai ngày trước
+        ghiButToan(vi, "nap_tien", "cong", 100000, ngayB.plusSeconds(1), thieuTien);
+        ghiButToan(vi, "nap_tien", "cong", 60000, ngayB.plusSeconds(60), tre25h);
+        dongBoSoDu(vi);
+
+        Instant now = vn("2031-02-15T10:00:00");
+        DoiSoatService svc = service(now, (tu, den) -> nguonSanSang(tu, den, den,
+                        java.util.stream.Stream.of(thu70k, thu25h)
+                                .filter(k -> !k.thoiDiemThanhToanTaiCong().isBefore(tu)
+                                        && k.thoiDiemThanhToanTaiCong().isBefore(den))
+                                .toArray(KhoanThuDoiSoatDocLap[]::new)),
+                Map.of(thieuTien, thu70k, tre25h, thu25h));
+        ChiTietPhienDoiSoatResponse p = svc.chayThuCong(admin.cookie(), "nua-dem-1",
+                () -> Map.of("tuNgay", "2031-02-11", "denNgay", "2031-02-11")).body();
+
+        assertThat(theoMa(p, thieuTien)).singleElement().satisfies(s -> {
+            assertThat(s.loaiSaiLech()).isEqualTo("LECH_SO_TIEN");
+            assertThat(s.soTienCongVnd()).isEqualTo(70000L);
+            assertThat(s.soTienNoiBoVnd()).isEqualTo(100000L);
+            assertThat(s.chenhLechVnd()).isEqualTo(-30000L);
+        });
+        assertThat(theoMa(p, tre25h)).isEmpty();
+        assertThat(p.trangThai()).isEqualTo("co_sai_lech");
+    }
+
+    @Test
+    @DisplayName("Review #64 lần 2 (2): hai bút toán đầu cùng thời điểm, UUID đảo thứ tự vẫn mở sổ đúng, không báo lệch số dư")
+    void butToanDauCungThoiDiemMoSoDung() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id());
+        Instant luc = vn("2031-03-10T09:00:00");
+        long r = UUID.randomUUID().getLeastSignificantBits();
+        // Mắt xích thứ hai (100.000 -> 150.000) có UUID nhỏ hơn mắt xích đầu (0 -> 100.000).
+        ghiButToanTho(new UUID(-1L, r), vi, "khoi_tao_thu_nghiem", "cong", 100000, 0, 100000, luc, null);
+        ghiButToanTho(new UUID(0L, r), vi, "khoi_tao_thu_nghiem", "cong", 50000, 100000, 150000, luc, null);
+        dongBoSoDu(vi);
+
+        Instant tu = vn("2031-03-10T00:00:00"), den = vn("2031-03-11T00:00:00");
+        DoiSoatRepository.SoLieuVi so = doiSoatRepository.docSoCai(tu, den, den, List.of()).soLieuVi().stream()
+                .filter(v -> v.viId().equals(vi)).findFirst().orElseThrow();
+        assertThat(so.soDuDauKy()).isZero();
+        assertThat(so.soDuCuoiKy()).isEqualTo(150000L);
+        assertThat(so.soDuSauButToanCuoi()).isEqualTo(150000L);
+
+        ChiTietPhienDoiSoatResponse p = service(vn("2031-03-15T10:00:00"), (t, d) -> nguonSanSang(t, d, d))
+                .chayThuCong(admin.cookie(), "cung-luc-1", () -> Map.of("tuNgay", "2031-03-10", "denNgay", "2031-03-10"))
+                .body();
+        assertThat(cuaTaiKhoan(p, chu.id())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Review #64 lần 2 (3): Admin bị khóa giữa lúc đọc nguồn và ghi thì không công bố, không phát lại")
+    void adminBiKhoaGiuaChungKhongNhanKetQua() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Instant now = vn("2031-04-15T10:00:00");
+        Map<String, Object> body = Map.of("tuNgay", "2031-04-10", "denNgay", "2031-04-10");
+        DoiSoatService svc = service(now, (tu, den) -> {
+            khoaTaiKhoan(admin.id());
+            return nguonSanSang(tu, den, den);
+        });
+        assertThatThrownBy(() -> svc.chayThuCong(admin.cookie(), "khoa-giua-1", () -> body))
+                .isNotInstanceOf(AuthValidationException.class);
+        assertThat(soPhienCuaAdmin(admin.id())).isZero();
+
+        // Replay: phiên đã chạy trước khi Admin bị khóa cũng không được trả lại.
+        Phien admin2 = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        DoiSoatService thuong = service(now, (tu, den) -> nguonSanSang(tu, den, den));
+        thuong.chayThuCong(admin2.cookie(), "khoa-giua-2", () -> body);
+        khoaTaiKhoan(admin2.id());
+        assertThatThrownBy(() -> thuong.chayThuCong(admin2.cookie(), "khoa-giua-2", () -> body))
+                .isNotInstanceOf(AuthValidationException.class);
+        assertThat(soPhienCuaAdmin(admin2.id())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Review #64 lần 2 (4): Idempotency-Key 8..128 ký tự, kichThuoc 1..100 theo openapi-sprint-3")
+    void gioiHanDauVaoTheoOpenApi() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Instant now = vn("2031-05-15T10:00:00");
+        DoiSoatService svc = service(now, (tu, den) -> nguonSanSang(tu, den, den));
+        Map<String, Object> body = Map.of("tuNgay", "2031-05-10", "denNgay", "2031-05-10");
+        String goc = UUID.randomUUID().toString().replace("-", "");
+        String k128 = (goc + goc + goc + goc).substring(0, 128);
+
+        assertThatThrownBy(() -> svc.chayThuCong(admin.cookie(), goc.substring(0, 7), () -> body))
+                .isInstanceOf(AuthValidationException.class);
+        assertThatThrownBy(() -> svc.chayThuCong(admin.cookie(), k128 + "x", () -> body))
+                .isInstanceOf(AuthValidationException.class);
+        assertThat(svc.chayThuCong(admin.cookie(), goc.substring(0, 8), () -> body).phatLai()).isFalse();
+        assertThat(svc.chayThuCong(admin.cookie(), k128, () -> body).phatLai()).isFalse();
+
+        assertThat(svc.layDanhSach(admin.cookie(), null, null, "50").kichThuoc()).isEqualTo(50);
+        assertThat(svc.layDanhSach(admin.cookie(), null, null, "51").kichThuoc()).isEqualTo(51);
+        assertThat(svc.layDanhSach(admin.cookie(), null, null, "100").kichThuoc()).isEqualTo(100);
+        assertThatThrownBy(() -> svc.layDanhSach(admin.cookie(), null, null, "101"))
+                .isInstanceOf(AuthValidationException.class);
+    }
+
     // ================================================================== Tiện ích
+
+    private void khoaTaiKhoan(UUID id) {
+        jdbcTemplate.update("UPDATE se214.tai_khoan SET trang_thai = 'bi_khoa' WHERE id = ?", id);
+    }
+
+    private int soPhienCuaAdmin(UUID adminId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM se214.phien_doi_soat WHERE nguoi_chay_id = ?", Integer.class, adminId);
+    }
 
     private void xoaLease() {
         jdbcTemplate.update("DELETE FROM se214.job_lease WHERE job_name = 'JOB_DOI_SOAT_02H'");
@@ -439,7 +563,11 @@ class PostgreSqlDoiSoatTests {
     }
 
     private UUID ghiButToanTho(UUID vi, String loai, String chieu, long soTien, long truoc, long sau, Instant luc, String maThu) {
-        UUID id = UUID.randomUUID();
+        return ghiButToanTho(UUID.randomUUID(), vi, loai, chieu, soTien, truoc, sau, luc, maThu);
+    }
+
+    private UUID ghiButToanTho(UUID id, UUID vi, String loai, String chieu, long soTien, long truoc, long sau, Instant luc,
+                               String maThu) {
         boolean muaGoi = "mua_goi".equals(loai);
         jdbcTemplate.update("""
                 INSERT INTO se214.giao_dich_vi(id, vi_id, loai, chieu_bien_dong, so_tien, so_du_truoc, so_du_sau,
@@ -506,7 +634,8 @@ class PostgreSqlDoiSoatTests {
     }
 
     /** Cổng giả chỉ trả nguồn đối soát theo kịch bản của ca kiểm thử. */
-    private record CongGia(BiFunction<Instant, Instant, NguonDoiSoatDocLap> nguon, Instant now) implements CongThanhToanPort {
+    private record CongGia(BiFunction<Instant, Instant, NguonDoiSoatDocLap> nguon, Instant now,
+                           Map<String, KhoanThuDoiSoatDocLap> bangChung) implements CongThanhToanPort {
         @Override
         public ThongTinNhaCungCapCong thongTinNhaCungCap() {
             return new ThongTinNhaCungCapCong("MO_PHONG", "Cổng " + NHAN, CheDoCongThanhToan.MO_PHONG, true, NHAN, null);
@@ -524,7 +653,9 @@ class PostgreSqlDoiSoatTests {
 
         @Override
         public Optional<BangChungThuTienCong> traCuuBangChungThuTien(String maYeuCauNap, String maThuTienCong) {
-            return Optional.empty();
+            return Optional.ofNullable(bangChung.get(maThuTienCong)).map(k -> new BangChungThuTienCong(k.maThuTienCong(),
+                    k.maYeuCauNap(), k.maPhienCong(), k.soTienVnd(), "VND", TrangThaiKetQuaCong.THANH_CONG,
+                    k.thoiDiemThanhToanTaiCong(), null, "MO_PHONG", CheDoCongThanhToan.MO_PHONG, true, NHAN));
         }
 
         @Override
