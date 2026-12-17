@@ -1,0 +1,25 @@
+erDiagram
+    %% Phan Sprint 2 theo Flyway V1–V4, V7 va V13 tai afcd072.
+    TAI_KHOAN ||--o{ TIN_BAT_DONG_SAN : chu_id
+    TAI_KHOAN ||--o| VI_DIEN_TU : tai_khoan_id
+    TAI_KHOAN ||--o{ BAO_CAO_VI_PHAM : nguoi_gui_id
+    TIN_BAT_DONG_SAN ||--o{ BAO_CAO_VI_PHAM : tin_id
+    BAO_CAO_VI_PHAM o|--o{ ANH_BANG_CHUNG : bao_cao_id
+    TIN_BAT_DONG_SAN ||--o| SU_KIEN_VI_PHAM : tin_id
+    TAI_KHOAN ||--o{ YEU_CAU_KHOA_TAI_KHOAN : tai_khoan_bi_de_xuat_id
+    TIN_BAT_DONG_SAN ||--o{ GOI_DAY_TIN : tin_id
+    VI_DIEN_TU ||--o{ GIAO_DICH_VI : vi_id
+    GIAO_DICH_VI ||--o| LAN_MUA_GOI : giao_dich_vi_id
+    GOI_DAY_TIN ||--o{ LAN_MUA_GOI : goi_id
+    TIN_BAT_DONG_SAN ||--o{ PHIEN_BAN_TIN : tin_id
+    PHIEN_BAN_TIN ||--o{ BAO_CAO_VI_PHAM : phien_ban_tham_chieu_id
+    BAO_CAO_VI_PHAM ||--o{ THONG_BAO : bao_cao_id
+    GOI_DAY_TIN ||--o{ SU_KIEN_GOI : goi_id
+    TAI_KHOAN ||--o{ NHAT_KY_KIEM_TOAN : nguoi_thuc_hien_id
+    TAI_KHOAN ||--o{ YEU_CAU_GHI : tai_khoan_id
+    TAI_KHOAN ||--o{ DIEM_GOI_Y : tai_khoan_id
+    TIN_BAT_DONG_SAN ||--o{ DIEM_GOI_Y : tin_id
+    TAI_KHOAN ||--o{ LICH_SU_XEM : tai_khoan_id
+    TIN_BAT_DONG_SAN ||--o{ LICH_SU_XEM : tin_id
+    TAI_KHOAN ||--o| GOI_Y_TAI_KHOAN_CAN_TINH : tai_khoan_id
+    JOB_LEASE
