@@ -219,18 +219,24 @@ public class PostgreSqlKhieuNaiRepository implements KhieuNaiRepository {
     }
 
     @Override
-    public Optional<TepChoDon> choDonSauLoi(Anh a) {
+    public Optional<TepChoDon> choDonSauLoi(Anh a, Instant taoLucDon) {
         // Nếu worker vừa dọn trước khi PUT kết thúc, tạo lại hàng giữ khóa tệp.
         // Đổi id để DELETE cũ của worker không xóa nhầm hàng chờ mới. Không đụng ảnh TX2 đã commit.
-        Anh don = a.choDon(UUID.randomUUID());
+        Anh don = a.choDon(UUID.randomUUID(), taoLucDon);
         return jdbc.query(THEM_ANH + """
                 ON CONFLICT (khoa_tep) DO UPDATE
-                SET id = EXCLUDED.id, trang_thai = 'cho_don', ma_y_dinh = EXCLUDED.ma_y_dinh
+                SET id = EXCLUDED.id, trang_thai = 'cho_don', ma_y_dinh = EXCLUDED.ma_y_dinh,
+                    tao_luc = EXCLUDED.tao_luc
                 WHERE anh_khieu_nai.trang_thai IN ('cho_tai','cho_don')
-                RETURNING id, khoa_tep
-                """, (rs, n) -> new TepChoDon(rs.getObject(1, UUID.class), rs.getString(2)),
+                RETURNING id, khoa_tep, tao_luc
+                """, PostgreSqlKhieuNaiRepository::tepChoDon,
                 don.id(), a.chu(), a.khoaTep(), a.ten(), a.mime(), a.kichThuoc(), a.sha256(),
-                don.maYDinh(), Timestamp.from(a.taoLuc()), "cho_don").stream().findFirst();
+                don.maYDinh(), Timestamp.from(taoLucDon), "cho_don").stream().findFirst();
+    }
+
+    private static TepChoDon tepChoDon(ResultSet rs, int row) throws SQLException {
+        return new TepChoDon(rs.getObject("id", UUID.class), rs.getString("khoa_tep"),
+                rs.getTimestamp("tao_luc").toInstant());
     }
 
     @Override
@@ -245,9 +251,9 @@ public class PostgreSqlKhieuNaiRepository implements KhieuNaiRepository {
     @Override
     public List<TepChoDon> choDon(int gioiHan, int boQua) {
         return jdbc.query("""
-                SELECT id, khoa_tep FROM se214.anh_khieu_nai WHERE trang_thai = 'cho_don'
+                SELECT id, khoa_tep, tao_luc FROM se214.anh_khieu_nai WHERE trang_thai = 'cho_don'
                 ORDER BY tao_luc, id LIMIT ? OFFSET ?
-                """, (rs, n) -> new TepChoDon(rs.getObject(1, UUID.class), rs.getString(2)), gioiHan, boQua);
+                """, PostgreSqlKhieuNaiRepository::tepChoDon, gioiHan, boQua);
     }
 
     @Override

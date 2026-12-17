@@ -20,10 +20,10 @@ public interface KhieuNaiRepository {
             return new Anh(id, chu, khoaTep, ten, mime, kichThuoc, sha256, maYDinh, taoLuc, moi);
         }
 
-        public Anh choDon(UUID idHangDon) {
+        public Anh choDon(UUID idHangDon, Instant taoLucDon) {
             // V14 yêu cầu mã duy nhất và khác rỗng. Mã nội bộ dài hơn giới hạn 128 ký tự của client.
             String maDon = "don:" + chu + ":" + sha256 + ":" + idHangDon;
-            return new Anh(idHangDon, chu, khoaTep, ten, mime, kichThuoc, sha256, maDon, taoLuc, "cho_don");
+            return new Anh(idHangDon, chu, khoaTep, ten, mime, kichThuoc, sha256, maDon, taoLucDon, "cho_don");
         }
     }
 
@@ -37,7 +37,7 @@ public interface KhieuNaiRepository {
     record PhatLai(String bam, String ketQuaJson) {}
     record QuyetDinh(UUID admin, String maYDinh, String bam, String trangThai, String lyDo,
                      Instant luc, long tienBu, String ketQuaJson) {}
-    record TepChoDon(UUID id, String khoaTep) {}
+    record TepChoDon(UUID id, String khoaTep, Instant taoLuc) {}
 
     Optional<GiaoDich> giaoDichCua(UUID chu, UUID id);
     Optional<Phieu> timPhieu(UUID chu, UUID id);
@@ -58,7 +58,7 @@ public interface KhieuNaiRepository {
     Optional<Anh> phatLaiAnh(UUID chu, String maYDinh);
     void themAnh(Anh anh);
     boolean xacNhan(UUID id, Instant hanDuoi);
-    Optional<TepChoDon> choDonSauLoi(Anh anh);
+    Optional<TepChoDon> choDonSauLoi(Anh anh, Instant taoLucDon);
     void danhDauQuaHan(Instant hanDuoi);
     List<TepChoDon> choDon(int gioiHan, int boQua);
     void xoaHangChoDon(UUID id);

@@ -63,8 +63,11 @@ public class AnhKhieuNaiService {
         if (bytes.length > KiemTraAnh.KICH_THUOC_TOI_DA_BYTE) {
             throw LoiKhieuNai.quaLon();
         }
-        // Lưu bản gốc. Kiểm chữ ký và cấu trúc tệp, không giải mã/thu nhỏ như ảnh tin đăng.
         var dinhDang = KiemTraAnh.nhanDang(bytes).orElseThrow(LoiKhieuNai::anhKhongHopLe);
+        // Chỉ giải mã để kiểm tra. Băm và lưu nguyên tệp bằng chứng.
+        if (KiemTraAnh.giaiMaCoGioiHan(bytes).isEmpty()) {
+            throw LoiKhieuNai.anhKhongHopLe();
+        }
         String bam = sha256(bytes);
         UUID id = UUID.randomUUID();
         String ten = tep.ten() == null || tep.ten().isBlank() ? id + "." + dinhDang.getDuoiTep() : tep.ten();
@@ -77,7 +80,7 @@ public class AnhKhieuNaiService {
                 Anh a = cu.get();
                 // Hàng chờ dọn từ phiên bản cũ có thể vẫn giữ mã của người dùng.
                 if ("cho_don".equals(a.trangThai())) {
-                    repo.choDonSauLoi(a);
+                    repo.choDonSauLoi(a, a.taoLuc());
                 } else if (!bam.equals(a.sha256())) {
                     throw LoiKhieuNai.xungDot();
                 } else if ("cho_tai".equals(a.trangThai())) {
@@ -85,7 +88,7 @@ public class AnhKhieuNaiService {
                         throw new AuthProviderUnavailableException("Ảnh đang tải lên. Vui lòng thử lại sau.");
                     }
                     // Cùng TX1 với INSERT mới. PUT cũ chỉ có thể xác nhận id cũ hoặc dọn khóa tệp cũ.
-                    repo.choDonSauLoi(a);
+                    repo.choDonSauLoi(a, a.taoLuc());
                 } else if ("da_gan".equals(a.trangThai()) || a.conTam(now)) {
                     return a;
                 } else {
@@ -113,7 +116,8 @@ public class AnhKhieuNaiService {
             return new KetQua<>(metadata(anh), false);
         } catch (RuntimeException ex) {
             try {
-                repo.choDonSauLoi(anh).ifPresent(this::xoa);
+                Instant lucLoi = clock.instant().truncatedTo(ChronoUnit.MICROS);
+                repo.choDonSauLoi(anh, lucLoi).ifPresent(hang -> xoa(hang, lucLoi));
             } catch (RuntimeException loiDon) {
                 ex.addSuppressed(loiDon);
                 LOG.warn("Cần thử dọn lại ảnh khiếu nại {}", id);
@@ -160,7 +164,9 @@ public class AnhKhieuNaiService {
                     continue;
                 }
                 try {
-                    xoa(tep);
+                    if (!xoa(tep, moc)) {
+                        boQua++;
+                    }
                 } catch (RuntimeException ex) {
                     boQua++;
                     LOG.warn("Chưa dọn được ảnh khiếu nại {}", tep.id());
@@ -169,9 +175,13 @@ public class AnhKhieuNaiService {
         } while (lo.size() == 100);
     }
 
-    private void xoa(TepChoDon tep) {
-        kho.xoaNeuTonTai(tep.khoaTep());
+    private boolean xoa(TepChoDon tep, Instant moc) {
+        // Sau timeout, kho có thể chưa ghi xong. Chỉ coi "không thấy" là kết quả cuối sau hạn chờ.
+        if (!kho.xoaNeuTonTai(tep.khoaTep()) && tep.taoLuc().plus(HAN_CHO_TAI).isAfter(moc)) {
+            return false;
+        }
         repo.xoaHangChoDon(tep.id());
+        return true;
     }
 
     private static String sha256(byte[] bytes) {
