@@ -186,6 +186,38 @@ class PostgreSqlGiaiQuyetKhieuNaiTests {
                 .andExpect(jsonPath("$.phanThietHaiChuaBuVnd").value(79000));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void chuPhieuLenAdminVanXemDuocNhungKhongTheTuQuyetDinh(boolean chapThuan) throws Exception {
+        db.update("UPDATE se214.tai_khoan SET vai_tro='quan_tri_vien' WHERE id=?", chu.id());
+        mvc.perform(get(API).cookie(cookie(chu)).param("tuKhoa", p.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.noiDung[0].id").value(p.toString()));
+        mvc.perform(get(API + "/" + p).cookie(cookie(chu))).andExpect(status().isOk());
+
+        String sqlPhieu = "SELECT * FROM se214.khieu_nai_giao_dich WHERE id=?";
+        String sqlVi = "SELECT * FROM se214.vi_dien_tu WHERE id=?";
+        var phieuTruoc = runtime.queryForMap(sqlPhieu, p);
+        var viTruoc = runtime.queryForMap(sqlVi, vi);
+        var kq = chapThuan ? duyet(mvc, chu, p, key(), 179000)
+                : ghiJson(mvc, chu, duong(p), key(), Map.of("quyetDinh", "da_tu_choi", "lyDo", "Thiếu căn cứ"));
+        kq.andExpect(status().isForbidden()).andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        assertThat(runtime.queryForMap(sqlPhieu, p)).isEqualTo(phieuTruoc);
+        assertThat(runtime.queryForMap(sqlVi, vi)).isEqualTo(viTruoc);
+        assertThat(runtime.queryForList("SELECT id FROM se214.giao_dich_vi WHERE vi_id=?", UUID.class, vi))
+                .containsExactly(goc);
+        kiemSo(0, 0, 0);
+
+        thanhCong(duyet(mvc, a, p, key(), 179000));
+        assertThat(trangThai(p)).isEqualTo("da_chap_thuan");
+        kiemSo(179000, 1, 1);
+    }
+
+    @Test
+    void tuKhoaChuaKyTuNulTra400() throws Exception {
+        mvc.perform(get(API).cookie(cookie(a)).param("tuKhoa", "a\0b"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+    }
+
     @Test
     void chiAdminXemTimVaQuyetDinh() throws Exception {
         mvc.perform(get(API)).andExpect(status().isUnauthorized());

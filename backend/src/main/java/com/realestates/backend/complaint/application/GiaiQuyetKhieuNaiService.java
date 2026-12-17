@@ -8,6 +8,7 @@ import com.realestates.backend.admin.dto.KetQuaQuyetDinhKhieuNaiResponse;
 import com.realestates.backend.admin.dto.QuyetDinhKhieuNaiRequest;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.domain.TaiKhoanRepository;
+import com.realestates.backend.auth.exception.InsufficientPermissionException;
 import com.realestates.backend.complaint.domain.KhieuNaiRepository;
 import com.realestates.backend.complaint.domain.KhieuNaiRepository.Phieu;
 import com.realestates.backend.complaint.domain.KhieuNaiRepository.QuyetDinh;
@@ -65,6 +66,9 @@ public class GiaiQuyetKhieuNaiService {
     public TrangKhieuNaiResponse danhSach(String cookie, int trang, int kichThuoc, String trangThai, String tuKhoa) {
         quyen.kiemTraQuyenThaoTac(cookie, GIAI_QUYET_KHIEU_NAI, null, null);
         KhieuNaiService.kiemTraTrang(trang, kichThuoc, trangThai);
+        if (tuKhoa != null && tuKhoa.indexOf(0) >= 0) {
+            throw khongHopLe("Từ khóa không được chứa ký tự NUL.");
+        }
         var kq = repo.trangQuanTri(trangThai, tuKhoa == null ? "" : tuKhoa.strip(), (long) trang * kichThuoc, kichThuoc);
         var tong = bu.tongDaBuTheoTrang(kq.dong().stream().map(d -> d.phieu().goc().id()).distinct().toList());
         var dong = kq.dong().stream().map(d -> KhieuNaiService.tomTat(d.phieu(), d.email(),
@@ -97,6 +101,9 @@ public class GiaiQuyetKhieuNaiService {
 
     private KetQuaQuyetDinhKhieuNaiResponse xuLy(UUID admin, UUID chu, UUID id, String key, String bam,
             QuyetDinhKhieuNaiRequest yc) {
+        if (admin.equals(chu)) {
+            throw new InsufficientPermissionException();
+        }
         var cu = repo.phatLaiQuyetDinh(admin, key);
         if (cu.isPresent()) {
             if (!bam.equals(cu.get().bam())) {

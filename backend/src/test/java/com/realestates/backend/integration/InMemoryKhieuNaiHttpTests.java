@@ -79,6 +79,17 @@ class InMemoryKhieuNaiHttpTests {
     }
 
     @Test
+    void tuKhoaChuaKyTuNulQuaTomcatTra400() throws Exception {
+        taoPhien(raw, VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        try (var client = HttpClient.newHttpClient()) {
+            var req = request("/api/admin/complaints?tuKhoa=a%00b").GET().build();
+            var res = client.send(req, HttpResponse.BodyHandlers.ofString());
+            assertThat(res.statusCode()).as(res.body()).isEqualTo(400);
+            assertThat(json.readTree(res.body()).get("maLoi").asString()).isEqualTo("DU_LIEU_KHONG_HOP_LE");
+        }
+    }
+
+    @Test
     void adminQuaTomcatDocDuyetVaPhatLai() throws Exception {
         UUID chu = taoPhien(raw, VaiTroTaiKhoan.NGUOI_DUNG);
         String admin = UUID.randomUUID().toString();
