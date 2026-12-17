@@ -3,6 +3,19 @@ package com.realestates.backend.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.realestates.backend.config.AuthSessionCookieConfig;
+import jakarta.servlet.http.Cookie;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.ObjectMapper;
 import com.realestates.backend.admin.application.DieuChinhViService;
 import com.realestates.backend.admin.application.DieuChinhViService.KetQuaDieuChinh;
 import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
@@ -49,11 +62,15 @@ import org.springframework.test.context.ContextConfiguration;
  * Truy vết TSP-S3: TS3-023, TS3-024, TS3-025 (phần điều chỉnh đồng thời), TS3-026 (phần điều chỉnh bù).
  */
 @SpringBootTest(properties = "app.repository.type=postgres")
+@AutoConfigureMockMvc
 @ContextConfiguration(initializers = TestDatabaseSettings.SpringInitializer.class)
 class PostgreSqlDieuChinhViTests {
 
     private static final Instant T0 = Instant.parse("2026-12-15T03:00:00Z");
 
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper json;
+    @Autowired private AuthSessionCookieConfig cookieConfig;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private TaiKhoanRepository taiKhoanRepository;
     @Autowired private PhienXacThucRepository phienXacThucRepository;
@@ -63,6 +80,58 @@ class PostgreSqlDieuChinhViTests {
     @Autowired private ViDienTuRepository viDienTuRepository;
     @Autowired private GiaoDichViRepository giaoDichViRepository;
     @Autowired private DieuChinhViRepository dieuChinhViRepository;
+
+
+    @Test
+    @DisplayName("TS3-023: HTTP và PostgreSQL giữ đúng biên dưới của số dư ví")
+    void kiemTraBienSoDuQuaApi() throws Exception {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id(), 500000);
+        Cookie phien = new Cookie(cookieConfig.getSessionCookieName(), admin.cookie());
+        var csrfResponse = mvc.perform(get("/api/csrf").cookie(phien))
+                .andExpect(status().isOk()).andReturn();
+        String csrf = json.readTree(csrfResponse.getResponse().getContentAsByteArray()).get("csrfToken").asString();
+
+        guiDieuChinh(chu.id(), phien, csrf, "ts3-023-thieu-ly-do", """
+                {"chieuBienDong":"tru","soTienVnd":1000}
+                """).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        guiDieuChinh(chu.id(), phien, csrf, "ts3-023-vuot-so-du", """
+                {"chieuBienDong":"tru","soTienVnd":500001,"lyDo":"Thu hồi cộng nhầm"}
+                """).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.maLoi").value("SO_DU_KHONG_DU"));
+        assertThat(soDu(vi)).isEqualTo(500000);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM se214.giao_dich_vi WHERE vi_id = ? AND loai = 'dieu_chinh_admin'",
+                Long.class, vi)).isZero();
+
+        guiDieuChinh(chu.id(), phien, csrf, "ts3-023-dung-so-du", """
+                {"chieuBienDong":"tru","soTienVnd":500000,"lyDo":"Thu hồi cộng nhầm"}
+                """).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.soDuSauVnd").value(0));
+        assertThat(soDu(vi)).isZero();
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT so_tien::bigint FROM se214.giao_dich_vi
+                WHERE vi_id = ? AND loai = 'dieu_chinh_admin' AND chieu_bien_dong = 'tru'
+                """, Long.class, vi)).containsExactly(500000L);
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT du_lieu_truoc_sau -> 'sau' ->> 'soDuSauVnd'
+                FROM se214.nhat_ky_kiem_toan
+                WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'
+                """, String.class, chu.id())).containsExactly("0");
+    }
+
+    private ResultActions guiDieuChinh(UUID accountId, Cookie phien, String csrf, String key, String payload)
+            throws Exception {
+        return mvc.perform(post("/api/admin/wallets/{id}/adjustments", accountId)
+                .header(HttpHeaders.ORIGIN, "https://localhost")
+                .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrf)
+                .header("Idempotency-Key", key)
+                .cookie(phien, new Cookie(cookieConfig.getCsrfCookieName(), csrf))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload));
+    }
 
     private DieuChinhViService service() {
         return new DieuChinhViService(permissionAndCsrfService, quanTriRepository, viDienTuRepository,
