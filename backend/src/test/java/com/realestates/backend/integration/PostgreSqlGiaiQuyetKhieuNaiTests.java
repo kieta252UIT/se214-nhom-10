@@ -321,6 +321,58 @@ class PostgreSqlGiaiQuyetKhieuNaiTests {
         kiemSo(179000, 2, 2);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest(name = "chiTiet={0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void docPhieuVaTongBuNhatQuanKhiAdminKhacDuyetXenGiua(boolean chiTiet) throws Exception {
+        var daDocPhieu = new CountDownLatch(1);
+        var daDuyet = new CountDownLatch(1);
+        var repo = new PostgreSqlKhieuNaiRepository(runtime) {
+            @Override
+            public TrangQuanTri trangQuanTri(String trangThai, String tuKhoa, long boQua, int gioiHan) {
+                var trang = super.trangQuanTri(trangThai, tuKhoa, boQua, gioiHan);
+                choDuyet();
+                return trang;
+            }
+
+            @Override
+            public Optional<Phieu> timPhieu(UUID chu, UUID id) {
+                var phieu = super.timPhieu(chu, id);
+                choDuyet();
+                return phieu;
+            }
+
+            private void choDuyet() {
+                daDocPhieu.countDown();
+                try {
+                    assertThat(daDuyet.await(15, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(ex);
+                }
+            }
+        };
+        var doc = api(repo, new PostgreSqlDieuChinhViRepository(runtime), new PostgreSqlQuanTriTaiKhoanRepository(runtime));
+        var yeuCau = chiTiet ? get(API + "/" + p) : get(API).param("tuKhoa", p.toString());
+        String dong = chiTiet ? "$" : "$.noiDung[0]";
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var ketQua = pool.submit(() -> doc.perform(yeuCau.cookie(cookie(a))));
+            try {
+                assertThat(daDocPhieu.await(10, TimeUnit.SECONDS)).isTrue();
+                thanhCong(duyet(mvc, b, p, key(), 179000));
+                assertThat(trangThai(p)).isEqualTo("da_chap_thuan");
+            } finally {
+                daDuyet.countDown();
+            }
+            // GET đã đọc phiếu trước khi duyệt nên cả hai khoản bù vẫn phải bằng 0.
+            ketQua.get(10, TimeUnit.SECONDS).andExpect(status().isOk())
+                    .andExpect(jsonPath(dong + ".id").value(p.toString()))
+                    .andExpect(jsonPath(dong + ".trangThai").value("cho_giai_quyet"))
+                    .andExpect(jsonPath(dong + ".soTienDaBuPhieuNayVnd").value(0))
+                    .andExpect(jsonPath(dong + ".tongDaBuGiaoDichGocVnd").value(0));
+        }
+        kiemSo(179000, 1, 1);
+    }
+
     @Test
     void lo01HaiAdminCungQuyetDinhChiMotLanCongVi() throws Exception {
         var sanSang = new CountDownLatch(2);

@@ -7,6 +7,7 @@ import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
 import com.realestates.backend.admin.dto.KetQuaQuyetDinhKhieuNaiResponse;
 import com.realestates.backend.admin.dto.QuyetDinhKhieuNaiRequest;
 import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
+import com.realestates.backend.auth.application.KhoCoGiaoDich;
 import com.realestates.backend.auth.domain.TaiKhoanRepository;
 import com.realestates.backend.auth.exception.InsufficientPermissionException;
 import com.realestates.backend.complaint.domain.KhieuNaiRepository;
@@ -31,7 +32,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /** UC-23. Mọi lệnh quyết định dùng chung khóa chủ ví với UC-24. */
@@ -47,6 +52,7 @@ public class GiaiQuyetKhieuNaiService {
     private final DieuChinhViRepository bu;
     private final QuanTriTaiKhoanRepository audit;
     private final ObjectMapper json;
+    private final TransactionOperations giaoDichDoc;
     private final Clock clock = Clock.systemUTC();
 
     public GiaiQuyetKhieuNaiService(CurrentPermissionAndCsrfService quyen, KhieuNaiRepository repo,
@@ -61,6 +67,16 @@ public class GiaiQuyetKhieuNaiService {
         this.bu = bu;
         this.audit = audit;
         this.json = json;
+        var ds = KhoCoGiaoDich.nguonDuLieuCua(taiKhoan);
+        if (ds == null) {
+            this.giaoDichDoc = TransactionOperations.withoutTransaction();
+        } else {
+            // Phiếu và tổng bù phải cùng một thời điểm, kể cả khi Admin khác vừa duyệt xong.
+            var tx = new TransactionTemplate(new DataSourceTransactionManager(ds));
+            tx.setReadOnly(true);
+            tx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            this.giaoDichDoc = tx;
+        }
     }
 
     public TrangKhieuNaiResponse danhSach(String cookie, int trang, int kichThuoc, String trangThai, String tuKhoa) {
@@ -69,18 +85,22 @@ public class GiaiQuyetKhieuNaiService {
         if (tuKhoa != null && tuKhoa.indexOf(0) >= 0) {
             throw khongHopLe("Từ khóa không được chứa ký tự NUL.");
         }
-        var kq = repo.trangQuanTri(trangThai, tuKhoa == null ? "" : tuKhoa.strip(), (long) trang * kichThuoc, kichThuoc);
-        var tong = bu.tongDaBuTheoTrang(kq.dong().stream().map(d -> d.phieu().goc().id()).distinct().toList());
-        var dong = kq.dong().stream().map(d -> KhieuNaiService.tomTat(d.phieu(), d.email(),
-                tong.getOrDefault(d.phieu().goc().id(), 0L))).toList();
-        return new TrangKhieuNaiResponse(dong, trang, kichThuoc, kq.tong());
+        return giaoDichDoc.execute(tx -> {
+            var kq = repo.trangQuanTri(trangThai, tuKhoa == null ? "" : tuKhoa.strip(), (long) trang * kichThuoc, kichThuoc);
+            var tong = bu.tongDaBuTheoTrang(kq.dong().stream().map(d -> d.phieu().goc().id()).distinct().toList());
+            var dong = kq.dong().stream().map(d -> KhieuNaiService.tomTat(d.phieu(), d.email(),
+                    tong.getOrDefault(d.phieu().goc().id(), 0L))).toList();
+            return new TrangKhieuNaiResponse(dong, trang, kichThuoc, kq.tong());
+        });
     }
 
     public ChiTietKhieuNaiResponse chiTiet(String cookie, UUID id) {
         quyen.kiemTraQuyenThaoTac(cookie, GIAI_QUYET_KHIEU_NAI, null, null);
-        UUID chu = repo.chuPhieu(id).orElseThrow(LoiKhieuNai::khongTimThay);
-        var p = repo.timPhieu(chu, id).orElseThrow(LoiKhieuNai::khongTimThay);
-        return doc.chiTiet(p, taiKhoan.findById(chu).orElseThrow(LoiKhieuNai::khongTimThay).getEmail());
+        return giaoDichDoc.execute(tx -> {
+            UUID chu = repo.chuPhieu(id).orElseThrow(LoiKhieuNai::khongTimThay);
+            var p = repo.timPhieu(chu, id).orElseThrow(LoiKhieuNai::khongTimThay);
+            return doc.chiTiet(p, taiKhoan.findById(chu).orElseThrow(LoiKhieuNai::khongTimThay).getEmail());
+        });
     }
 
     public KetQuaQuyetDinhKhieuNaiResponse quyetDinh(String cookie, UUID id, String key,
