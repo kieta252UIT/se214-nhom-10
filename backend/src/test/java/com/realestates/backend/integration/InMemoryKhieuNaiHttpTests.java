@@ -10,6 +10,8 @@ import com.realestates.backend.auth.domain.TaiKhoanRepository;
 import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
 import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
 import com.realestates.backend.complaint.application.AnhKhieuNaiService;
+import com.realestates.backend.complaint.domain.KhieuNaiRepository.Anh;
+import com.realestates.backend.complaint.infrastructure.InMemoryKhieuNaiRepository;
 import com.realestates.backend.config.AuthSessionCookieConfig;
 import com.realestates.backend.database.TestDatabaseSettings;
 import com.realestates.backend.wallet.domain.GiaoDichVi;
@@ -44,6 +46,26 @@ class InMemoryKhieuNaiHttpTests {
     @Autowired AnhKhieuNaiService worker;
     private final String raw = UUID.randomUUID().toString();
     private final ObjectMapper json = new ObjectMapper();
+
+    @Test
+    void hangDonKhongGiuMaTaiVaPutCuKhongTaoHaiHangDonTrongBoNho() {
+        var repo = new InMemoryKhieuNaiRepository(vi, so);
+        UUID chu = UUID.randomUUID();
+        Anh cu = new Anh(UUID.randomUUID(), chu, "complaints/cu.png", "a.png", "image/png",
+                100, "a".repeat(64), raw, Instant.now().minusSeconds(3601), "cho_tai");
+        repo.themAnh(cu);
+        var lanDau = repo.choDonSauLoi(cu).orElseThrow();
+        assertThat(repo.phatLaiAnh(chu, raw)).isEmpty();
+        Anh moi = new Anh(UUID.randomUUID(), chu, "complaints/moi.png", "a.png", "image/png",
+                100, cu.sha256(), raw, Instant.now(), "cho_tai");
+        repo.themAnh(moi);
+        var khiPutVe = repo.choDonSauLoi(cu).orElseThrow();
+        repo.xoaHangChoDon(lanDau.id());
+        assertThat(repo.choDon(100, 0)).containsExactly(khiPutVe);
+        assertThat(repo.phatLaiAnh(chu, raw)).contains(moi);
+        repo.danhDauQuaHan(Instant.now().plusSeconds(1));
+        assertThat(repo.phatLaiAnh(chu, raw)).isEmpty();
+    }
 
     @Test
     void ts015MultipartQuaTomcatVaGuiPhieuTrongBoNho() throws Exception {

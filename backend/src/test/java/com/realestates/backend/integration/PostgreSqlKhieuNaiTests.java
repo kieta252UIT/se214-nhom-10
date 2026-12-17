@@ -10,6 +10,7 @@ import com.realestates.backend.auth.application.CurrentPermissionAndCsrfService;
 import com.realestates.backend.auth.controller.CsrfAndOriginProtectionFilter;
 import com.realestates.backend.auth.domain.*;
 import com.realestates.backend.auth.exception.AuthExceptionHandler;
+import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
 import com.realestates.backend.auth.infrastructure.PostgreSqlPhienXacThucRepository;
 import com.realestates.backend.auth.infrastructure.PostgreSqlTaiKhoanRepository;
 import com.realestates.backend.complaint.application.AnhKhieuNaiService;
@@ -367,6 +368,109 @@ class PostgreSqlKhieuNaiTests {
     }
 
     @Test
+    void thuLaiKhiLuuVaXoaBuCungLoi() throws Exception {
+        String key = key();
+        kho.matPhanHoiPut = true;
+        kho.loiXoaSauPut = true;
+        upload(u1, key, WEBP).andExpect(status().isServiceUnavailable());
+        String cu = kho.khoa;
+        assertThat(kho.tonTai(cu)).isTrue();
+        assertThat(repo.phatLaiAnh(u1.id(), key)).isEmpty();
+        kho.matPhanHoiPut = false;
+        kho.loiXoaSauPut = false;
+        UUID moi = id(upload(u1, key, WEBP));
+        kiemTraHaiTep(key, cu, moi);
+    }
+
+    @Test
+    void tiepQuanChoTaiSauKhiTienTrinhDung() throws Exception {
+        String key = key();
+        UUID cu = UUID.randomUUID();
+        String khoa = "complaints/" + cu + ".webp";
+        String bam = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(WEBP));
+        repo.themAnh(new KhieuNaiRepository.Anh(cu, u1.id(), khoa, "a.webp", "image/webp",
+                WEBP.length, bam, key, Instant.now(), "cho_tai"));
+        upload(u1, key, WEBP).andExpect(status().isServiceUnavailable());
+        quaHanTai(key);
+        upload(u1, key, anh("png")).andExpect(status().isConflict());
+        UUID moi = id(upload(u1, key, WEBP));
+        assertThat(moi).isNotEqualTo(cu);
+        assertThat(repo.xacNhan(cu, Instant.EPOCH)).isFalse();
+        kiemTraHaiTep(key, khoa, moi);
+    }
+
+    @Test
+    void putCuVeMuonSauTiepQuanVaDonKhongMatTepMoi() throws Exception {
+        String key = key();
+        var batDau = new CountDownLatch(1);
+        var choVe = new CountDownLatch(1);
+        kho.truocKhiLuu = () -> {
+            batDau.countDown();
+            cho(choVe);
+        };
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var cu = pool.submit(() -> upload(u1, key, WEBP).andReturn().getResponse());
+            UUID moi;
+            String khoaCu;
+            try {
+                cho(batDau);
+                khoaCu = repo.phatLaiAnh(u1.id(), key).orElseThrow().khoaTep();
+                kho.truocKhiLuu = () -> {};
+                quaHanTai(key);
+                moi = id(upload(u1, key, WEBP));
+                // Worker khác tiến trình chạy trước khi PUT cũ ghi tệp vào kho.
+                worker.donQuaHan(Instant.now());
+                assertThat(runtime.queryForObject("SELECT count(*) FROM se214.anh_khieu_nai WHERE khoa_tep=?",
+                        Integer.class, khoaCu)).isZero();
+                kho.loiXoaSauPut = true;
+            } finally {
+                choVe.countDown();
+            }
+            assertThat(cu.get(10, TimeUnit.SECONDS).getStatus()).isEqualTo(400);
+            assertThat(kho.tonTai(khoaCu)).isTrue();
+            kho.loiXoaSauPut = false;
+            kiemTraHaiTep(key, khoaCu, moi);
+        }
+    }
+
+    private void quaHanTai(String key) {
+        assertThat(runtime.update("""
+                UPDATE se214.anh_khieu_nai SET tao_luc = now() - interval '6 minutes'
+                WHERE nguoi_tai_id=? AND ma_y_dinh=? AND trang_thai='cho_tai'
+                """, u1.id(), key)).isOne();
+    }
+
+    private void kiemTraHaiTep(String key, String cu, UUID moi) throws Exception {
+        var a = repo.phatLaiAnh(u1.id(), key).orElseThrow();
+        assertThat(a.id()).isEqualTo(moi);
+        assertThat(a.khoaTep()).isNotEqualTo(cu);
+        assertThat(runtime.queryForObject("""
+                SELECT count(*) FROM se214.anh_khieu_nai
+                WHERE khoa_tep=? AND trang_thai='cho_don' AND ma_y_dinh<>?
+                """, Integer.class, cu, key)).isOne();
+        worker.donQuaHan(Instant.now());
+        assertThat(kho.tonTai(cu)).isFalse();
+        assertThat(kho.doc(a.khoaTep())).containsExactly(WEBP);
+        upload(u1, key, WEBP).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(moi.toString()));
+    }
+
+    @Test
+    void tenTepChuaNulBiChanTruocKhiGhi() throws Exception {
+        String key = key();
+        var file = new MockMultipartFile("file", "anh\0loi.webp", "image/webp", WEBP);
+        var client = api(new PostgreSqlKhieuNaiRepository(runtime) {
+            @Override
+            public void themAnh(Anh a) {
+                fail("Không được INSERT tên tệp chứa NUL");
+            }
+        });
+        client.perform(ghi(multipart(ANH).file(file), u1, key)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        assertThat(repo.phatLaiAnh(u1.id(), key)).isEmpty();
+        assertThat(kho.khoa).isNull();
+    }
+
+    @Test
     void workerDonTruocKhiTaiXongVaXoaBuLoiVanGiuKhoaTep() {
         kho.truocKhiLuu = () -> worker.donQuaHan(Instant.now().plusSeconds(3601));
         kho.loiXoaSauPut = true;
@@ -406,6 +510,7 @@ class PostgreSqlKhieuNaiTests {
     private static class KhoThu extends InMemoryAnhStorageAdapter {
         Runnable truocKhiLuu = () -> {};
         boolean loiXoaSauPut;
+        boolean matPhanHoiPut;
         String khoa;
 
         @Override
@@ -415,6 +520,9 @@ class PostgreSqlKhieuNaiTests {
             truocKhiLuu.run();
             super.luu(key, bytes, mime);
             khoa = key;
+            if (matPhanHoiPut) {
+                throw new AuthProviderUnavailableException("Mất phản hồi sau khi lưu");
+            }
         }
 
         @Override
