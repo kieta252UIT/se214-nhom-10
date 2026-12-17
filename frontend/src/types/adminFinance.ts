@@ -142,12 +142,24 @@ export interface TrangPhienDoiSoatResponse {
   tongSo: number;
 }
 
+// Chỉ dùng cho phản hồi đọc. Giữ nguyên int64 vượt miền số nguyên an toàn của JS.
+export type SoNguyenThongKe = number | bigint;
+
+export interface KyThongKe {
+  tuNgay: string;
+  denNgay: string;
+}
+
+export interface BoLocDoanhThu extends KyThongKe {
+  nhomTheo?: "ngay" | "thang";
+}
+
 export interface ChuoiThongKeDoanhThuItemDto {
   ky: string;
-  tongTienMuaGoiThanhCongVnd: number;
-  tongBoiHoanLienQuanGoiVnd: number;
-  doanhThuSauBoiHoanVnd: number;
-  tongTienNapViVnd: number;
+  tongTienMuaGoiThanhCongVnd: SoNguyenThongKe;
+  tongBoiHoanLienQuanGoiVnd: SoNguyenThongKe;
+  doanhThuSauBoiHoanVnd: SoNguyenThongKe;
+  tongTienNapViVnd: SoNguyenThongKe;
 }
 
 export interface TruyVetBoiHoanKhacKyDto {
@@ -156,17 +168,17 @@ export interface TruyVetBoiHoanKhacKyDto {
   giaoDichMuaGocId?: string | null;
   thoiDiemMuaGoc: string;
   thoiDiemGhiNhanBoiHoan: string;
-  soTienBoiHoanVnd: number;
+  soTienBoiHoanVnd: SoNguyenThongKe;
   khacKyMuaVaBoiHoan: boolean;
 }
 
 export interface ThongKeDoanhThuResponse {
   tuNgay: string;
   denNgay: string;
-  tongTienMuaGoiThanhCongVnd: number;
-  tongBoiHoanLienQuanGoiVnd: number;
-  doanhThuSauBoiHoanVnd: number;
-  tongTienNapViVnd: number;
+  tongTienMuaGoiThanhCongVnd: SoNguyenThongKe;
+  tongBoiHoanLienQuanGoiVnd: SoNguyenThongKe;
+  doanhThuSauBoiHoanVnd: SoNguyenThongKe;
+  tongTienNapViVnd: SoNguyenThongKe;
   chuoiTheoKy: ChuoiThongKeDoanhThuItemDto[];
   truyVetBoiHoanLienQuanGoi: TruyVetBoiHoanKhacKyDto[];
 }
@@ -174,11 +186,11 @@ export interface ThongKeDoanhThuResponse {
 export interface ThongKeTinVaViPhamResponse {
   tuNgay: string;
   denNgay: string;
-  soTinMoi: number;
-  soQuyetDinhPheDuyet: number;
-  soQuyetDinhTuChoi: number;
-  soTinViPhamDuyNhat: number;
-  baoCaoTheoTrangThai: Record<string, number>;
+  soTinMoi: SoNguyenThongKe;
+  soQuyetDinhPheDuyet: SoNguyenThongKe;
+  soQuyetDinhTuChoi: SoNguyenThongKe;
+  soTinViPhamDuyNhat: SoNguyenThongKe;
+  baoCaoTheoTrangThai: Record<string, SoNguyenThongKe>;
 }
 
 export interface GiamSatHeThongResponse {
@@ -186,8 +198,8 @@ export interface GiamSatHeThongResponse {
   tyLeLoiApiPhanTram: number;
   p95TimKiemMs: number | null;
   p95GoiYMs: number | null;
-  tuoiDiemGoiYPhut: number | null;
-  soJobThatBai24h: number;
+  tuoiDiemGoiYPhut: SoNguyenThongKe | null;
+  soJobThatBai24h: SoNguyenThongKe;
   phienDoiSoatGanNhat: PhienDoiSoatTomTatResponse | null;
   capNhatLuc: string;
 }

@@ -16,6 +16,8 @@ import com.realestates.backend.auth.exception.InvalidCredentialsException;
 import com.realestates.backend.auth.exception.InvalidVerificationLinkException;
 import com.realestates.backend.auth.exception.PasswordPolicyViolationException;
 import com.realestates.backend.auth.exception.UnauthenticatedSessionException;
+import java.io.IOException;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -33,6 +35,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -261,15 +264,15 @@ public class SupabaseAuthRestClientAdapter implements SupabaseAuthPort {
 
         Map<String, Object> response;
         try {
-            response = restClient.post()
-                    .uri(baseUrl + "/auth/v1/token?grant_type=password")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .header("apikey", apiKey)
-                    .header("Authorization", "Bearer " + apiKey)
-                    .body(loginBody)
-                    .retrieve()
-                    .body(MAP_TYPE);
+            try {
+                response = postPasswordGrant(baseUrl, apiKey, loginBody);
+            } catch (ResourceAccessException ex) {
+                if (!isClosedConnection(ex)) {
+                    throw ex;
+                }
+                log.warn("Kết nối Supabase Auth bị ngắt trước khi nhận mã HTTP, thử lại đăng nhập một lần.");
+                response = postPasswordGrant(baseUrl, apiKey, loginBody);
+            }
         } catch (RestClientResponseException ex) {
             RuntimeException loi = mapSupabaseLoginHttpError(ex);
             if (loi instanceof AuthProviderUnavailableException) {
@@ -302,6 +305,38 @@ public class SupabaseAuthRestClientAdapter implements SupabaseAuthPort {
                 identity.hoTenMetadata(),
                 identity.soDienThoaiMetadata()
         );
+    }
+
+    private Map<String, Object> postPasswordGrant(String baseUrl, String apiKey, Map<String, Object> loginBody) {
+        return restClient.post()
+                .uri(baseUrl + "/auth/v1/token?grant_type=password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .header("apikey", apiKey)
+                .header("Authorization", "Bearer " + apiKey)
+                .body(loginBody)
+                .exchange((request, response) -> {
+                    // Đọc mã trước để chỉ lỗi I/O trước phản hồi mới thành ResourceAccessException.
+                    HttpStatusCode status = response.getStatusCode();
+                    try {
+                        if (status.isError()) {
+                            throw response.createException();
+                        }
+                        return response.bodyTo(MAP_TYPE);
+                    } catch (IOException ex) {
+                        throw new RestClientException("Không đọc được phản hồi đăng nhập từ Supabase Auth.", ex);
+                    }
+                });
+    }
+
+    private static boolean isClosedConnection(ResourceAccessException ex) {
+        if (!(ex.getMostSpecificCause() instanceof SocketException socket)) {
+            return false;
+        }
+        return "Unexpected end of file from server".equals(socket.getMessage())
+                || "Connection reset".equals(socket.getMessage())
+                || "Connection reset by peer".equals(socket.getMessage())
+                || "Broken pipe".equals(socket.getMessage());
     }
 
     @Override
