@@ -24,6 +24,14 @@ import com.realestates.backend.wallet.domain.DieuChinhViRepository;
 import com.realestates.backend.wallet.domain.GiaoDichViRepository;
 import com.realestates.backend.wallet.domain.ViDienTuRepository;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlDieuChinhViRepository;
+import com.realestates.backend.wallet.infrastructure.PostgreSqlGiaoDichViRepository;
+import com.realestates.backend.wallet.infrastructure.PostgreSqlViDienTuRepository;
+import com.realestates.backend.admin.infrastructure.PostgreSqlQuanTriTaiKhoanRepository;
+import com.realestates.backend.auth.infrastructure.PostgreSqlPhienXacThucRepository;
+import com.realestates.backend.auth.infrastructure.PostgreSqlTaiKhoanRepository;
+import javax.sql.DataSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -281,6 +289,79 @@ class PostgreSqlDieuChinhViTests {
                 FROM se214.giao_dich_vi WHERE vi_id = ? AND trang_thai = 'thanh_cong'
                 """, Long.class, vi);
         assertThat(tongSo).isEqualTo(521000L);
+    }
+
+    @Test
+    @DisplayName("AC-14.3: bù thiệt hại chạy được dưới se214_runtime (giao_dich_vi chỉ có SELECT, INSERT nên không được FOR UPDATE)")
+    void buThietHaiDuoiQuyenRuntime() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id(), 0);
+        UUID goc = taoGiaoDichMuaGoi(vi, 179000);
+
+        QuanTriRuntimeRole.apQuyen(jdbcTemplate);
+        DataSource ds = QuanTriRuntimeRole.dataSource(jdbcTemplate.getDataSource());
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("se214_runtime");
+        CurrentPermissionAndCsrfService quyen = new CurrentPermissionAndCsrfService(
+                new PostgreSqlTaiKhoanRepository(jdbc), new PostgreSqlPhienXacThucRepository(jdbc),
+                sessionLifecyclePort, List.of("https://localhost"), null,
+                new TransactionTemplate(new DataSourceTransactionManager(ds)));
+        DieuChinhViService runtime = new DieuChinhViService(quyen, new PostgreSqlQuanTriTaiKhoanRepository(jdbc),
+                new PostgreSqlViDienTuRepository(jdbc), new PostgreSqlGiaoDichViRepository(jdbc),
+                new PostgreSqlDieuChinhViRepository(jdbc), Clock.fixed(T0, ZoneOffset.UTC));
+
+        KetQuaDieuChinh bu = runtime.dieuChinhVi(admin.cookie(), chu.id(), "rt-1",
+                () -> body("cong", 100000, "Bù lỗi hiển thị gói", true, goc));
+        assertThat(bu.body().giaoDichGocId()).isEqualTo(goc);
+        assertThat(soDu(vi)).isEqualTo(100000);
+        assertThatThrownBy(() -> runtime.dieuChinhVi(admin.cookie(), chu.id(), "rt-2",
+                () -> body("cong", 80000, "Bù thêm lần hai", true, goc)))
+                .isInstanceOf(AdminConflictException.class)
+                .extracting("maLoi").isEqualTo("VUOT_THIET_HAI_CHUA_BU");
+        assertThat(soDu(vi)).isEqualTo(100000);
+    }
+
+    @Test
+    @DisplayName("TS3-026: hai Admin cùng bù 100k cho giao dịch gốc 179k đồng thời, chỉ một lần thành công")
+    void buThietHaiDongThoiKhongVuotTran() throws Exception {
+        List<Phien> admins = List.of(taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN),
+                taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN));
+        for (int lan = 0; lan < 10; lan++) {
+            Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+            UUID vi = taoVi(chu.id(), 0);
+            UUID goc = taoGiaoDichMuaGoi(vi, 179000);
+            CountDownLatch batDau = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            int thanhCong = 0;
+            int vuotTran = 0;
+            try {
+                List<Future<KetQuaDieuChinh>> ketQua = admins.stream()
+                        .map(a -> pool.submit(() -> {
+                            batDau.await();
+                            return dieuChinh(a, chu.id(), "bu-dt-" + UUID.randomUUID(),
+                                    body("cong", 100000, "Bù đồng thời", true, goc));
+                        }))
+                        .toList();
+                batDau.countDown();
+                for (Future<KetQuaDieuChinh> f : ketQua) {
+                    try {
+                        f.get(30, TimeUnit.SECONDS);
+                        thanhCong++;
+                    } catch (java.util.concurrent.ExecutionException ex) {
+                        assertThat(ex.getCause()).isInstanceOf(AdminConflictException.class)
+                                .extracting("maLoi").isEqualTo("VUOT_THIET_HAI_CHUA_BU");
+                        vuotTran++;
+                    }
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(thanhCong).isEqualTo(1);
+            assertThat(vuotTran).isEqualTo(1);
+            assertThat(dieuChinhViRepository.tongDaBuThietHai(goc)).isEqualByComparingTo("100000");
+            assertThat(soDu(vi)).isEqualTo(100000);
+        }
     }
 
     // ================================================================== Tiện ích

@@ -34,7 +34,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * UC-24 (S3-08, FR-14, AC-14.1..14.3): Admin điều chỉnh cộng/trừ số dư ví và xem lịch sử điều chỉnh.
- * Thứ tự khóa (S3-01): tài khoản (theo id) -> giao dịch gốc -> ví. Ví, sổ dieu_chinh_admin/thanh_cong,
+ * Thứ tự khóa (S3-03): tài khoản (theo id) -> ví; giao dịch gốc chỉ đọc thường. Ví, sổ dieu_chinh_admin/thanh_cong,
  * liên kết bù và audit trước/sau ghi trong cùng transaction. Idempotency-Key theo phạm vi Admin gọi.
  */
 @Service
@@ -148,9 +148,9 @@ public class DieuChinhViService {
         }
         UUID viId = viDienTuRepository.createIfAbsent(accountId).id();
 
-        // [Bậc 2] Khóa giao dịch gốc rồi mới tính phần thiệt hại chưa bù (AC-14.3, TS3-018/026).
+        // Tính phần thiệt hại chưa bù khi đang giữ khóa tài khoản chủ ví (AC-14.3, TS3-018/026).
         if (yc.laBu()) {
-            DieuChinhViRepository.GiaoDichGoc goc = dieuChinhViRepository.khoaGiaoDichGoc(viId, yc.gocId())
+            DieuChinhViRepository.GiaoDichGoc goc = dieuChinhViRepository.docGiaoDichGoc(viId, yc.gocId())
                     .orElseThrow(() -> new AdminNotFoundException("Không tìm thấy giao dịch gốc thuộc ví này."));
             // Chỉ giao dịch đã trừ ví mới có thiệt hại để bù; giao dịch cộng (nạp, điều chỉnh cộng) thì không.
             if (!"tru".equals(goc.chieuBienDong())) {
@@ -164,7 +164,7 @@ public class DieuChinhViService {
             }
         }
 
-        // [Bậc 3] Khóa ví; trừ không được làm âm ví (AC-14.1).
+        // Khóa ví; trừ không được làm âm ví (AC-14.1).
         ViDienTu vi = viDienTuRepository.findByIdForUpdate(viId)
                 .orElseThrow(() -> new IllegalStateException("Không thể khóa ví."));
         Instant moc = clock.instant();
