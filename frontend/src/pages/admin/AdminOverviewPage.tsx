@@ -54,7 +54,7 @@ export function AdminOverviewPage() {
         </div>
         <div className="staff-header-actions">
           <Link to="/admin/thong-ke" className="staff-btn staff-btn-dark" style={{ textDecoration: "none" }}>
-            Mở Trung tâm Thống kê đa tiêu chí →
+            Mở bảng thống kê →
           </Link>
           <Link to="/admin/tai-khoan" className="staff-btn staff-btn-outline" style={{ textDecoration: "none" }}>
             Quản lý tài khoản & Phân quyền
@@ -170,9 +170,9 @@ export function AdminOverviewPage() {
       >
         <div className="staff-card" style={{ marginBottom: 0, padding: "1.25rem" }}>
           <span className="staff-badge blue">Báo cáo & Số liệu</span>
-          <h3 style={{ margin: "0.6rem 0 0.35rem", fontSize: "1rem" }}>Thống kê & Phân tích đa tiêu chí</h3>
+          <h3 style={{ margin: "0.6rem 0 0.35rem", fontSize: "1rem" }}>Thống kê theo kỳ</h3>
           <p style={{ fontSize: "0.84rem", color: "#64748b", margin: "0 0 1rem", lineHeight: 1.5 }}>
-            Lọc doanh thu nạp ví, mua gói đẩy tin, tiền bồi hoàn và thống kê trạng thái tin đăng theo khoảng thời gian, khu vực, loại hình BĐS.
+            Xem doanh thu gói, bồi hoàn, tiền nạp ví và thống kê tin đăng, vi phạm theo khoảng ngày.
           </p>
           <Link to="/admin/thong-ke" className="staff-btn staff-btn-outline staff-btn-sm" style={{ textDecoration: "none" }}>
             Mở bảng thống kê →
@@ -192,12 +192,12 @@ export function AdminOverviewPage() {
 
         <div className="staff-card" style={{ marginBottom: 0, padding: "1.25rem" }}>
           <span className="staff-badge slate">Tài chính & Giám sát</span>
-          <h3 style={{ margin: "0.6rem 0 0.35rem", fontSize: "1rem" }}>Đối soát, Khiếu nại & Nhật ký</h3>
+          <h3 style={{ margin: "0.6rem 0 0.35rem", fontSize: "1rem" }}>Giám sát vận hành</h3>
           <p style={{ fontSize: "0.84rem", color: "#64748b", margin: "0 0 1rem", lineHeight: 1.5 }}>
-            Kiểm tra phiên đối soát 02:00 sáng, điều chỉnh số dư ví, giải quyết khiếu nại và tra cứu lịch sử hoạt động hệ thống.
+            Xem trạng thái dịch vụ, tỷ lệ lỗi API, thời gian phản hồi và phiên đối soát gần nhất.
           </p>
           <Link to="/admin/giam-sat" className="staff-btn staff-btn-outline staff-btn-sm" style={{ textDecoration: "none" }}>
-            Xem nhật ký giám sát →
+            Xem bảng giám sát →
           </Link>
         </div>
       </div>

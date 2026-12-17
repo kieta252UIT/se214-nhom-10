@@ -1,0 +1,64 @@
+.admin-statistics {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-statistics .staff-kpi-card,
+.admin-statistics .staff-input,
+.admin-statistics .staff-select {
+  min-width: 0;
+}
+
+.admin-statistics .staff-kpi-value {
+  font-size: 1.35rem;
+}
+
+.admin-statistics .staff-btn {
+  white-space: normal;
+  text-decoration: none;
+}
+
+.admin-statistics .staff-table td {
+  white-space: nowrap;
+}
+
+.admin-statistics .staff-table-wrap:focus-visible {
+  outline: 2px solid #0f3d32;
+  outline-offset: -2px;
+}
+
+.stat-message {
+  margin: 0 0 1rem;
+  padding: 1.25rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.stat-message[role="alert"] {
+  color: #991b1b;
+}
+
+.stat-period {
+  font-size: 0.9rem;
+  color: #475569;
+  line-height: 1.5;
+}
+
+@media (max-width: 540px) {
+  .admin-statistics .staff-filter-field,
+  .admin-statistics .staff-subtab-btn {
+    min-width: 0;
+    flex-basis: 100%;
+  }
+
+  .admin-statistics .staff-subtabs {
+    display: flex;
+  }
+
+  .admin-statistics .staff-subtab-btn {
+    justify-content: center;
+    min-height: 44px;
+  }
+}
