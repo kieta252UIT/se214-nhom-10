@@ -6,7 +6,6 @@ import com.realestates.backend.auth.exception.AuthExceptionHandler;
 import com.realestates.backend.config.AuthSessionCookieConfig;
 import com.realestates.backend.wallet.application.NapViApplicationService;
 import com.realestates.backend.wallet.dto.KetQuaWebhookThanhToanResponse;
-import com.realestates.backend.wallet.dto.TaoYeuCauNapViRequest;
 import com.realestates.backend.wallet.dto.TrangYeuCauNapViResponse;
 import com.realestates.backend.wallet.dto.YeuCauNapViResponse;
 import com.realestates.backend.wallet.exception.NapViException;
@@ -15,6 +14,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,12 +34,17 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @RestController
 @RequestMapping(value = "/api", produces = MediaType.APPLICATION_JSON_VALUE)
 public class NapViController {
     private static final Logger LOGGER = LoggerFactory.getLogger(NapViController.class);
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final TypeReference<Map<String, Object>> KIEU_DOI_TUONG = new TypeReference<>() {
+    };
 
     private final NapViApplicationService napVi;
     private final AuthSessionCookieConfig cookieConfig;
@@ -55,17 +60,16 @@ public class NapViController {
             @RequestHeader(value = "Idempotency-Key", required = false) String maYDinh,
             @RequestBody JsonNode body
     ) {
-        JsonNode soTien = body.path("soTienVnd");
-        if (!soTien.isIntegralNumber() || !soTien.canConvertToLong()) {
-            throw NapViException.duLieuKhongHopLe("soTienVnd phải là số nguyên VND.");
-        }
-        JsonNode url = body.path("urlQuayLaiHienThi");
-        if (!url.isMissingNode() && !url.isNull() && !url.isString()) {
-            throw NapViException.duLieuKhongHopLe("urlQuayLaiHienThi phải là chuỗi.");
-        }
-        var kq = napVi.taoYeuCau(docCookie(request), maYDinh,
-                new TaoYeuCauNapViRequest(soTien.longValue(), url.isString() ? url.stringValue() : null));
+        // Service kiểm phiên và quyền trước rồi mới đọc body, nên khách hoặc sai vai trò nhận 401/403 trước 400.
+        var kq = napVi.taoYeuCau(docCookie(request), maYDinh, () -> docDoiTuong(body));
         return phanHoi(kq.taoMoi() ? HttpStatus.CREATED : HttpStatus.OK, kq.yeuCau());
+    }
+
+    private static Map<String, Object> docDoiTuong(JsonNode body) {
+        if (body == null || !body.isObject()) {
+            throw NapViException.duLieuKhongHopLe("Nội dung yêu cầu phải là một đối tượng JSON.");
+        }
+        return JSON.convertValue(body, KIEU_DOI_TUONG);
     }
 
     @GetMapping("/me/wallet/deposits")

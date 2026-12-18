@@ -118,11 +118,9 @@ BEGIN
 END
 $sprint2$;
 
+-- yeu_cau_nap_vi da duoc cap o khoi tai chinh Sprint 3 phia tren; V18 chi them su_kien_thanh_toan.
 DO $nap_vi$
 BEGIN
-    IF to_regclass('se214.yeu_cau_nap_vi') IS NOT NULL THEN
-        GRANT SELECT, INSERT, UPDATE ON se214.yeu_cau_nap_vi TO se214_runtime;
-    END IF;
     IF to_regclass('se214.su_kien_thanh_toan') IS NOT NULL THEN
         GRANT SELECT, INSERT ON se214.su_kien_thanh_toan TO se214_runtime;
     END IF;

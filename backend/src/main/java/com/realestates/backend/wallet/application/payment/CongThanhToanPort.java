@@ -21,6 +21,13 @@ public interface CongThanhToanPort {
     ThongTinNhaCungCapCong thongTinNhaCungCap();
 
     /**
+     * {@code false} khi chạy fail-closed (chưa có nhà cung cấp thật): bên gọi phải từ chối trước khi ghi dữ liệu nạp.
+     */
+    default boolean daCauHinh() {
+        return true;
+    }
+
+    /**
      * Tạo mới hoặc tra cứu phiên thanh toán nạp ví một cách lũy đẳng (idempotent) theo {@code maYeuCauNap} / {@code maYDinh}
      * (seq-nap-tien.mmd: {@code taoHoacTraCuuPhienThanhToan}).
      */

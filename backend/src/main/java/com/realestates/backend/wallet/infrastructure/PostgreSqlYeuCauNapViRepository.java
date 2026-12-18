@@ -113,7 +113,8 @@ public class PostgreSqlYeuCauNapViRepository implements YeuCauNapViRepository {
                 UPDATE se214.yeu_cau_nap_vi
                 SET ma_phien_cong = ?, url_thanh_toan = ?, la_mo_phong = ?, nhan_hien_thi = ?,
                     trang_thai = ?, ma_thu_tien_cong = ?, thoi_diem_thanh_toan_tai_cong = ?, thoi_diem_ghi_nhan = ?,
-                    giao_dich_vi_id = ?, ly_do_dong_phien = ?, lease_id = ?, lease_den_luc = ?, thu_lai_sau = ?
+                    giao_dich_vi_id = ?, ly_do_dong_phien = ?, lease_id = ?, lease_den_luc = ?, thu_lai_sau = ?,
+                    cap_nhat_luc = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """, phien.maPhienCong(), phien.urlThanhToan(), phien.laMoPhong(), phien.nhanHienThi(),
                 kq.trangThai(), kq.maThuTienCong(), timestamp(kq.thoiDiemThanhToanTaiCong()),

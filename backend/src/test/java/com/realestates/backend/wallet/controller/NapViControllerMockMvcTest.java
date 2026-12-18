@@ -16,6 +16,7 @@ import com.realestates.backend.auth.controller.CsrfAndOriginProtectionFilter;
 import com.realestates.backend.auth.domain.PhienXacThuc;
 import com.realestates.backend.auth.domain.TaiKhoan;
 import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
+import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
 import com.realestates.backend.auth.exception.AuthExceptionHandler;
 import com.realestates.backend.auth.exception.AuthSessionSecurityExceptionHandler;
 import com.realestates.backend.auth.infrastructure.DefaultAuthBrowserSessionLifecycleAdapter;
@@ -164,12 +165,78 @@ class NapViControllerMockMvcTest {
     }
 
     @Test
-    void congChuaCauHinhTra503() throws Exception {
+    void congChuaCauHinhTra503VaKhongGhiYeuCauNap() throws Exception {
         var chuaCauHinh = new CongThanhToanChuaCauHinhAdapter(paymentProperties, clock);
         configureMvc(new NapViApplicationService(permissions, accounts, wallets, ledger, deposits,
                 chuaCauHinh, null, clock));
         tao(INTENT, "10000").andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.maLoi").value("CONG_THANH_TOAN_CHUA_CAU_HINH"));
+        mvc.perform(get(PATH).cookie(new Cookie(SESSION_COOKIE, session)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.tongSo").value(0));
+        assertThat(wallets.findByTaiKhoanId(owner)).isEmpty();
+    }
+
+    @Test
+    void khachVaSaiVaiTroNhan401Hoac403TruocKhiKiemBody() throws Exception {
+        String csrfKhach = permissions.phatHanhHoacTaiSuDungCsrfToken(null, null).csrfToken();
+        mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content("[]")
+                        .header(HttpHeaders.ORIGIN, ORIGIN)
+                        .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfKhach)
+                        .cookie(new Cookie(CSRF_COOKIE, csrfKhach)))
+                .andExpect(status().isUnauthorized());
+
+        for (VaiTroTaiKhoan vaiTro : List.of(VaiTroTaiKhoan.QUAN_TRI_VIEN, VaiTroTaiKhoan.KIEM_DUYET_VIEN)) {
+            UUID id = UUID.randomUUID();
+            accounts.save(TaiKhoan.khoiPhucTuLuuTru(id, UUID.randomUUID(), id + "@wallet.test", "Nhân sự",
+                    "0901234567", vaiTro, TrangThaiTaiKhoan.HOAT_DONG, true, 0L, "san_sang", null, now, now, now));
+            yeuCauKhongKhoa(phienCho(id), "{\"soTienVnd\":1}").andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));
+        }
+
+        UUID biKhoa = UUID.randomUUID();
+        String phienBiKhoa = taoPhien(biKhoa);
+        accounts.save(accounts.findById(biKhoa).orElseThrow().capNhatTrangThai(TrangThaiTaiKhoan.BI_KHOA, now));
+        yeuCauKhongKhoa(phienBiKhoa, "{\"soTienVnd\":1}").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.maLoi").value("TAI_KHOAN_BI_KHOA"));
+
+        UUID chuaXacMinh = UUID.randomUUID();
+        accounts.save(TaiKhoan.khoiPhucTuLuuTru(chuaXacMinh, UUID.randomUUID(), chuaXacMinh + "@wallet.test", "Chủ ví",
+                "0901234567", VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, false, 0L, "san_sang",
+                null, now, now, now));
+        yeuCauKhongKhoa(phienCho(chuaXacMinh), "{\"soTienVnd\":1}").andExpect(status().isForbidden());
+        verify(gateway, times(0)).taoHoacTraCuuPhienThanhToan(any());
+        assertThat(deposits.danhSach(owner, null, 0, 20).tongSo()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "[]",
+            "10000",
+            "{\"soTienVnd\":10000,\"vaiTro\":\"quan_tri_vien\",\"trangThai\":\"thanh_cong\"}",
+            "{\"soTienVnd\":10000,\"chuId\":\"00000000-0000-0000-0000-000000000001\"}",
+            "{\"soTienVnd\":10000,\"ghiChu\":\"ngoài hợp đồng\"}",
+            "{\"soTienVnd\":10000,\"urlQuayLaiHienThi\":42}",
+            "{\"soTienVnd\":10000,\"urlQuayLaiHienThi\":\"https://localhost/vi\\u0000\"}"
+    })
+    void tuChoiBodyKhongPhaiObjectTruongBiCamTruongLaVaNul(String body) throws Exception {
+        mvc.perform(yeuCauTaoVoiBody(body).header("Idempotency-Key", INTENT)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        verify(gateway, times(0)).taoHoacTraCuuPhienThanhToan(any());
+        assertThat(deposits.danhSach(owner, null, 0, 20).tongSo()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"deposit\u0000intent", "deposit\u0085intent", "\u2003\u00a0\u0085\u2003", "\u2003ngan\u00a0"})
+    void idempotencyKeyCoNulHoacKhoangTrangUnicodeTra400(String key) throws Exception {
+        tao(key, "10000").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        assertThat(deposits.danhSach(owner, null, 0, 20).tongSo()).isZero();
+    }
+
+    @Test
+    void idempotencyKeyBoKhoangTrangUnicodeHaiDauKhiPhatLai() throws Exception {
+        String id = doc(tao(INTENT, "10000").andExpect(status().isCreated())).path("id").stringValue();
+        tao("\u2003" + INTENT + "\u00a0", "10000").andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
     }
 
     @Test
@@ -218,9 +285,29 @@ class NapViControllerMockMvcTest {
         return cookie;
     }
 
+    private String phienCho(UUID id) {
+        String cookie = lifecycle.generateRawSessionCookie();
+        sessions.save(PhienXacThuc.taoPhienMoi(UUID.randomUUID(), id, lifecycle.hashSessionCookie(cookie), 0L,
+                now, UUID.randomUUID(), new byte[]{1}, new byte[]{2}, now.plusSeconds(3600), "v1"));
+        return cookie;
+    }
+
+    /** Gửi bằng phiên khác, không kèm Idempotency-Key và body sai: phải bị chặn ở bước kiểm phiên/quyền. */
+    private ResultActions yeuCauKhongKhoa(String phien, String body) throws Exception {
+        String csrfPhien = permissions.phatHanhHoacTaiSuDungCsrfToken(phien, null).csrfToken();
+        return mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body)
+                .header(HttpHeaders.ORIGIN, ORIGIN)
+                .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfPhien)
+                .cookie(new Cookie(SESSION_COOKIE, phien), new Cookie(CSRF_COOKIE, csrfPhien)));
+    }
+
     private MockHttpServletRequestBuilder yeuCauTao(String soTienJson) {
+        return yeuCauTaoVoiBody("{\"soTienVnd\":" + soTienJson + "}");
+    }
+
+    private MockHttpServletRequestBuilder yeuCauTaoVoiBody(String body) {
         return post(PATH).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"soTienVnd\":" + soTienJson + "}")
+                .content(body)
                 .header(HttpHeaders.ORIGIN, ORIGIN)
                 .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrf)
                 .cookie(new Cookie(SESSION_COOKIE, session), new Cookie(CSRF_COOKIE, csrf));

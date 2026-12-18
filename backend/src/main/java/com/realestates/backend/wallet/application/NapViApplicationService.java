@@ -41,6 +41,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -57,6 +58,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -68,6 +70,9 @@ public class NapViApplicationService {
     private static final Duration CHO_THU_LAI_HET_HAN = Duration.ofMinutes(1);
     private static final Set<String> TRANG_THAI = Set.of(
             TRANG_THAI_CHO_THANH_TOAN, TRANG_THAI_THANH_CONG, TRANG_THAI_THAT_BAI, TRANG_THAI_DA_HUY);
+    private static final String TRUONG_SO_TIEN = "soTienVnd";
+    private static final String TRUONG_URL_QUAY_LAI = "urlQuayLaiHienThi";
+    private static final Set<String> TRUONG_TAO_NAP = Set.of(TRUONG_SO_TIEN, TRUONG_URL_QUAY_LAI);
 
     private final CurrentPermissionAndCsrfService quyen;
     private final TaiKhoanRepository taiKhoan;
@@ -110,30 +115,95 @@ public class NapViApplicationService {
     }
 
     public KetQuaTaoNap taoYeuCau(String cookie, String rawKey, TaoYeuCauNapViRequest request) {
-        String key = rawKey == null ? "" : rawKey.trim();
-        if (key.length() < 8 || key.length() > 128) {
-            throw NapViException.duLieuKhongHopLe("Idempotency-Key phải có từ 8 đến 128 ký tự.");
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put(TRUONG_SO_TIEN, request.soTienVnd());
+        if (request.urlQuayLaiHienThi() != null) {
+            payload.put(TRUONG_URL_QUAY_LAI, request.urlQuayLaiHienThi());
         }
-        Long soTien = request.soTienVnd();
-        if (!DoiChieuKhoanThuNapVi.laSoTienNapHopLe(soTien == null ? null : BigDecimal.valueOf(soTien))) {
-            throw NapViException.duLieuKhongHopLe("Số tiền nạp phải từ 10.000 đến 10.000.000 VND và chia hết cho 10.000.");
+        return taoYeuCau(cookie, rawKey, () -> payload);
+    }
+
+    /**
+     * Kiểm phiên và quyền trước khi đọc body hay Idempotency-Key: khách, tài khoản bị khóa hoặc sai vai trò
+     * nhận 401/403 chứ không nhận 400. {@code docPayload} trả JSON object của body, hoặc ném 400 nếu body không phải object.
+     */
+    public KetQuaTaoNap taoYeuCau(String cookie, String rawKey, Supplier<Map<String, Object>> docPayload) {
+        quyen.kiemTraQuyenThaoTac(cookie, ThaoTacNghiepVu.TAO_YEU_CAU_NAP_VI, null, null);
+        Map<String, Object> payload = docPayload.get();
+        CurrentPermissionAndCsrfService.kiemTraKhongCoTruongTuKhaiBiCam(payload);
+        for (String truong : payload.keySet()) {
+            if (!TRUONG_TAO_NAP.contains(truong)) {
+                throw NapViException.duLieuKhongHopLe("Trường " + truong + " không thuộc yêu cầu tạo nạp ví.");
+            }
         }
-        String urlQuayLai = request.urlQuayLaiHienThi();
-        if (urlQuayLai != null && urlQuayLai.length() > 500) {
-            throw NapViException.duLieuKhongHopLe("URL quay lại chỉ được dài tối đa 500 ký tự.");
-        }
+        String key = chuanHoaMaYDinh(rawKey);
+        long soTien = docSoTien(payload.get(TRUONG_SO_TIEN));
+        String urlQuayLai = docUrlQuayLai(payload.get(TRUONG_URL_QUAY_LAI));
         String bam = QuyTacChuKyCallbackHmacSha256.bamSha256Hex(soTien + "\n"
                 + (urlQuayLai == null ? "" : urlQuayLai.length() + ":" + urlQuayLai));
 
         ThongTinNhaCungCapCong nhaCungCap = cong.thongTinNhaCungCap();
+        if (!cong.daCauHinh()) {
+            // Fail-closed: từ chối trước TX1 để không tạo ví hay yêu cầu nạp không bao giờ thanh toán được.
+            throw CongThanhToanKhongKhaDungException.chuaCauHinh(nhaCungCap.ghiChuTrangThaiOpen01());
+        }
         DatYeuCau dat = yeuCau.thucThiTrongKhoa(() -> quyen.thucThiGhiCoKiemLaiQuyenTrongTransaction(
-                cookie, ThaoTacNghiepVu.TAO_YEU_CAU_NAP_VI, null, null, Map.of(),
+                cookie, ThaoTacNghiepVu.TAO_YEU_CAU_NAP_VI, null, null, payload,
                 principal -> datYeuCau(principal.getTaiKhoanId(), key, bam, soTien, urlQuayLai, nhaCungCap)));
         YeuCauNapVi hienTai = dat.yeuCau();
         if (hienTai.dangCho() && hienTai.phien().maPhienCong() == null) {
             taoPhienNeuCan(hienTai.id(), nhaCungCap.maNhaCungCap());
         }
         return new KetQuaTaoNap(docChiTiet(hienTai.taiKhoanId(), hienTai.id()), dat.taoMoi());
+    }
+
+    private static String chuanHoaMaYDinh(String raw) {
+        String key = boKhoangTrangHaiDau(raw == null ? "" : raw);
+        int doDai = key.codePointCount(0, key.length());
+        // NUL làm PostgreSQL từ chối chuỗi (22021); ký tự điều khiển khác (kể cả U+0085) cũng không hợp lệ trong khóa.
+        if (doDai < 8 || doDai > 128 || key.codePoints().anyMatch(Character::isISOControl)) {
+            throw NapViException.duLieuKhongHopLe(
+                    "Idempotency-Key phải có từ 8 đến 128 ký tự và không chứa ký tự điều khiển.");
+        }
+        return key;
+    }
+
+    private static long docSoTien(Object raw) {
+        Long soTien = raw instanceof Integer || raw instanceof Long ? ((Number) raw).longValue() : null;
+        if (!DoiChieuKhoanThuNapVi.laSoTienNapHopLe(soTien == null ? null : BigDecimal.valueOf(soTien))) {
+            throw NapViException.duLieuKhongHopLe("Số tiền nạp phải từ 10.000 đến 10.000.000 VND và chia hết cho 10.000.");
+        }
+        return soTien;
+    }
+
+    private static String docUrlQuayLai(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (!(raw instanceof String url)) {
+            throw NapViException.duLieuKhongHopLe("urlQuayLaiHienThi phải là chuỗi.");
+        }
+        if (url.length() > 500 || url.indexOf(0) >= 0) {
+            throw NapViException.duLieuKhongHopLe("URL quay lại tối đa 500 ký tự và không chứa ký tự NUL.");
+        }
+        return url;
+    }
+
+    /** {@link String#trim()} giữ lại khoảng trắng Unicode (U+2003, U+00A0, U+0085). */
+    private static String boKhoangTrangHaiDau(String s) {
+        int dau = 0;
+        int cuoi = s.length();
+        while (dau < cuoi && laKhoangTrang(s.codePointAt(dau))) {
+            dau += Character.charCount(s.codePointAt(dau));
+        }
+        while (cuoi > dau && laKhoangTrang(s.codePointBefore(cuoi))) {
+            cuoi -= Character.charCount(s.codePointBefore(cuoi));
+        }
+        return s.substring(dau, cuoi);
+    }
+
+    private static boolean laKhoangTrang(int c) {
+        return c == 0x0085 || Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     private DatYeuCau datYeuCau(
@@ -289,7 +359,7 @@ public class NapViApplicationService {
                 LOG.warn("Chưa xử lý được yêu cầu nạp hết hạn {}", quaHan.maYeuCauNap(), ex);
                 try {
                     yeuCau.capNhatThuLaiSau(quaHan.id(), bayGio().plus(CHO_THU_LAI_HET_HAN));
-                } catch (DataAccessException loiThuLai) {
+                } catch (DataAccessException | TransactionException loiThuLai) {
                     LOG.warn("Chưa cập nhật được thời điểm thử lại cho yêu cầu nạp {}", quaHan.maYeuCauNap(), loiThuLai);
                 }
             }

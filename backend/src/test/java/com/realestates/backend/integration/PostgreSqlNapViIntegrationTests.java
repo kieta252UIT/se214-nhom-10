@@ -16,6 +16,8 @@ import com.realestates.backend.auth.domain.PhienXacThucRepository;
 import com.realestates.backend.auth.domain.TaiKhoan;
 import com.realestates.backend.auth.domain.TaiKhoanRepository;
 import com.realestates.backend.auth.infrastructure.DefaultAuthBrowserSessionLifecycleAdapter;
+import com.realestates.backend.auth.infrastructure.PostgreSqlPhienXacThucRepository;
+import com.realestates.backend.auth.infrastructure.PostgreSqlTaiKhoanRepository;
 import com.realestates.backend.database.TestDatabaseSettings;
 import com.realestates.backend.wallet.application.NapViApplicationService;
 import com.realestates.backend.wallet.application.payment.ThongBaoCallbackTho;
@@ -25,6 +27,8 @@ import com.realestates.backend.wallet.domain.YeuCauNapViRepository;
 import com.realestates.backend.wallet.dto.KetQuaWebhookThanhToanResponse;
 import com.realestates.backend.wallet.dto.TaoYeuCauNapViRequest;
 import com.realestates.backend.wallet.exception.NapViException;
+import com.realestates.backend.wallet.infrastructure.PostgreSqlGiaoDichViRepository;
+import com.realestates.backend.wallet.infrastructure.PostgreSqlViDienTuRepository;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlYeuCauNapViRepository;
 import com.realestates.backend.wallet.infrastructure.payment.CongThanhToanMoPhongAdapter;
 import com.realestates.backend.wallet.infrastructure.payment.CongThanhToanProperties;
@@ -41,6 +45,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -368,6 +373,43 @@ class PostgreSqlNapViIntegrationTests {
         var callback = gateway.taoCallbackGiaLap(tao.maYeuCauNap(), KichBanGiaLapCallback.SAI_MA_YEU_CAU);
         assertThatThrownBy(() -> gui(api, callback)).isInstanceOf(NapViException.class);
         assertThat(api.chiTiet(cookie, tao.id()).soDuViHienTaiVnd()).isZero();
+    }
+
+    @Test
+    void taoNapWebhookVaWorkerChayDuoiQuyenSe214Runtime() {
+        QuanTriRuntimeRole.apQuyen(jdbc);
+        // Khớp khối tài chính Sprint 3 và khối $nap_vi$ của cap-quyen-runtime.sql.
+        jdbc.execute("GRANT SELECT, INSERT, UPDATE ON se214.yeu_cau_nap_vi TO se214_runtime");
+        jdbc.execute("GRANT SELECT, INSERT ON se214.su_kien_thanh_toan TO se214_runtime");
+        DataSource runtimeDs = QuanTriRuntimeRole.dataSource(dataSource);
+        var runtime = new JdbcTemplate(runtimeDs);
+        assertThat(runtime.queryForObject("SELECT current_user", String.class)).isEqualTo("se214_runtime");
+
+        var taiKhoanRuntime = new PostgreSqlTaiKhoanRepository(runtimeDs);
+        var phienRuntime = new PostgreSqlPhienXacThucRepository(runtimeDs);
+        var quyenRuntime = new CurrentPermissionAndCsrfService(taiKhoanRuntime, phienRuntime,
+                new DefaultAuthBrowserSessionLifecycleAdapter("s305-csrf-test-only-secret-of-32-bytes", phienRuntime),
+                List.of("https://localhost"));
+        var khoRuntime = new PostgreSqlYeuCauNapViRepository(runtime);
+        Function<Instant, NapViApplicationService> api = taiLuc -> new NapViApplicationService(
+                quyenRuntime, taiKhoanRuntime, new PostgreSqlViDienTuRepository(runtimeDs),
+                new PostgreSqlGiaoDichViRepository(runtimeDs), khoRuntime, gateway, runtimeDs,
+                Clock.fixed(taiLuc, ZoneOffset.UTC));
+
+        var daTra = api.apply(now).taoYeuCau(cookie, KEY, new TaoYeuCauNapViRequest(10000L, null)).yeuCau();
+        assertThat(gui(api.apply(now), gateway.taoCallbackGiaLap(daTra.maYeuCauNap(), KichBanGiaLapCallback.DUNG_HAN))
+                .hanhDong()).isEqualTo("CONG_VI_MOT_LAN");
+        var boDo = api.apply(now).taoYeuCau(cookie, KEY + "-bo-do", new TaoYeuCauNapViRequest(20000L, null)).yeuCau();
+        // Worker nuốt lỗi từng dòng, nên phải kiểm trạng thái cuối để bắt lỗi thiếu quyền (42501).
+        api.apply(now.plusSeconds(301)).dongYeuCauHetHan();
+
+        assertThat(api.apply(now).chiTiet(cookie, daTra.id()).trangThai()).isEqualTo("thanh_cong");
+        assertThat(api.apply(now).chiTiet(cookie, boDo.id()).trangThai()).isEqualTo("da_huy");
+        var wallet = wallets.findByTaiKhoanId(owner).orElseThrow();
+        assertThat(wallet.soDuVnd()).isEqualByComparingTo("10000");
+        assertThat(ledger.findByViId(wallet.id())).singleElement();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM se214.su_kien_thanh_toan WHERE yeu_cau_nap_vi_id = ?",
+                Integer.class, daTra.id())).isEqualTo(1);
     }
 
     private NapViApplicationService service(YeuCauNapViRepository repo, Instant taiLuc) {

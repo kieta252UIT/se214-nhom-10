@@ -6,7 +6,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -27,13 +30,16 @@ import com.realestates.backend.wallet.infrastructure.InMemoryYeuCauNapViReposito
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 class NapViApplicationServiceTest {
     private static final String KEY = "deposit-concurrency";
@@ -56,6 +62,26 @@ class NapViApplicationServiceTest {
                 .thenAnswer(call -> call.<Function<PrincipalPhienHienTai, ?>>getArgument(5).apply(principal));
         when(gateway.thongTinNhaCungCap()).thenReturn(new ThongTinNhaCungCapCong(
                 "sim", "Cổng mô phỏng", CheDoCongThanhToan.MO_PHONG, true, "[MÔ PHỎNG]", ""));
+        when(gateway.daCauHinh()).thenReturn(true);
+    }
+
+    @Test
+    void workerKhongDungLuotQuetKhiDatThuLaiGapTransactionException() {
+        when(gateway.taoHoacTraCuuPhienThanhToan(any())).thenAnswer(call -> phien(call.getArgument(0)));
+        var api = service(now);
+        UUID dau = api.taoYeuCau(COOKIE, KEY, new TaoYeuCauNapViRequest(10000L, null)).yeuCau().id();
+        UUID sau = api.taoYeuCau(COOKIE, KEY + "-2", new TaoYeuCauNapViRequest(20000L, null)).yeuCau().id();
+        when(gateway.traCuuBangChungThuTien(any(), any())).thenThrow(new IllegalStateException("Cổng lỗi thử nghiệm"));
+        var kho = spy(deposits);
+        doThrow(new CannotCreateTransactionException("Mất kết nối thử nghiệm")).doCallRealMethod()
+                .when(kho).capNhatThuLaiSau(any(), any());
+
+        new NapViApplicationService(permissions, accounts, wallets, ledger, kho, gateway, null,
+                Clock.fixed(now.plusSeconds(301), ZoneOffset.UTC)).dongYeuCauHetHan();
+
+        verify(kho, times(2)).capNhatThuLaiSau(any(), any());
+        assertThat(Stream.of(dau, sau).map(id -> deposits.findByIdForUpdate(id).orElseThrow().thuLaiSau()))
+                .filteredOn(Objects::nonNull).hasSize(1);
     }
 
     @Test

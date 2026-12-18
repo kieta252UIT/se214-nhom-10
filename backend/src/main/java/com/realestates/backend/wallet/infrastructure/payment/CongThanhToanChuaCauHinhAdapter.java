@@ -53,6 +53,11 @@ public class CongThanhToanChuaCauHinhAdapter implements CongThanhToanPort {
     }
 
     @Override
+    public boolean daCauHinh() {
+        return false;
+    }
+
+    @Override
     public KetQuaPhienThanhToan taoHoacTraCuuPhienThanhToan(YeuCauTaoPhienThanhToan yeuCau) {
         throw CongThanhToanKhongKhaDungException.chuaCauHinh(
                 "Cổng thanh toán thực tế chưa được cấu hình (OPEN-01, mode=" + properties.getNormalizedMode() + ")."
