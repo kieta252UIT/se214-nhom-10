@@ -297,9 +297,11 @@ public class DoiSoatService {
             }
         }
         for (LanMuaLech l : soCai.lanMuaLech()) {
+            boolean thieu = l.giaDaMuaVnd() == null;
             saiLech.add(new SaiLech(UUID.randomUUID(), "LECH_THOI_LUONG_GOI", l.giaoDichId(), l.taiKhoanId(), null, null,
-                    null, l.soTienButToanVnd(), l.soTienButToanVnd() - l.giaDaMuaVnd(),
-                    "Lần mua gói giá " + l.giaDaMuaVnd() + " VND cấp " + l.thoiLuongDaCapGiay()
+                    null, l.soTienButToanVnd(), l.soTienButToanVnd() - (thieu ? 0 : l.giaDaMuaVnd()),
+                    thieu ? "Ví đã trừ " + l.soTienButToanVnd() + " VND mua gói nhưng không có lần mua gói cấp thời lượng."
+                            : "Lần mua gói giá " + l.giaDaMuaVnd() + " VND cấp " + l.thoiLuongDaCapGiay()
                             + " giây, bút toán " + l.soTienButToanVnd() + " VND không khớp bảng giá gói."));
         }
 

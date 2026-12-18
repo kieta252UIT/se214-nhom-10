@@ -70,7 +70,9 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
         Timestamp den = Timestamp.from(denLuc);
         Timestamp moc = Timestamp.from(mocChot);
         // Mọi truy vấn trong một snapshot REPEATABLE READ để tổng đầu/cuối kỳ và danh sách bút toán nhất quán.
-        return docNhatQuan.execute(status -> new SoCaiKy(
+        return docNhatQuan.execute(status -> {
+            Map<UUID, MucChuoi> mucChuoi = docMucChuoi(den, moc);
+            return new SoCaiKy(
                 jdbcTemplate.query("""
                         WITH k AS (SELECT ?::timestamptz AS tu, ?::timestamptz AS den, ?::timestamptz AS moc),
                         g AS (
@@ -83,8 +85,8 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                             FROM se214.giao_dich_vi g CROSS JOIN k
                             WHERE g.trang_thai = 'thanh_cong'
                         )
-                        SELECT v.id, v.tai_khoan_id, v.so_du_vnd, b.so_du_sau AS so_du_sau_cuoi,
-                               COALESCE(a.so_du_truoc, v.so_du_vnd) + COALESCE(SUM(g.co_dau) FILTER (WHERE g.truoc), 0) AS dau,
+                        SELECT v.id, v.tai_khoan_id, v.so_du_vnd,
+                               COALESCE(SUM(g.co_dau) FILTER (WHERE g.truoc), 0) AS truoc_ky,
                                COALESCE(SUM(g.so_tien) FILTER (WHERE g.trong AND g.loai = 'nap_tien' AND g.chieu = 'cong'), 0) AS nap,
                                COALESCE(SUM(g.so_tien) FILTER (
                                    WHERE g.trong AND g.loai IN ('hoan_tien', 'boi_hoan') AND g.chieu = 'cong'), 0) AS hoan,
@@ -92,45 +94,22 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                                COALESCE(SUM(g.co_dau) FILTER (WHERE g.trong), 0) AS bien_dong,
                                COALESCE(bool_or(g.sau), false) AS sau
                         FROM se214.vi_dien_tu v
-                        -- Mốc của sổ: số dư trước bút toán đầu tiên (ví cũ/seed có thể mở sổ với số dư khác 0).
-                        -- Cùng thời điểm thì lấy mắt xích đầu (so_du_truoc không là so_du_sau của bút toán khác).
-                        LEFT JOIN LATERAL (
-                            SELECT x.so_du_truoc FROM se214.giao_dich_vi x
-                            WHERE x.vi_id = v.id AND x.trang_thai = 'thanh_cong'
-                            ORDER BY x.thoi_diem_ghi_nhan,
-                                     EXISTS (SELECT 1 FROM se214.giao_dich_vi y
-                                             WHERE y.vi_id = x.vi_id AND y.id <> x.id AND y.trang_thai = 'thanh_cong'
-                                               AND y.thoi_diem_ghi_nhan = x.thoi_diem_ghi_nhan
-                                               AND y.so_du_sau = x.so_du_truoc),
-                                     x.id
-                            LIMIT 1
-                        ) a ON true
-                        -- Số dư ghi trên bút toán cuối tới ranh giới kỳ: phát hiện sổ đứt quãng kể cả khi ví có giao dịch
-                        -- sau kỳ. Cùng thời điểm thì lấy mắt xích cuối (so_du_sau không là so_du_truoc của bút toán khác).
-                        LEFT JOIN LATERAL (
-                            SELECT x.so_du_sau FROM se214.giao_dich_vi x, k
-                            WHERE x.vi_id = v.id AND x.trang_thai = 'thanh_cong'
-                              AND x.thoi_diem_ghi_nhan < k.den AND x.thoi_diem_ghi_nhan <= k.moc
-                            ORDER BY x.thoi_diem_ghi_nhan DESC,
-                                     NOT EXISTS (SELECT 1 FROM se214.giao_dich_vi y
-                                                 WHERE y.vi_id = x.vi_id AND y.id <> x.id AND y.trang_thai = 'thanh_cong'
-                                                   AND y.thoi_diem_ghi_nhan = x.thoi_diem_ghi_nhan
-                                                   AND y.so_du_truoc = x.so_du_sau) DESC,
-                                     x.id DESC
-                            LIMIT 1
-                        ) b ON true
                         LEFT JOIN g ON g.vi_id = v.id
-                        GROUP BY v.id, v.tai_khoan_id, v.so_du_vnd, a.so_du_truoc, b.so_du_sau
+                        GROUP BY v.id, v.tai_khoan_id, v.so_du_vnd
                         ORDER BY v.id
                         """, (rs, i) -> {
-                            long dau = rs.getLong("dau");
+                            UUID viId = uuid(rs, "id");
+                            long soDuVi = rs.getLong("so_du_vnd");
+                            long[] moc2 = moSoVaChotKy(mucChuoi.get(viId), soDuVi);
+                            // Mốc của sổ: số dư trước bút toán đầu tiên (ví cũ/seed có thể mở sổ với số dư khác 0).
+                            long dau = (moc2 == null ? soDuVi : moc2[0]) + rs.getLong("truoc_ky");
                             long nap = rs.getLong("nap");
                             long hoan = rs.getLong("hoan");
                             long mua = rs.getLong("mua");
                             long bienDong = rs.getLong("bien_dong");
-                            return new SoLieuVi(uuid(rs, "id"), uuid(rs, "tai_khoan_id"), dau, nap, hoan,
-                                    bienDong - nap - hoan + mua, mua, dau + bienDong, rs.getLong("so_du_vnd"),
-                                    rs.getBoolean("sau"), soHoacNull(rs, "so_du_sau_cuoi"));
+                            return new SoLieuVi(viId, uuid(rs, "tai_khoan_id"), dau, nap, hoan,
+                                    bienDong - nap - hoan + mua, mua, dau + bienDong, soDuVi,
+                                    rs.getBoolean("sau"), moc2 == null || moc2.length < 2 ? null : moc2[1]);
                         }, tu, den, moc),
                 jdbcTemplate.query("""
                         SELECT g.id, v.tai_khoan_id, g.ma_thu_tien_cong, g.so_tien
@@ -140,22 +119,110 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                         ORDER BY g.thoi_diem_ghi_nhan, g.id
                         """, NAP, tu, den, moc),
                 napTheoMaThu(maThuTienCong, moc),
+                // Đi từ bút toán mua_goi: trừ tiền mà thiếu lan_mua_goi cũng là lệch (không cấp thời lượng).
                 jdbcTemplate.query("""
                         SELECT g.id, v.tai_khoan_id, l.gia_da_mua, l.thoi_luong_da_cap_giay, g.so_tien
-                        FROM se214.lan_mua_goi l
-                        JOIN se214.giao_dich_vi g ON g.id = l.giao_dich_vi_id
+                        FROM se214.giao_dich_vi g
                         JOIN se214.vi_dien_tu v ON v.id = g.vi_id
-                        WHERE g.trang_thai = 'thanh_cong'
+                        LEFT JOIN se214.lan_mua_goi l ON l.giao_dich_vi_id = g.id
+                        WHERE g.loai = 'mua_goi' AND g.chieu_bien_dong = 'tru' AND g.trang_thai = 'thanh_cong'
                           AND g.thoi_diem_ghi_nhan >= ? AND g.thoi_diem_ghi_nhan < ? AND g.thoi_diem_ghi_nhan <= ?
-                          AND ((l.gia_da_mua = 49000 AND l.thoi_luong_da_cap_giay <> 604800)
+                          AND (l.id IS NULL
+                            OR (l.gia_da_mua = 49000 AND l.thoi_luong_da_cap_giay <> 604800)
                             OR (l.gia_da_mua = 179000 AND l.thoi_luong_da_cap_giay <> 2592000)
                             OR EXTRACT(EPOCH FROM l.thoi_luong_da_cap)::bigint <> l.thoi_luong_da_cap_giay
                             OR g.so_tien <> l.gia_da_mua)
                         ORDER BY g.thoi_diem_ghi_nhan, g.id
-                        """, (rs, i) -> new LanMuaLech(uuid(rs, "id"), uuid(rs, "tai_khoan_id"), rs.getLong("gia_da_mua"),
-                        rs.getLong("thoi_luong_da_cap_giay"), rs.getLong("so_tien")), tu, den, moc)
-        ));
+                        """, (rs, i) -> new LanMuaLech(uuid(rs, "id"), uuid(rs, "tai_khoan_id"),
+                        soHoacNull(rs, "gia_da_mua"), soHoacNull(rs, "thoi_luong_da_cap_giay"), rs.getLong("so_tien")),
+                        tu, den, moc));
+        });
     }
+
+    /** Bút toán (theo thứ tự ghi id) ở 4 mốc thời điểm của một ví: đầu sổ, kế đầu sổ, cuối tới ranh giới kỳ, kế sau đó. */
+    private record MucChuoi(Map<Instant, List<long[]>> theoLuc, Instant t1, Instant t2, Instant t3, Instant t4) {
+    }
+
+    private Map<UUID, MucChuoi> docMucChuoi(Timestamp den, Timestamp moc) {
+        Map<UUID, MucChuoi> ketQua = new HashMap<>();
+        jdbcTemplate.query("""
+                WITH k AS (SELECT ?::timestamptz AS den, ?::timestamptz AS moc),
+                m AS (
+                    SELECT v.id AS vi_id,
+                           (SELECT min(x.thoi_diem_ghi_nhan) FROM se214.giao_dich_vi x
+                            WHERE x.vi_id = v.id AND x.trang_thai = 'thanh_cong') AS t1,
+                           (SELECT max(x.thoi_diem_ghi_nhan) FROM se214.giao_dich_vi x, k
+                            WHERE x.vi_id = v.id AND x.trang_thai = 'thanh_cong'
+                              AND x.thoi_diem_ghi_nhan < k.den AND x.thoi_diem_ghi_nhan <= k.moc) AS t3
+                    FROM se214.vi_dien_tu v
+                ),
+                m2 AS (
+                    SELECT m.*,
+                           (SELECT min(x.thoi_diem_ghi_nhan) FROM se214.giao_dich_vi x
+                            WHERE x.vi_id = m.vi_id AND x.trang_thai = 'thanh_cong' AND x.thoi_diem_ghi_nhan > m.t1) AS t2,
+                           (SELECT min(x.thoi_diem_ghi_nhan) FROM se214.giao_dich_vi x
+                            WHERE x.vi_id = m.vi_id AND x.trang_thai = 'thanh_cong' AND x.thoi_diem_ghi_nhan > m.t3) AS t4
+                    FROM m WHERE m.t1 IS NOT NULL
+                )
+                SELECT m2.vi_id, m2.t1, m2.t2, m2.t3, m2.t4, x.thoi_diem_ghi_nhan AS luc, x.so_du_truoc, x.so_du_sau
+                FROM m2 JOIN se214.giao_dich_vi x ON x.vi_id = m2.vi_id AND x.trang_thai = 'thanh_cong'
+                    AND x.thoi_diem_ghi_nhan IN (m2.t1, m2.t2, m2.t3, m2.t4)
+                ORDER BY m2.vi_id, x.thoi_diem_ghi_nhan, x.id
+                """, rs -> {
+            MucChuoi mc = ketQua.computeIfAbsent(uuid(rs, "vi_id"), id -> {
+                try {
+                    return new MucChuoi(new HashMap<>(), instant(rs, "t1"), instant(rs, "t2"), instant(rs, "t3"),
+                            instant(rs, "t4"));
+                } catch (SQLException ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
+            mc.theoLuc().computeIfAbsent(instant(rs, "luc"), t -> new ArrayList<>())
+                    .add(new long[] {rs.getLong("so_du_truoc"), rs.getLong("so_du_sau")});
+        }, den, moc);
+        return ketQua;
+    }
+
+    /**
+     * [số dư mở sổ, số dư sau bút toán cuối tới ranh giới kỳ] (phần tử thứ hai vắng khi chưa có bút toán tới ranh giới);
+     * null nếu ví chưa có bút toán.
+     */
+    private static long[] moSoVaChotKy(MucChuoi mc, long soDuVi) {
+        if (mc == null) {
+            return null;
+        }
+        Long sauDau = mc.t2() == null ? Long.valueOf(soDuVi) : dauCuoiChuoi(mc.theoLuc().get(mc.t2()), null)[0];
+        long moSo = dauCuoiChuoi(mc.theoLuc().get(mc.t1()), sauDau)[0];
+        if (mc.t3() == null) {
+            return new long[] {moSo};
+        }
+        Long sauCuoi = mc.t4() == null ? Long.valueOf(soDuVi) : dauCuoiChuoi(mc.theoLuc().get(mc.t4()), null)[0];
+        return new long[] {moSo, dauCuoiChuoi(mc.theoLuc().get(mc.t3()), sauCuoi)[1]};
+    }
+
+    /**
+     * Đầu/cuối chuỗi các bút toán cùng thời điểm theo hiệu số lần xuất hiện mỗi mức số dư (so_du_truoc +1, so_du_sau −1),
+     * không phụ thuộc UUID kể cả khi số dư lặp lại. Vòng khép kín (đầu = cuối): chọn mức trùng số dư mở của nhóm kế tiếp
+     * ({@code dauNhomKe}). Chuỗi đứt (sổ sai): giữ thứ tự ghi, đối soát sẽ báo lệch.
+     */
+    static long[] dauCuoiChuoi(List<long[]> nhom, Long dauNhomKe) {
+        Map<Long, Integer> hieu = new HashMap<>();
+        for (long[] r : nhom) {
+            hieu.merge(r[0], 1, Integer::sum);
+            hieu.merge(r[1], -1, Integer::sum);
+        }
+        List<Long> dau = hieu.entrySet().stream().filter(e -> e.getValue() > 0).map(Map.Entry::getKey).toList();
+        List<Long> cuoi = hieu.entrySet().stream().filter(e -> e.getValue() < 0).map(Map.Entry::getKey).toList();
+        if (dau.size() == 1 && cuoi.size() == 1 && hieu.get(dau.get(0)) == 1) {
+            return new long[] {dau.get(0), cuoi.get(0)};
+        }
+        if (dau.isEmpty()) {
+            long v = dauNhomKe != null && hieu.containsKey(dauNhomKe) ? dauNhomKe : nhom.get(0)[0];
+            return new long[] {v, v};
+        }
+        return new long[] {nhom.get(0)[0], nhom.get(nhom.size() - 1)[1]};
+    }
+
 
     /** Bút toán nạp theo mã thu tiền, chỉ tới mốc chốt như truy vấn tổng (ghi sau mốc coi như ví chưa cộng). */
     private Map<String, ButToanNap> napTheoMaThu(Collection<String> maThu, Timestamp moc) {

@@ -84,7 +84,8 @@ public interface DoiSoatRepository {
     record ButToanNap(UUID giaoDichId, UUID taiKhoanId, String maThuTienCong, long soTienVnd) {
     }
 
-    record LanMuaLech(UUID giaoDichId, UUID taiKhoanId, long giaDaMuaVnd, long thoiLuongDaCapGiay, long soTienButToanVnd) {
+    /** {@code giaDaMuaVnd}/{@code thoiLuongDaCapGiay} null khi bút toán mua_goi không có lan_mua_goi tương ứng. */
+    record LanMuaLech(UUID giaoDichId, UUID taiKhoanId, Long giaDaMuaVnd, Long thoiLuongDaCapGiay, long soTienButToanVnd) {
     }
 
     /** Ảnh chụp sổ ví nhất quán cho kỳ; {@code napTheoMaThu} tra theo mã thu tiền cổng ở mọi thời điểm. */

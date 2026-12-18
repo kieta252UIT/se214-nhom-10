@@ -500,6 +500,74 @@ class PostgreSqlDoiSoatTests {
                 .isInstanceOf(AuthValidationException.class);
     }
 
+    @Test
+    @DisplayName("Review #64 lần 3 (1): ví đã trừ tiền mua gói nhưng thiếu lan_mua_goi báo LECH_THOI_LUONG_GOI; mua 7 ngày đúng thì không")
+    void muaGoiThieuLanMuaBaoLech() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien thieu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        Phien dung = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID viThieu = taoVi(thieu.id());
+        UUID viDung = taoVi(dung.id());
+        Instant luc = vn("2031-06-10T09:00:00");
+        ghiButToan(viThieu, "khoi_tao_thu_nghiem", "cong", 100000, luc.minusSeconds(3600), null);
+        UUID muaThieu = ghiButToan(viThieu, "mua_goi", "tru", 49000, luc, null);
+        dongBoSoDu(viThieu);
+        ghiButToan(viDung, "khoi_tao_thu_nghiem", "cong", 100000, luc.minusSeconds(3600), null);
+        UUID muaDung = ghiButToan(viDung, "mua_goi", "tru", 49000, luc, null);
+        ghiLanMuaGoi(dung.id(), muaDung, "7 days", 604800);
+        dongBoSoDu(viDung);
+        assertThat(soDu(viThieu)).isEqualTo(51000L);
+
+        ChiTietPhienDoiSoatResponse p = service(vn("2031-06-15T10:00:00"), (t, d) -> nguonSanSang(t, d, d))
+                .chayThuCong(admin.cookie(), "mua-thieu-1", () -> Map.of("tuNgay", "2031-06-10", "denNgay", "2031-06-10"))
+                .body();
+        assertThat(p.trangThai()).isEqualTo("co_sai_lech");
+        assertThat(cuaTaiKhoan(p, thieu.id())).singleElement().satisfies(s -> {
+            assertThat(s.loaiSaiLech()).isEqualTo("LECH_THOI_LUONG_GOI");
+            assertThat(s.giaoDichViId()).isEqualTo(muaThieu);
+            assertThat(s.soTienNoiBoVnd()).isEqualTo(49000L);
+            assertThat(s.chenhLechVnd()).isEqualTo(49000L);
+        });
+        assertThat(cuaTaiKhoan(p, dung.id())).isEmpty();
+        assertThat(soDu(viThieu)).isEqualTo(51000L);
+    }
+
+    @Test
+    @DisplayName("Review #64 lần 3 (2): chuỗi cùng thời điểm có số dư lặp lại (0→100k→0→50k, vòng khép kín) không phụ thuộc UUID")
+    void chuoiCungThoiDiemSoDuLapLai() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        Phien vong = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id());
+        UUID viVong = taoVi(vong.id());
+        Instant luc = vn("2031-07-10T09:00:00");
+        long r = UUID.randomUUID().getLeastSignificantBits();
+        // Bút toán thứ hai (100.000 -> 0) có UUID nhỏ nhất.
+        ghiButToanTho(new UUID(-2L, r), vi, "khoi_tao_thu_nghiem", "cong", 100000, 0, 100000, luc, null);
+        ghiButToanTho(new UUID(-3L, r), vi, "khoi_tao_thu_nghiem", "tru", 100000, 100000, 0, luc, null);
+        ghiButToanTho(new UUID(-1L, r), vi, "khoi_tao_thu_nghiem", "cong", 50000, 0, 50000, luc, null);
+        dongBoSoDu(vi);
+        // Vòng khép kín 0 -> 100.000 -> 0 trong kỳ, bút toán đóng vòng có UUID nhỏ hơn; kỳ sau cộng tiếp từ 0.
+        long r2 = UUID.randomUUID().getLeastSignificantBits();
+        ghiButToanTho(new UUID(-1L, r2), viVong, "khoi_tao_thu_nghiem", "cong", 100000, 0, 100000, luc, null);
+        ghiButToanTho(new UUID(-2L, r2), viVong, "khoi_tao_thu_nghiem", "tru", 100000, 100000, 0, luc, null);
+        ghiButToanTho(viVong, "khoi_tao_thu_nghiem", "cong", 20000, 0, 20000, vn("2031-07-12T09:00:00"), null);
+        dongBoSoDu(viVong);
+
+        Instant tu = vn("2031-07-10T00:00:00"), den = vn("2031-07-11T00:00:00");
+        List<DoiSoatRepository.SoLieuVi> so = doiSoatRepository.docSoCai(tu, den, den, List.of()).soLieuVi();
+        DoiSoatRepository.SoLieuVi a = so.stream().filter(v -> v.viId().equals(vi)).findFirst().orElseThrow();
+        assertThat(List.of(a.soDuDauKy(), a.soDuCuoiKy(), a.soDuSauButToanCuoi())).containsExactly(0L, 50000L, 50000L);
+        DoiSoatRepository.SoLieuVi b = so.stream().filter(v -> v.viId().equals(viVong)).findFirst().orElseThrow();
+        assertThat(List.of(b.soDuDauKy(), b.soDuCuoiKy(), b.soDuSauButToanCuoi())).containsExactly(0L, 0L, 0L);
+
+        ChiTietPhienDoiSoatResponse p = service(vn("2031-07-15T10:00:00"), (t, d) -> nguonSanSang(t, d, d))
+                .chayThuCong(admin.cookie(), "lap-lai-1", () -> Map.of("tuNgay", "2031-07-10", "denNgay", "2031-07-10"))
+                .body();
+        assertThat(cuaTaiKhoan(p, chu.id())).isEmpty();
+        assertThat(cuaTaiKhoan(p, vong.id())).isEmpty();
+    }
+
     // ================================================================== Tiện ích
 
     private void khoaTaiKhoan(UUID id) {
@@ -597,6 +665,11 @@ class PostgreSqlDoiSoatTests {
 
     /** Lần mua gói 49.000 nhưng cấp 30 ngày (LECH_THOI_LUONG_GOI). */
     private void ghiLanMuaGoiSaiThoiLuong(UUID chuId, UUID giaoDichMuaGoi) {
+        ghiLanMuaGoi(chuId, giaoDichMuaGoi, "30 days", 2592000);
+    }
+
+    /** Lần mua gói giá 49.000 cấp {@code thoiLuong} ({@code giay} giây). */
+    private void ghiLanMuaGoi(UUID chuId, UUID giaoDichMuaGoi, String thoiLuong, long giay) {
         UUID tin = UUID.randomUUID(), phienBan = UUID.randomUUID(), goi = UUID.randomUUID();
         new TransactionTemplate(new DataSourceTransactionManager(jdbcTemplate.getDataSource())).executeWithoutResult(s -> {
             jdbcTemplate.update("INSERT INTO se214.tin_bat_dong_san(id, chu_id, phien_ban_hien_tai_id) VALUES (?, ?, ?)",
@@ -612,7 +685,7 @@ class PostgreSqlDoiSoatTests {
                 """, goi, tin);
         jdbcTemplate.update("""
                 INSERT INTO se214.lan_mua_goi(id, goi_id, giao_dich_vi_id, gia_da_mua, thoi_luong_da_cap, thoi_luong_da_cap_giay)
-                VALUES (?, ?, ?, 49000, interval '30 days', 2592000)""", UUID.randomUUID(), goi, giaoDichMuaGoi);
+                VALUES (?, ?, ?, 49000, CAST(? AS interval), ?)""", UUID.randomUUID(), goi, giaoDichMuaGoi, thoiLuong, giay);
     }
 
     private long soDu(UUID vi) {
