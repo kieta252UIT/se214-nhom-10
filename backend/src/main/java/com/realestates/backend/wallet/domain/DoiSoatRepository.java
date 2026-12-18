@@ -102,6 +102,15 @@ public interface DoiSoatRepository {
     /** Ghi phiên kèm các dòng sai lệch trong một transaction; trùng ý định/kỳ tự động ném DuplicateKeyException. */
     void luu(PhienDoiSoat phien, List<SaiLech> saiLech);
 
+    /**
+     * Khóa phiên đặt chỗ (FOR UPDATE), cập nhật kết quả, ghi sai lệch và audit chay_doi_soat của Admin trong một
+     * transaction. False nếu phiên không còn ở trạng thái dang_chay.
+     */
+    boolean hoanTat(PhienDoiSoat phien, List<SaiLech> saiLech);
+
+    /** Xóa phiên đặt chỗ còn dang_chay (không công bố được); phiên đã xong giữ nguyên. */
+    void huyDatCho(UUID phienId);
+
     Optional<PhienDoiSoat> timTheoId(UUID id);
 
     Optional<PhienDoiSoat> timTheoYDinh(UUID nguoiChayId, String maYDinh);

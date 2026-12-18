@@ -134,7 +134,7 @@ public class DoiSoatService {
             return Optional.empty();
         }
         try {
-            KetQuaTinh kq = tinh(DoiSoatRepository.TU_DONG, null, null, null, tuLuc, denLuc, null);
+            KetQuaTinh kq = tinh(UUID.randomUUID(), null, DoiSoatRepository.TU_DONG, null, null, null, tuLuc, denLuc, null);
             // s3-03 §4.4: chỉ công bố khi lease (fencing token) còn hiệu lực; instance đã mất lease không ghi gì.
             boolean conLease = jobLeaseRepository.executeWithValidLease(JOB_NAME, token.get(), clock.instant(),
                     () -> doiSoatRepository.luu(kq.phien(), kq.saiLech()));
@@ -176,6 +176,10 @@ public class DoiSoatService {
         if (rawGhiChu != null && !(rawGhiChu instanceof String)) {
             throw QuanTriDauVao.loi("ghiChu", "ghiChu phải là chuỗi.");
         }
+        // PostgreSQL text không nhận NUL: chặn trên chuỗi gốc trước khi trim, băm hay gọi cổng.
+        if (rawGhiChu instanceof String s && s.indexOf(0) >= 0) {
+            throw QuanTriDauVao.loi("ghiChu", "ghiChu không được chứa ký tự NUL.");
+        }
         String ghiChu = rawGhiChu == null || ((String) rawGhiChu).isBlank() ? null : ((String) rawGhiChu).trim();
         if (ghiChu != null && ghiChu.codePointCount(0, ghiChu.length()) > GHI_CHU_TOI_DA) {
             throw QuanTriDauVao.loi("ghiChu", "ghiChu tối đa " + GHI_CHU_TOI_DA + " ký tự.");
@@ -191,31 +195,65 @@ public class DoiSoatService {
         UUID adminId = admin.getTaiKhoanId();
         Instant tuLuc = tuNgay.atStartOfDay(MUI_GIO).toInstant();
         Instant denLuc = denNgay.plusDays(1).atStartOfDay(MUI_GIO).toInstant();
-        // Gọi cổng ngoài transaction (không giữ khóa DB); replay thì khỏi gọi.
-        KetQuaTinh kq = doiSoatRepository.timTheoYDinh(adminId, maYDinh).isPresent() ? null
-                : tinh(DoiSoatRepository.THU_CONG, adminId, maYDinh, duLieuBam, tuLuc, denLuc, ghiChu);
+        // s3-03 §4.4: [1] Admin → [2] phiên → replay theo (Admin, khóa) → chèn phiên dang_chay → commit. Chỉ bên đặt
+        // được chỗ mới gọi cổng, nên hai yêu cầu cùng khóa không cùng đọc nguồn và không tranh nhau ghi kết quả.
+        ThongTinNhaCungCapCong ncc = thongTinCongAnToan();
+        Instant taoLuc = clock.instant();
+        PhienDoiSoat datCho = new PhienDoiSoat(UUID.randomUUID(), DoiSoatRepository.THU_CONG, adminId, maYDinh,
+                duLieuBam, tuLuc, denLuc, ghiChu, ncc != null ? ncc.maNhaCungCap() : "KHONG_KHA_DUNG",
+                ncc != null && ncc.laMoPhong(), "dang_chay", null, null, null, null, null,
+                null, null, null, null, null, null, null, taoLuc, null, null, null, 0);
+        Optional<KetQuaChayDoiSoat> daCo;
         try {
-            // Kiểm lại phiên/quyền trong transaction có khóa tai_khoan của Admin trước khi công bố hoặc phát lại:
-            // Admin bị khóa/thu hồi phiên khi đang đọc nguồn thì không nhận kết quả, không ghi gì.
-            return permissionAndCsrfService.thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
-                    rawSessionCookie, ThaoTacNghiepVu.DOI_SOAT_GIAO_DICH_QUAN_TRI, List.of(), null, null,
-                    CurrentPermissionAndCsrfService::kiemTraKhongCoTruongTuKhaiBiCam, payload,
-                    (freshAdmin, ignored) -> {
-                        if (!adminId.equals(freshAdmin.getTaiKhoanId())) {
-                            throw new IllegalStateException("Phiên đổi chủ giữa lúc đối soát.");
-                        }
-                        Optional<PhienDoiSoat> daChay = doiSoatRepository.timTheoYDinh(adminId, maYDinh);
-                        if (daChay.isPresent()) {
-                            return phatLai(daChay.get(), duLieuBam);
-                        }
-                        KetQuaTinh ghi = Objects.requireNonNull(kq, "Phiên theo Idempotency-Key biến mất.");
-                        doiSoatRepository.luu(ghi.phien(), ghi.saiLech());
-                        return new KetQuaChayDoiSoat(chiTiet(ghi.phien()), false);
-                    });
+            daCo = trongTxKiemLaiQuyen(rawSessionCookie, payload, adminId, () -> {
+                Optional<PhienDoiSoat> p = doiSoatRepository.timTheoYDinh(adminId, maYDinh);
+                if (p.isPresent()) {
+                    return Optional.of(phatLai(p.get(), duLieuBam));
+                }
+                doiSoatRepository.luu(datCho, List.of());
+                return Optional.empty();
+            });
         } catch (DuplicateKeyException ex) {
-            // Hai yêu cầu cùng khóa chạy song song: bên ghi sau phát lại phiên của bên ghi trước.
+            // Yêu cầu cùng khóa khác vừa đặt chỗ trước: phát lại hoặc báo đang xử lý.
             return phatLai(doiSoatRepository.timTheoYDinh(adminId, maYDinh).orElseThrow(() -> ex), duLieuBam);
         }
+        if (daCo.isPresent()) {
+            return daCo.get();
+        }
+        try {
+            // Gọi cổng ngoài transaction (không giữ khóa DB).
+            KetQuaTinh kq = tinh(datCho.id(), taoLuc, DoiSoatRepository.THU_CONG, adminId, maYDinh, duLieuBam,
+                    tuLuc, denLuc, ghiChu);
+            // Kiểm lại phiên/quyền trong transaction có khóa tai_khoan của Admin rồi cập nhật phiên FOR UPDATE:
+            // Admin bị khóa/thu hồi phiên khi đang đọc nguồn thì không nhận kết quả.
+            return trongTxKiemLaiQuyen(rawSessionCookie, payload, adminId, () -> {
+                if (!doiSoatRepository.hoanTat(kq.phien(), kq.saiLech())) {
+                    throw new IllegalStateException("Phiên đối soát đặt chỗ không còn ở trạng thái dang_chay.");
+                }
+                return new KetQuaChayDoiSoat(chiTiet(kq.phien()), false);
+            });
+        } catch (RuntimeException ex) {
+            // Không công bố được thì bỏ chỗ đã đặt để Admin thử lại cùng khóa; phiên đã xong không bị xóa.
+            try {
+                doiSoatRepository.huyDatCho(datCho.id());
+            } catch (RuntimeException loiHuy) {
+                ex.addSuppressed(loiHuy);
+            }
+            throw ex;
+        }
+    }
+
+    private <T> T trongTxKiemLaiQuyen(String rawSessionCookie, Map<String, Object> payload, UUID adminId,
+                                      Supplier<T> viec) {
+        return permissionAndCsrfService.thucThiGhiNhieuTaiKhoanCoKiemLaiQuyenTrongTransaction(
+                rawSessionCookie, ThaoTacNghiepVu.DOI_SOAT_GIAO_DICH_QUAN_TRI, List.of(), null, null,
+                CurrentPermissionAndCsrfService::kiemTraKhongCoTruongTuKhaiBiCam, payload,
+                (freshAdmin, ignored) -> {
+                    if (!adminId.equals(freshAdmin.getTaiKhoanId())) {
+                        throw new IllegalStateException("Phiên đổi chủ giữa lúc đối soát.");
+                    }
+                    return viec.get();
+                });
     }
 
     // =================================================================== GET danh sách / chi tiết / export
@@ -258,7 +296,8 @@ public class DoiSoatService {
     private record KetQuaTinh(PhienDoiSoat phien, List<SaiLech> saiLech) {
     }
 
-    private KetQuaTinh tinh(String loaiChay, UUID nguoiChayId, String maYDinh, String duLieuBam,
+    /** {@code taoLuc} null thì lấy thời điểm hoàn tất (job tự động không đặt chỗ trước). */
+    private KetQuaTinh tinh(UUID phienId, Instant taoLuc, String loaiChay, UUID nguoiChayId, String maYDinh, String duLieuBam,
                                  Instant tuLuc, Instant denLuc, String ghiChu) {
         NguonDoiSoatDocLap nguon = null;
         String loiCong = null;
@@ -317,14 +356,14 @@ public class DoiSoatService {
         ThongTinNhaCungCapCong ncc = nguon == null ? thongTinCongAnToan() : null;
         Instant hoanTat = clock.instant();
         PhienDoiSoat p = new PhienDoiSoat(
-                UUID.randomUUID(), loaiChay, nguoiChayId, maYDinh, duLieuBam, tuLuc, denLuc, ghiChu,
+                phienId, loaiChay, nguoiChayId, maYDinh, duLieuBam, tuLuc, denLuc, ghiChu,
                 nguon != null ? nguon.maNguon() : ncc != null ? ncc.maNhaCungCap() : "KHONG_KHA_DUNG",
                 nguon != null ? nguon.laMoPhong() : ncc != null && ncc.laMoPhong(),
                 "da_xong", mocChot, saiLech.isEmpty() && sanSang ? KHOP : CO_SAI_LECH, trangThaiNguon, lyDoThieu,
                 nguon != null ? nguon.checksumSha256() : null,
                 dau, nap, hoan, dieuChinh, mua, cuoi,
                 nguon != null ? nguon.tongSoTienVnd().longValueExact() : 0L,
-                hoanTat, hoanTat,
+                taoLuc != null ? taoLuc : hoanTat, hoanTat,
                 nguon != null ? xuatNguonPort.xuatJson(nguon) : null,
                 nguon != null ? xuatNguonPort.xuatCsv(nguon) : null,
                 saiLech.size());
@@ -441,6 +480,10 @@ public class DoiSoatService {
         if (!duLieuBamMoi.equals(p.duLieuBam())) {
             throw new AdminConflictException(AdminConflictException.MA_LOI_XUNG_DOT_MA_Y_DINH,
                     "Mã Idempotency-Key đã được sử dụng cho một nội dung yêu cầu khác.");
+        }
+        if ("dang_chay".equals(p.trangThaiXuLy())) {
+            throw new AdminConflictException(AdminConflictException.MA_LOI_XUNG_DOT_MA_Y_DINH,
+                    "Yêu cầu đối soát với Idempotency-Key này đang được xử lý, vui lòng thử lại sau.");
         }
         return new KetQuaChayDoiSoat(chiTiet(p), true);
     }

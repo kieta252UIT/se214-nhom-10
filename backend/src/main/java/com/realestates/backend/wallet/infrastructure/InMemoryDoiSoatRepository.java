@@ -43,6 +43,25 @@ public class InMemoryDoiSoatRepository implements DoiSoatRepository {
     }
 
     @Override
+    public synchronized boolean hoanTat(PhienDoiSoat p, List<SaiLech> ds) {
+        PhienDoiSoat cu = phien.get(p.id());
+        if (cu == null || !"dang_chay".equals(cu.trangThaiXuLy())) {
+            return false;
+        }
+        phien.put(p.id(), voiSoDong(p, ds.size()));
+        saiLech.put(p.id(), List.copyOf(ds));
+        return true;
+    }
+
+    @Override
+    public synchronized void huyDatCho(UUID phienId) {
+        if (phien.containsKey(phienId) && "dang_chay".equals(phien.get(phienId).trangThaiXuLy())) {
+            phien.remove(phienId);
+            saiLech.remove(phienId);
+        }
+    }
+
+    @Override
     public synchronized Optional<PhienDoiSoat> timTheoId(UUID id) {
         return Optional.ofNullable(phien.get(id)).filter(p -> "da_xong".equals(p.trangThaiXuLy()));
     }

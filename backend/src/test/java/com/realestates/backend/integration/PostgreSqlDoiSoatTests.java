@@ -47,6 +47,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -566,6 +568,97 @@ class PostgreSqlDoiSoatTests {
                 .body();
         assertThat(cuaTaiKhoan(p, chu.id())).isEmpty();
         assertThat(cuaTaiKhoan(p, vong.id())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Review #64 lần 4 (1): hai nhóm khép kín liên tiếp 0→100k→0, UUID bút toán trừ nhỏ hơn, vẫn mở/chốt sổ ở 0")
+    void haiNhomKhepKinLienTiep() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        Phien coSau = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id());
+        UUID viCoSau = taoVi(coSau.id());
+        Instant luc1 = vn("2031-08-10T09:00:00"), luc2 = vn("2031-08-10T09:00:01");
+        for (UUID v : List.of(vi, viCoSau)) {
+            long r = UUID.randomUUID().getLeastSignificantBits();
+            ghiButToanTho(new UUID(-1L, r), v, "khoi_tao_thu_nghiem", "cong", 100000, 0, 100000, luc1, null);
+            ghiButToanTho(new UUID(-2L, r), v, "khoi_tao_thu_nghiem", "tru", 100000, 100000, 0, luc1, null);
+            ghiButToanTho(new UUID(-3L, r), v, "khoi_tao_thu_nghiem", "cong", 100000, 0, 100000, luc2, null);
+            ghiButToanTho(new UUID(-4L, r), v, "khoi_tao_thu_nghiem", "tru", 100000, 100000, 0, luc2, null);
+        }
+        // Ví thứ hai có nhóm không khép kín ở kỳ sau: mốc mở/chốt lấy từ nhóm đó thay vì số dư ví hiện tại.
+        ghiButToanTho(viCoSau, "khoi_tao_thu_nghiem", "cong", 20000, 0, 20000, vn("2031-08-12T09:00:00"), null);
+        dongBoSoDu(vi);
+        dongBoSoDu(viCoSau);
+
+        Instant tu = vn("2031-08-10T00:00:00"), den = vn("2031-08-11T00:00:00");
+        List<DoiSoatRepository.SoLieuVi> so = doiSoatRepository.docSoCai(tu, den, den, List.of()).soLieuVi();
+        for (UUID v : List.of(vi, viCoSau)) {
+            DoiSoatRepository.SoLieuVi x = so.stream().filter(s -> s.viId().equals(v)).findFirst().orElseThrow();
+            assertThat(List.of(x.soDuDauKy(), x.soDuCuoiKy(), x.soDuSauButToanCuoi())).containsExactly(0L, 0L, 0L);
+            assertThat(x.dieuChinhRongTrongKy()).isZero();
+        }
+
+        ChiTietPhienDoiSoatResponse p = service(vn("2031-08-15T10:00:00"), (t, d) -> nguonSanSang(t, d, d))
+                .chayThuCong(admin.cookie(), "hai-vong-1", () -> Map.of("tuNgay", "2031-08-10", "denNgay", "2031-08-10"))
+                .body();
+        assertThat(cuaTaiKhoan(p, chu.id())).isEmpty();
+        assertThat(cuaTaiKhoan(p, coSau.id())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Review #64 lần 4 (2): gửi lại cùng khóa khi lần đầu đang đọc nguồn thì 409, cổng chỉ đọc 1 lần, 1 phiên, 1 audit")
+    void cungKhoaKhiDangChayChiDocNguonMotLan() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Map<String, Object> body = Map.of("tuNgay", "2031-09-10", "denNgay", "2031-09-10");
+        Map<String, Object> khac = Map.of("tuNgay", "2031-09-09", "denNgay", "2031-09-10");
+        AtomicInteger soLanDoc = new AtomicInteger();
+        AtomicReference<DoiSoatService> svc = new AtomicReference<>();
+        svc.set(service(vn("2031-09-15T10:00:00"), (t, d) -> {
+            if (soLanDoc.incrementAndGet() == 1) {
+                // Lần đọc nguồn đầu còn dở: phiên dang_chay đã commit, yêu cầu trùng khóa không được gọi cổng.
+                for (Map<String, Object> b : List.of(body, khac)) {
+                    assertThatThrownBy(() -> svc.get().chayThuCong(admin.cookie(), "dong-thoi-1", () -> b))
+                            .isInstanceOfSatisfying(AdminConflictException.class, ex ->
+                                    assertThat(ex.getMaLoi()).isEqualTo(AdminConflictException.MA_LOI_XUNG_DOT_MA_Y_DINH));
+                }
+            }
+            return nguonSanSang(t, d, d);
+        }));
+
+        KetQuaChayDoiSoat dau = svc.get().chayThuCong(admin.cookie(), "dong-thoi-1", () -> body);
+        assertThat(dau.phatLai()).isFalse();
+        KetQuaChayDoiSoat lai = svc.get().chayThuCong(admin.cookie(), "dong-thoi-1", () -> body);
+        assertThat(lai.phatLai()).isTrue();
+        assertThat(lai.body().id()).isEqualTo(dau.body().id());
+        assertThat(lai.body().taoLuc()).isEqualTo(dau.body().taoLuc());
+        assertThatThrownBy(() -> svc.get().chayThuCong(admin.cookie(), "dong-thoi-1", () -> khac))
+                .isInstanceOf(AdminConflictException.class);
+        assertThat(soLanDoc).hasValue(1);
+        assertThat(soPhienCuaAdmin(admin.id())).isEqualTo(1);
+        assertThat(soAudit(dau.body().id())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Review #64 lần 4 (3): ghiChu chứa NUL ở đầu/giữa/cuối bị từ chối trước khi gọi cổng, không ghi phiên hay audit")
+    void ghiChuChuaNulBiTuChoi() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        AtomicInteger soLanDoc = new AtomicInteger();
+        DoiSoatService svc = service(vn("2031-10-15T10:00:00"), (t, d) -> {
+            soLanDoc.incrementAndGet();
+            return nguonSanSang(t, d, d);
+        });
+        int i = 0;
+        for (String ghiChu : List.of("\u0000abc", "abc\u0000def", "abc\u0000")) {
+            String khoa = "nul-ghi-chu-" + i++;
+            assertThatThrownBy(() -> svc.chayThuCong(admin.cookie(), khoa,
+                    () -> Map.of("tuNgay", "2031-10-10", "denNgay", "2031-10-10", "ghiChu", ghiChu)))
+                    .isInstanceOf(AuthValidationException.class);
+        }
+        assertThat(soLanDoc).hasValue(0);
+        assertThat(soPhienCuaAdmin(admin.id())).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE nguoi_thuc_hien_id = ?",
+                Integer.class, admin.id())).isZero();
     }
 
     // ================================================================== Tiện ích

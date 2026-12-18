@@ -139,7 +139,11 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
         });
     }
 
-    /** Bút toán (theo thứ tự ghi id) ở 4 mốc thời điểm của một ví: đầu sổ, kế đầu sổ, cuối tới ranh giới kỳ, kế sau đó. */
+    /**
+     * Bút toán ở 4 mốc thời điểm của một ví: t1 đầu sổ, t3 cuối tới ranh giới kỳ, t2/t4 nhóm không khép kín đầu tiên
+     * sau t1/t3. Các nhóm khép kín ở giữa (tổng so_du_sau − so_du_truoc = 0) mở và đóng ở cùng số dư nên bỏ qua được;
+     * không có nhóm như vậy thì số dư ví hiện tại là số dư mở/đóng của chúng.
+     */
     private record MucChuoi(Map<Instant, List<long[]>> theoLuc, Instant t1, Instant t2, Instant t3, Instant t4) {
     }
 
@@ -158,10 +162,12 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                 ),
                 m2 AS (
                     SELECT m.*,
-                           (SELECT min(x.thoi_diem_ghi_nhan) FROM se214.giao_dich_vi x
-                            WHERE x.vi_id = m.vi_id AND x.trang_thai = 'thanh_cong' AND x.thoi_diem_ghi_nhan > m.t1) AS t2,
-                           (SELECT min(x.thoi_diem_ghi_nhan) FROM se214.giao_dich_vi x
-                            WHERE x.vi_id = m.vi_id AND x.trang_thai = 'thanh_cong' AND x.thoi_diem_ghi_nhan > m.t3) AS t4
+                           (SELECT min(y.luc) FROM (SELECT x.thoi_diem_ghi_nhan AS luc FROM se214.giao_dich_vi x
+                                WHERE x.vi_id = m.vi_id AND x.trang_thai = 'thanh_cong' AND x.thoi_diem_ghi_nhan > m.t1
+                                GROUP BY x.thoi_diem_ghi_nhan HAVING sum(x.so_du_sau - x.so_du_truoc) <> 0) y) AS t2,
+                           (SELECT min(y.luc) FROM (SELECT x.thoi_diem_ghi_nhan AS luc FROM se214.giao_dich_vi x
+                                WHERE x.vi_id = m.vi_id AND x.trang_thai = 'thanh_cong' AND x.thoi_diem_ghi_nhan > m.t3
+                                GROUP BY x.thoi_diem_ghi_nhan HAVING sum(x.so_du_sau - x.so_du_truoc) <> 0) y) AS t4
                     FROM m WHERE m.t1 IS NOT NULL
                 )
                 SELECT m2.vi_id, m2.t1, m2.t2, m2.t3, m2.t4, x.thoi_diem_ghi_nhan AS luc, x.so_du_truoc, x.so_du_sau
@@ -261,26 +267,59 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
                     p.tongNapTrongKyVnd(), p.tongHoanTrongKyVnd(), p.tongDieuChinhRongVnd(), p.tongMuaGoiTrongKyVnd(),
                     p.tongSoDuCuoiKyVnd(), p.tongThuCongVnd(), ts(p.taoLuc()), ts(p.hoanTatLuc()), p.nguonCongJson(),
                     p.nguonCongCsv());
-            for (SaiLech s : saiLech) {
-                jdbcTemplate.update("""
-                        INSERT INTO se214.sai_lech_doi_soat (
-                            id, phien_id, loai_sai_lech, giao_dich_vi_id, tai_khoan_id, yeu_cau_nap_id, ma_yeu_cau_nap,
-                            ma_thu_tien_cong, so_tien_cong_vnd, so_tien_noi_bo_vnd, chenh_lech_vnd, mo_ta)
-                        VALUES (?, ?, ?, ?, ?, (SELECT y.id FROM se214.yeu_cau_nap_vi y WHERE y.ma_yeu_cau_nap = ?),
-                                ?, ?, ?, ?, ?, ?)
-                        """,
-                        s.id(), p.id(), s.loaiSaiLech(), s.giaoDichViId(), s.taiKhoanId(), s.maYeuCauNap(),
-                        s.maYeuCauNap(), s.maThuTienCong(), s.soTienCongVnd(), s.soTienNoiBoVnd(), s.chenhLechVnd(),
-                        s.moTa());
-            }
-            if (p.nguoiChayId() != null) {
-                // UC-22: chỉ phiên thủ công có Admin thực hiện; V16 cho chay_doi_soat không cần tin/tài khoản mục tiêu.
-                jdbcTemplate.update("""
-                        INSERT INTO se214.nhat_ky_kiem_toan (id, nguoi_thuc_hien_id, hanh_dong, du_lieu_truoc_sau, ly_do, thoi_diem)
-                        VALUES (?, ?, 'chay_doi_soat', jsonb_build_object('phienDoiSoatId', ?::text, 'trangThai', ?::text), ?, ?)
-                        """, UUID.randomUUID(), p.nguoiChayId(), p.id(), p.trangThai(), p.ghiChu(), ts(p.taoLuc()));
-            }
+            chenSaiLech(p.id(), saiLech);
         });
+    }
+
+    @Override
+    public boolean hoanTat(PhienDoiSoat p, List<SaiLech> saiLech) {
+        return Boolean.TRUE.equals(ghi.execute(status -> {
+            List<String> tt = jdbcTemplate.queryForList(
+                    "SELECT trang_thai_xu_ly FROM se214.phien_doi_soat WHERE id = ? FOR UPDATE", String.class, p.id());
+            if (!List.of("dang_chay").equals(tt)) {
+                return false;
+            }
+            jdbcTemplate.update("""
+                    UPDATE se214.phien_doi_soat SET ma_nguon_cong = ?, la_mo_phong = ?, trang_thai_xu_ly = ?, moc_chot = ?,
+                        trang_thai = ?, trang_thai_nguon_cong = ?, ly_do_thieu_nguon = ?, checksum_nguon_cong = ?,
+                        tong_so_du_dau_ky_vnd = ?, tong_nap_trong_ky_vnd = ?, tong_hoan_trong_ky_vnd = ?,
+                        tong_dieu_chinh_rong_vnd = ?, tong_mua_goi_trong_ky_vnd = ?, tong_so_du_cuoi_ky_vnd = ?,
+                        tong_thu_cong_vnd = ?, hoan_tat_luc = ?, nguon_cong_json = ?, nguon_cong_csv = ?
+                    WHERE id = ?
+                    """,
+                    p.maNguonCong(), p.laMoPhong(), p.trangThaiXuLy(), ts(p.mocChot()), p.trangThai(),
+                    p.trangThaiNguonCong(), p.lyDoThieuNguon(), p.checksumNguonCong(), p.tongSoDuDauKyVnd(),
+                    p.tongNapTrongKyVnd(), p.tongHoanTrongKyVnd(), p.tongDieuChinhRongVnd(), p.tongMuaGoiTrongKyVnd(),
+                    p.tongSoDuCuoiKyVnd(), p.tongThuCongVnd(), ts(p.hoanTatLuc()), p.nguonCongJson(), p.nguonCongCsv(),
+                    p.id());
+            chenSaiLech(p.id(), saiLech);
+            // UC-22: audit phiên thủ công của Admin; V16 cho chay_doi_soat không cần tin/tài khoản mục tiêu.
+            jdbcTemplate.update("""
+                    INSERT INTO se214.nhat_ky_kiem_toan (id, nguoi_thuc_hien_id, hanh_dong, du_lieu_truoc_sau, ly_do, thoi_diem)
+                    VALUES (?, ?, 'chay_doi_soat', jsonb_build_object('phienDoiSoatId', ?::text, 'trangThai', ?::text), ?, ?)
+                    """, UUID.randomUUID(), p.nguoiChayId(), p.id(), p.trangThai(), p.ghiChu(), ts(p.hoanTatLuc()));
+            return true;
+        }));
+    }
+
+    @Override
+    public void huyDatCho(UUID phienId) {
+        jdbcTemplate.update("DELETE FROM se214.phien_doi_soat WHERE id = ? AND trang_thai_xu_ly = 'dang_chay'", phienId);
+    }
+
+    private void chenSaiLech(UUID phienId, List<SaiLech> saiLech) {
+        for (SaiLech s : saiLech) {
+            jdbcTemplate.update("""
+                    INSERT INTO se214.sai_lech_doi_soat (
+                        id, phien_id, loai_sai_lech, giao_dich_vi_id, tai_khoan_id, yeu_cau_nap_id, ma_yeu_cau_nap,
+                        ma_thu_tien_cong, so_tien_cong_vnd, so_tien_noi_bo_vnd, chenh_lech_vnd, mo_ta)
+                    VALUES (?, ?, ?, ?, ?, (SELECT y.id FROM se214.yeu_cau_nap_vi y WHERE y.ma_yeu_cau_nap = ?),
+                            ?, ?, ?, ?, ?, ?)
+                    """,
+                    s.id(), phienId, s.loaiSaiLech(), s.giaoDichViId(), s.taiKhoanId(), s.maYeuCauNap(),
+                    s.maYeuCauNap(), s.maThuTienCong(), s.soTienCongVnd(), s.soTienNoiBoVnd(), s.chenhLechVnd(),
+                    s.moTa());
+        }
     }
 
     @Override

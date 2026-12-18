@@ -140,6 +140,22 @@ class DoiSoatApiTests {
                 .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
     }
 
+    @Test
+    @DisplayName("Review #64 lần 4 (3): ghiChu chứa NUL ở đầu/giữa/cuối trả 400, không tạo phiên")
+    void ghiChuChuaNulTra400() throws Exception {
+        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        int i = 0;
+        for (String ghiChu : List.of("\\u0000abc", "abc\\u0000def", "abc\\u0000")) {
+            mockMvc.perform(ghi(admin, "ds-nul-khoa-" + i++,
+                            "{\"tuNgay\":\"2026-12-14\",\"denNgay\":\"2026-12-14\",\"ghiChu\":\"" + ghiChu + "\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        }
+        mockMvc.perform(get("/api/admin/reconciliations").cookie(phien(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tongSo").value(0));
+    }
+
     private MockHttpServletRequestBuilder ghi(Fixture nguoiGoi, String key, String body) {
         String csrf = sessionLifecycleAdapter.issueSessionCsrfToken(nguoiGoi.cookie());
         return post("/api/admin/reconciliations/run")
