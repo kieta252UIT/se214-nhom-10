@@ -26,6 +26,7 @@ import com.realestates.backend.config.AuthSessionCookieConfig;
 import com.realestates.backend.exception.GlobalApiExceptionHandler;
 import com.realestates.backend.wallet.application.NapViApplicationService;
 import com.realestates.backend.wallet.application.payment.ThongBaoCallbackTho;
+import com.realestates.backend.wallet.domain.YeuCauNapVi;
 import com.realestates.backend.wallet.exception.WalletPackageExceptionHandler;
 import com.realestates.backend.wallet.infrastructure.InMemoryGiaoDichViRepository;
 import com.realestates.backend.wallet.infrastructure.InMemoryViDienTuRepository;
@@ -177,13 +178,75 @@ class NapViControllerMockMvcTest {
     }
 
     @Test
+    void tatCongVanPhatLaiYeuCauDaThanhToan() throws Exception {
+        JsonNode dau = doc(tao(INTENT, "10000").andExpect(status().isCreated()));
+        gui(gateway.taoCallbackGiaLap(dau.path("maYeuCauNap").stringValue(), KichBanGiaLapCallback.DUNG_HAN))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.hanhDong").value("CONG_VI_MOT_LAN"));
+        configureMvc(new NapViApplicationService(permissions, accounts, wallets, ledger, deposits,
+                new CongThanhToanChuaCauHinhAdapter(paymentProperties, clock), null, clock));
+
+        tao(INTENT, "10000").andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(dau.path("id").stringValue()))
+                .andExpect(jsonPath("$.trangThai").value("thanh_cong"));
+        tao(INTENT, "20000").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.maLoi").value("XUNG_DOT_MA_Y_DINH"));
+        tao(INTENT + "-moi", "10000").andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.maLoi").value("CONG_THANH_TOAN_CHUA_CAU_HINH"));
+
+        var wallet = wallets.findByTaiKhoanId(owner).orElseThrow();
+        assertThat(wallets.findById(wallet.id()).orElseThrow().soDuVnd()).isEqualByComparingTo("10000");
+        assertThat(ledger.findByViId(wallet.id())).hasSize(1);
+        assertThat(deposits.danhSach(owner, null, 0, 20).tongSo()).isEqualTo(1);
+    }
+
+    @Test
+    void phatLaiPhucHoiUrlThanhToanBiThieu() throws Exception {
+        JsonNode dau = doc(tao(INTENT, "10000").andExpect(status().isCreated()));
+        UUID id = UUID.fromString(dau.path("id").stringValue());
+        xoaUrlThanhToan(id);
+
+        tao(INTENT, "10000").andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.maPhienCong").value(dau.path("maPhienCong").stringValue()))
+                .andExpect(jsonPath("$.urlThanhToan").value(dau.path("urlThanhToan").stringValue()));
+        assertThat(deposits.findByIdForUpdate(id).orElseThrow().phien().urlThanhToan())
+                .isEqualTo(dau.path("urlThanhToan").stringValue());
+        assertThat(deposits.danhSach(owner, null, 0, 20).tongSo()).isEqualTo(1);
+        assertThat(ledger.findByViId(wallets.findByTaiKhoanId(owner).orElseThrow().id())).isEmpty();
+        verify(gateway, times(2)).taoHoacTraCuuPhienThanhToan(any());
+    }
+
+    @Test
+    void phienHetHanKhongMoLaiKhiThieuUrl() throws Exception {
+        UUID id = UUID.fromString(doc(tao(INTENT, "10000").andExpect(status().isCreated())).path("id").stringValue());
+        xoaUrlThanhToan(id);
+        configureMvc(new NapViApplicationService(permissions, accounts, wallets, ledger, deposits, gateway, null,
+                Clock.fixed(now.plusSeconds(301), ZoneOffset.UTC)));
+
+        tao(INTENT, "10000").andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.urlThanhToan").doesNotExist());
+        verify(gateway, times(1)).taoHoacTraCuuPhienThanhToan(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{", ""})
+    void bodyHongHoacRongVanKiemPhienVaQuyenTruoc(String body) throws Exception {
+        guiKhach(body).andExpect(status().isUnauthorized());
+        UUID qtv = UUID.randomUUID();
+        accounts.save(TaiKhoan.khoiPhucTuLuuTru(qtv, UUID.randomUUID(), qtv + "@wallet.test", "Nhân sự",
+                "0901234567", VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG, true, 0L, "san_sang",
+                null, now, now, now));
+        yeuCauKhongKhoa(phienCho(qtv), body).andExpect(status().isForbidden());
+        mvc.perform(yeuCauTaoVoiBody(body).header("Idempotency-Key", INTENT)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        verify(gateway, times(0)).taoHoacTraCuuPhienThanhToan(any());
+        assertThat(deposits.danhSach(owner, null, 0, 20).tongSo()).isZero();
+        assertThat(wallets.findByTaiKhoanId(owner)).isEmpty();
+    }
+
+    @Test
     void khachVaSaiVaiTroNhan401Hoac403TruocKhiKiemBody() throws Exception {
-        String csrfKhach = permissions.phatHanhHoacTaiSuDungCsrfToken(null, null).csrfToken();
-        mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content("[]")
-                        .header(HttpHeaders.ORIGIN, ORIGIN)
-                        .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfKhach)
-                        .cookie(new Cookie(CSRF_COOKIE, csrfKhach)))
-                .andExpect(status().isUnauthorized());
+        guiKhach("[]").andExpect(status().isUnauthorized());
 
         for (VaiTroTaiKhoan vaiTro : List.of(VaiTroTaiKhoan.QUAN_TRI_VIEN, VaiTroTaiKhoan.KIEM_DUYET_VIEN)) {
             UUID id = UUID.randomUUID();
@@ -216,7 +279,9 @@ class NapViControllerMockMvcTest {
             "{\"soTienVnd\":10000,\"chuId\":\"00000000-0000-0000-0000-000000000001\"}",
             "{\"soTienVnd\":10000,\"ghiChu\":\"ngoài hợp đồng\"}",
             "{\"soTienVnd\":10000,\"urlQuayLaiHienThi\":42}",
-            "{\"soTienVnd\":10000,\"urlQuayLaiHienThi\":\"https://localhost/vi\\u0000\"}"
+            "{\"soTienVnd\":10000,\"urlQuayLaiHienThi\":\"https://localhost/vi\\u0000\"}",
+            "{\"soTienVnd\":10000,\"urlQuayLaiHienThi\":\"\\u0000https://localhost/vi\"}",
+            "{\"soTienVnd\":10000,\"urlQuayLaiHienThi\":\"https://local\\u0000host/vi\"}"
     })
     void tuChoiBodyKhongPhaiObjectTruongBiCamTruongLaVaNul(String body) throws Exception {
         mvc.perform(yeuCauTaoVoiBody(body).header("Idempotency-Key", INTENT)).andExpect(status().isBadRequest())
@@ -226,7 +291,7 @@ class NapViControllerMockMvcTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"deposit\u0000intent", "deposit\u0085intent", "\u2003\u00a0\u0085\u2003", "\u2003ngan\u00a0"})
+    @ValueSource(strings = {"deposit\u0000intent", "deposit\u0085intent", "\u2003\u00a0\u0085\u2003", "\u2003\u2003\u2003\u2003\u2003\u2003\u2003\u2003\u2003", "\u2003ngan\u00a0"})
     void idempotencyKeyCoNulHoacKhoangTrangUnicodeTra400(String key) throws Exception {
         tao(key, "10000").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
@@ -283,6 +348,22 @@ class NapViControllerMockMvcTest {
         sessions.save(PhienXacThuc.taoPhienMoi(UUID.randomUUID(), id, lifecycle.hashSessionCookie(cookie), 0L,
                 now, UUID.randomUUID(), new byte[]{1}, new byte[]{2}, now.plusSeconds(3600), "v1"));
         return cookie;
+    }
+
+    private ResultActions guiKhach(String body) throws Exception {
+        String csrfKhach = permissions.phatHanhHoacTaiSuDungCsrfToken(null, null).csrfToken();
+        return mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body)
+                .header(HttpHeaders.ORIGIN, ORIGIN)
+                .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfKhach)
+                .cookie(new Cookie(CSRF_COOKIE, csrfKhach)));
+    }
+
+    private void xoaUrlThanhToan(UUID id) {
+        YeuCauNapVi y = deposits.findByIdForUpdate(id).orElseThrow();
+        YeuCauNapVi.Phien p = y.phien();
+        assertThat(p.maPhienCong()).isNotNull();
+        deposits.capNhat(y.voiPhien(
+                new YeuCauNapVi.Phien(p.maNhaCungCap(), p.maPhienCong(), null, p.laMoPhong(), p.nhanHienThi()), null));
     }
 
     private String phienCho(UUID id) {

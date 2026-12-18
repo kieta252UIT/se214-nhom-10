@@ -143,16 +143,12 @@ public class NapViApplicationService {
                 + (urlQuayLai == null ? "" : urlQuayLai.length() + ":" + urlQuayLai));
 
         ThongTinNhaCungCapCong nhaCungCap = cong.thongTinNhaCungCap();
-        if (!cong.daCauHinh()) {
-            // Fail-closed: từ chối trước TX1 để không tạo ví hay yêu cầu nạp không bao giờ thanh toán được.
-            throw CongThanhToanKhongKhaDungException.chuaCauHinh(nhaCungCap.ghiChuTrangThaiOpen01());
-        }
         DatYeuCau dat = yeuCau.thucThiTrongKhoa(() -> quyen.thucThiGhiCoKiemLaiQuyenTrongTransaction(
                 cookie, ThaoTacNghiepVu.TAO_YEU_CAU_NAP_VI, null, null, payload,
                 principal -> datYeuCau(principal.getTaiKhoanId(), key, bam, soTien, urlQuayLai, nhaCungCap)));
         YeuCauNapVi hienTai = dat.yeuCau();
-        if (hienTai.dangCho() && hienTai.phien().maPhienCong() == null) {
-            taoPhienNeuCan(hienTai.id(), nhaCungCap.maNhaCungCap());
+        if (hienTai.dangCho() && !coPhienDayDu(hienTai)) {
+            taoPhienNeuCan(hienTai.id(), nhaCungCap);
         }
         return new KetQuaTaoNap(docChiTiet(hienTai.taiKhoanId(), hienTai.id()), dat.taoMoi());
     }
@@ -207,10 +203,10 @@ public class NapViApplicationService {
     }
 
     private DatYeuCau datYeuCau(
-            UUID taiKhoanId, String key, String bam, long soTien, String urlQuayLai, ThongTinNhaCungCapCong cong
+            UUID taiKhoanId, String key, String bam, long soTien, String urlQuayLai, ThongTinNhaCungCapCong nhaCungCap
     ) {
-        UUID viId = vi.createIfAbsent(taiKhoanId).id();
-        var cu = yeuCau.findByViIdAndMaYDinh(viId, key);
+        // Replay đọc yêu cầu đã lưu trước, nên cổng tắt vẫn trả lại được yêu cầu đã hoàn tất.
+        var cu = vi.findByTaiKhoanId(taiKhoanId).flatMap(v -> yeuCau.findByViIdAndMaYDinh(v.id(), key));
         if (cu.isPresent()) {
             YeuCauNapVi y = cu.get();
             if (!y.duLieuBam().equals(bam)) {
@@ -219,29 +215,47 @@ public class NapViApplicationService {
             }
             return new DatYeuCau(y, false);
         }
+        if (!cong.daCauHinh()) {
+            // Fail-closed: không tạo ví hay yêu cầu nạp không bao giờ thanh toán được.
+            throw chuaCauHinh(nhaCungCap);
+        }
 
+        UUID viId = vi.createIfAbsent(taiKhoanId).id();
         UUID id = UUID.randomUUID();
         Instant now = bayGio();
-        String nhan = cong.laMoPhong() ? cong.nhanMoPhong() : cong.tenHienThi();
+        String nhan = nhaCungCap.laMoPhong() ? nhaCungCap.nhanMoPhong() : nhaCungCap.tenHienThi();
         YeuCauNapVi moi = new YeuCauNapVi(id, viId, taiKhoanId, "NAP_" + id, key, bam, urlQuayLai,
                 soTien, DON_VI_TIEN_TE_CHUAN, now, now.plus(HAN_THANH_TOAN),
-                new YeuCauNapVi.Phien(cong.maNhaCungCap(), null, null, cong.laMoPhong(), nhan),
+                new YeuCauNapVi.Phien(nhaCungCap.maNhaCungCap(), null, null, nhaCungCap.laMoPhong(), nhan),
                 YeuCauNapVi.KetQua.trangThai(TRANG_THAI_CHO_THANH_TOAN, null), null, null);
         yeuCau.them(moi);
         return new DatYeuCau(moi, true);
     }
 
-    private void taoPhienNeuCan(UUID id, String maNhaCungCap) {
+    private static boolean coPhienDayDu(YeuCauNapVi y) {
+        String url = y.phien().urlThanhToan();
+        return y.phien().maPhienCong() != null && url != null && !url.isBlank();
+    }
+
+    private CongThanhToanKhongKhaDungException chuaCauHinh(ThongTinNhaCungCapCong nhaCungCap) {
+        return CongThanhToanKhongKhaDungException.chuaCauHinh(nhaCungCap.ghiChuTrangThaiOpen01());
+    }
+
+    /** Tạo phiên, hoặc phục hồi liên kết thanh toán bị thiếu, cho yêu cầu còn chờ và còn hạn. */
+    private void taoPhienNeuCan(UUID id, ThongTinNhaCungCapCong nhaCungCap) {
         YeuCauNapVi dat = trongGiaoDich(() -> {
             YeuCauNapVi y = yeuCau.findByIdForUpdate(id).orElseThrow(NapViException::khongTimThay);
-            if (!y.dangCho() || y.phien().maPhienCong() != null) {
+            if (!y.dangCho() || coPhienDayDu(y)) {
                 return null;
             }
             Instant now = bayGio();
             if (!y.hanThanhToan().isAfter(now)) {
                 return null;
             }
-            if (!maNhaCungCap.equals(y.phien().maNhaCungCap())) {
+            if (!cong.daCauHinh()) {
+                throw chuaCauHinh(nhaCungCap);
+            }
+            if (!nhaCungCap.maNhaCungCap().equals(y.phien().maNhaCungCap())) {
                 throw CongThanhToanKhongKhaDungException.tamGianDoan("Cổng thanh toán của yêu cầu nạp đang tạm gián đoạn.");
             }
             if (y.giuCho() != null && y.giuCho().denLuc().isAfter(now)) {
@@ -281,6 +295,13 @@ public class NapViApplicationService {
                 || BigDecimal.valueOf(y.soTienVnd()).compareTo(phien.soTienVnd()) != 0
                 || !y.hanThanhToan().equals(phien.hanThanhToan()) || phien.laMoPhong() != y.phien().laMoPhong()) {
             throw CongThanhToanKhongKhaDungException.tamGianDoan("Cổng trả về phiên thanh toán không khớp yêu cầu nạp.");
+        }
+        if (y.phien().maPhienCong() != null && !y.phien().maPhienCong().equals(phien.maPhienCong())) {
+            throw CongThanhToanKhongKhaDungException.tamGianDoan("Cổng trả về mã phiên khác phiên đã lưu.");
+        }
+        if (phien.urlThanhToan() == null || phien.urlThanhToan().isBlank()) {
+            throw CongThanhToanKhongKhaDungException.tamGianDoan(
+                    "Cổng chưa trả liên kết thanh toán. Vui lòng thử lại cùng mã ý định.");
         }
         String nhan = phien.nhanHienThi() == null || phien.nhanHienThi().isBlank()
                 ? y.phien().nhanHienThi() : phien.nhanHienThi();

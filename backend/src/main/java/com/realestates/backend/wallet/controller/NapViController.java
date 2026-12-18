@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -58,18 +59,25 @@ public class NapViController {
     public ResponseEntity<YeuCauNapViResponse> taoYeuCau(
             HttpServletRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String maYDinh,
-            @RequestBody JsonNode body
+            @RequestBody(required = false) byte[] body
     ) {
-        // Service kiểm phiên và quyền trước rồi mới đọc body, nên khách hoặc sai vai trò nhận 401/403 trước 400.
+        // Nhận byte thô để Spring không parse JSON trước: service kiểm phiên và quyền rồi mới đọc body,
+        // nên khách hoặc sai vai trò nhận 401/403 kể cả khi body rỗng hay hỏng.
         var kq = napVi.taoYeuCau(docCookie(request), maYDinh, () -> docDoiTuong(body));
         return phanHoi(kq.taoMoi() ? HttpStatus.CREATED : HttpStatus.OK, kq.yeuCau());
     }
 
-    private static Map<String, Object> docDoiTuong(JsonNode body) {
-        if (body == null || !body.isObject()) {
-            throw NapViException.duLieuKhongHopLe("Nội dung yêu cầu phải là một đối tượng JSON.");
+    private static Map<String, Object> docDoiTuong(byte[] body) {
+        JsonNode goc;
+        try {
+            goc = body == null || body.length == 0 ? null : JSON.readTree(body);
+        } catch (JacksonException ex) {
+            goc = null;
         }
-        return JSON.convertValue(body, KIEU_DOI_TUONG);
+        if (goc == null || !goc.isObject()) {
+            throw NapViException.duLieuKhongHopLe("Nội dung yêu cầu phải là một đối tượng JSON hợp lệ.");
+        }
+        return JSON.convertValue(goc, KIEU_DOI_TUONG);
     }
 
     @GetMapping("/me/wallet/deposits")
