@@ -111,6 +111,10 @@ class DieuChinhViApiTests {
         mockMvc.perform(ghi(post(url), admin, "k-khoa-3", "{\"chieuBienDong\":\"cong\",\"soTienVnd\":1000}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        mockMvc.perform(ghi(post(url), admin, "k-khoa-nul",
+                        "{\"chieuBienDong\":\"cong\",\"soTienVnd\":1000,\"lyDo\":\"Lý do\\u0000thử\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
         mockMvc.perform(ghi(post(url), kdv, "k-khoa-4", cong))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.maLoi").value("KHONG_DU_QUYEN"));

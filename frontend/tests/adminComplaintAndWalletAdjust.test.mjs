@@ -1068,30 +1068,28 @@ describe("PR #62 — DieuChinhViModal: lưu bền khóa ngoài modal, an toàn s
     );
   });
 
-  it("Đồng bộ PR #57 (1): kiểm tra trần soTienVnd tối đa 1.000 tỷ VNĐ ở phía giao diện", () => {
-    assert.equal(MAX_WALLET_ADJUST_VND, 1_000_000_000_000);
+  it("Đồng bộ PR #57 (1): soTienVnd không có trần nghiệp vụ, chỉ chặn số JavaScript không biểu diễn chính xác", () => {
+    assert.equal(MAX_WALLET_ADJUST_VND, Number.MAX_SAFE_INTEGER);
 
-    // Hợp lệ tại biên dưới và biên trên (cả số thường lẫn có dấu chấm ngăn cách nghìn)
     const minOk = validateWalletAdjustAmount("1");
     assert.equal(minOk.ok, true);
     if (minOk.ok) assert.equal(minOk.value, 1);
 
-    const maxPlainOk = validateWalletAdjustAmount("1000000000000");
-    assert.equal(maxPlainOk.ok, true);
-    if (maxPlainOk.ok) assert.equal(maxPlainOk.value, 1_000_000_000_000);
+    const over1000Ty = validateWalletAdjustAmount("1.000.000.000.001");
+    assert.equal(over1000Ty.ok, true);
+    if (over1000Ty.ok) assert.equal(over1000Ty.value, 1_000_000_000_001);
 
-    const maxGroupedOk = validateWalletAdjustAmount("1.000.000.000.000");
-    assert.equal(maxGroupedOk.ok, true);
-    if (maxGroupedOk.ok) assert.equal(maxGroupedOk.value, 1_000_000_000_000);
+    const maxOk = validateWalletAdjustAmount("9007199254740991");
+    assert.equal(maxOk.ok, true);
+    if (maxOk.ok) assert.equal(maxOk.value, Number.MAX_SAFE_INTEGER);
 
-    // Vượt trần 1.000 tỷ (1.000.000.000.001) và số quá lớn vượt MAX_SAFE_INTEGER -> chặn kèm thông báo trần
-    const overMax = validateWalletAdjustAmount("1000000000001");
+    const overMax = validateWalletAdjustAmount("9007199254740992");
     assert.equal(overMax.ok, false);
-    if (!overMax.ok) assert.match(overMax.error, /1\.000\.000\.000\.000|1\.000 tỷ/);
+    if (!overMax.ok) assert.match(overMax.error, /9\.007\.199\.254\.740\.991/);
 
     const huge = validateWalletAdjustAmount("99999999999999999999999");
     assert.equal(huge.ok, false);
-    if (!huge.ok) assert.match(huge.error, /1\.000\.000\.000\.000|1\.000 tỷ/);
+    if (!huge.ok) assert.match(huge.error, /9\.007\.199\.254\.740\.991/);
 
     // 0, âm, thập phân, chuỗi rỗng -> chặn
     assert.equal(validateWalletAdjustAmount("0").ok, false);

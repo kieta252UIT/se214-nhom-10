@@ -159,7 +159,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-cu', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(13);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(14);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -237,7 +237,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-6df', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(13);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(14);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -346,7 +346,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until, lease_token) "
                 + "VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-7e4', CURRENT_TIMESTAMP, 'token-7e4')");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(9);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(10);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success")).isEqualTo(1);
@@ -1122,13 +1122,13 @@ class FlywayMigrationTests {
     }
 
     @Test
-    @DisplayName("S3-03: nâng từ V13 có ví và bút toán lên V15, giữ số dư/sổ và cấp quyền runtime bảng tài chính")
+    @DisplayName("S3-03: nâng từ V13 có ví và bút toán lên bản mới nhất, giữ số dư/sổ và cấp quyền runtime bảng tài chính")
     void nangTuV13GiuViSoGiaoDichVaCapQuyenBangTaiChinh() throws Exception {
         db.resetSchema();
         try (var files = Files.list(Path.of("src/main/resources/db/migration"))) {
             for (Path file : files.toList()) {
                 String name = file.getFileName().toString();
-                int version = Integer.parseInt(name.substring(1, name.indexOf("__")));
+                int version = Integer.parseInt(name.substring(1, name.indexOf("__")).split("_")[0]);
                 if (version <= 13) copyMigration(name);
             }
         }
@@ -1137,13 +1137,13 @@ class FlywayMigrationTests {
         UUID vi = createWallet(chu, 100000);
         UUID napCu = createLedgerEntry(vi, 100000);
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(5);
 
         assertThat(count("SELECT count(*) FROM se214.vi_dien_tu WHERE id='" + vi + "' AND so_du_vnd=100000"))
                 .isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.giao_dich_vi WHERE id='" + napCu + "'")).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version IN ('14','15','16','17') AND success"))
-                .isEqualTo(4);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version IN ('14','15','16','16.1','17') AND success"))
+                .isEqualTo(5);
         ensureRuntimeRole();
         applyRuntimeGrants();
         assertThat(count("""
@@ -1160,6 +1160,25 @@ class FlywayMigrationTests {
                 """)).isEqualTo(8);
         assertThat(db.flyway().migrate().migrationsExecuted).isZero();
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
+    }
+
+    @Test
+    @DisplayName("TS3-007: V16.1 tính lại cờ quá hạn cho yêu cầu nạp đã thanh toán đúng hạn ở V14")
+    void tinhLaiCoQuaHanKhiNangTuV14() throws Exception {
+        db.resetSchema();
+        Flyway.configure().configuration(db.flyway().getConfiguration()).target("14").load().migrate();
+        UUID vi = createWallet(createAccount(), 0);
+        execute("""
+                INSERT INTO se214.yeu_cau_nap_vi(id,vi_id,ma_yeu_cau_nap,ma_y_dinh,du_lieu_bam,ma_nha_cung_cap,
+                    la_mo_phong,so_tien_vnd,tao_luc,han_thanh_toan,thoi_diem_thanh_toan_tai_cong)
+                VALUES ('%s','%s','NAP-V14','y-14','bam','MO_PHONG',true,10000,
+                    '2026-12-15T10:00:00Z','2026-12-15T10:05:00Z','2026-12-15T10:05:00Z')
+                """.formatted(UUID.randomUUID(), vi));
+        String quaHanSql = "SELECT thanh_toan_qua_han::text FROM se214.yeu_cau_nap_vi WHERE ma_yeu_cau_nap='NAP-V14'";
+        assertThat(queryString(quaHanSql)).isEqualTo("true");
+
+        Flyway.configure().configuration(db.flyway().getConfiguration()).target("16.1").load().migrate();
+        assertThat(queryString(quaHanSql)).isEqualTo("false");
     }
 
     @Test
@@ -1182,6 +1201,14 @@ class FlywayMigrationTests {
         reject("23514", napSql.formatted(UUID.randomUUID(), vi, "NAP-2", "y-2", 15000, "2026-12-15T10:05:00Z"));
         reject("23514", napSql.formatted(UUID.randomUUID(), vi, "NAP-3", "y-3", 20000, "2026-12-15T10:06:00Z"));
         reject("23505", napSql.formatted(UUID.randomUUID(), vi, "NAP-4", "y-1", 20000, "2026-12-15T10:05:00Z"));
+
+        // TS3-007: thanh toán đúng mốc han_thanh_toan vẫn trong hạn, sau mốc một giây mới là quá hạn.
+        String thanhToanSql = "UPDATE se214.yeu_cau_nap_vi SET thoi_diem_thanh_toan_tai_cong='%s' WHERE ma_yeu_cau_nap='NAP-1'";
+        String quaHanSql = "SELECT thanh_toan_qua_han::text FROM se214.yeu_cau_nap_vi WHERE ma_yeu_cau_nap='NAP-1'";
+        execute(thanhToanSql.formatted("2026-12-15T10:05:00Z"));
+        assertThat(queryString(quaHanSql)).isEqualTo("false");
+        execute(thanhToanSql.formatted("2026-12-15T10:05:01Z"));
+        assertThat(queryString(quaHanSql)).isEqualTo("true");
 
         // AC-12.1: chỉ chủ giao dịch gửi; tối đa một phiếu chờ mỗi giao dịch gốc.
         String phieuSql = """

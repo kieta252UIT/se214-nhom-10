@@ -26,6 +26,7 @@ public enum ThaoTacNghiepVu {
     GUI_BAO_CAO_VI_PHAM(false, false),
     XEM_THONG_BAO_CUA_TOI(false, false),
     XEM_VI_VA_SO_GIAO_DICH(false, false),
+    KHIEU_NAI_GIAO_DICH(false, false),
     XEM_BAO_GIA_GOI_DAY_TIN(false, true),
     KICH_HOAT_GOI_DAY_TIN(false, true),
 
@@ -41,6 +42,7 @@ public enum ThaoTacNghiepVu {
     MO_KHOA_TAI_KHOAN_CO_CAN_CU(false, false),
     // Sprint 3 (S3-08, UC-24): Admin điều chỉnh số dư ví và xem lịch sử điều chỉnh
     DIEU_CHINH_VI_QUAN_TRI(false, false),
+    GIAI_QUYET_KHIEU_NAI(false, false),
     // Sprint 3 (S3-10, UC-22): Admin chạy, xem và xuất phiên đối soát giao dịch
     DOI_SOAT_GIAO_DICH_QUAN_TRI(false, false);
 
