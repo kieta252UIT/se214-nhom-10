@@ -1,0 +1,121 @@
+package com.realestates.backend.security;
+
+import static com.realestates.backend.security.BaoMatApiSupport.NguoiGoi.KIEM_DUYET_VIEN;
+import static com.realestates.backend.security.BaoMatApiSupport.NguoiGoi.QUAN_TRI_VIEN;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.realestates.backend.admin.application.YeuCauKhoaService;
+import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+class PhanQuyenApiTests extends BaoMatInMemorySupport {
+
+    @Autowired private RequestMappingHandlerMapping requestMappingHandlerMapping;
+    @Autowired private YeuCauKhoaService yeuCauKhoa;
+
+    enum Api {
+        HANG_CHO_TIN("GET /api/moderation/listings", KIEM_DUYET_VIEN),
+        CHI_TIET_TIN("GET /api/moderation/listings/{listingId}", KIEM_DUYET_VIEN),
+        DUYET_TIN("POST /api/moderation/listings/{listingId}/decision", KIEM_DUYET_VIEN),
+        HANG_CHO_BAO_CAO("GET /api/moderation/reports", KIEM_DUYET_VIEN),
+        CHI_TIET_BAO_CAO("GET /api/moderation/reports/{reportId}", KIEM_DUYET_VIEN),
+        ANH_TRONG_BAO_CAO("GET /api/moderation/reports/{reportId}/images/{imageId}/content", KIEM_DUYET_VIEN),
+        DUYET_BAO_CAO("POST /api/moderation/reports/{reportId}/decision", KIEM_DUYET_VIEN),
+        DE_XUAT_KHOA("POST /api/moderation/lock-requests", KIEM_DUYET_VIEN),
+        TAI_KHOAN("GET /api/admin/accounts", QUAN_TRI_VIEN),
+        SUA_TAI_KHOAN("PATCH /api/admin/accounts/{accountId}", QUAN_TRI_VIEN),
+        MO_KHOA("POST /api/admin/accounts/{accountId}/unlock", QUAN_TRI_VIEN),
+        PHIEU_KHOA("GET /api/admin/lock-requests", QUAN_TRI_VIEN),
+        DUYET_PHIEU("POST /api/admin/lock-requests/{requestId}/decision", QUAN_TRI_VIEN),
+        LICH_SU_VI("GET /api/admin/wallets/{accountId}/adjustments", QUAN_TRI_VIEN),
+        DIEU_CHINH_VI("POST /api/admin/wallets/{accountId}/adjustments", QUAN_TRI_VIEN);
+
+        final String mapping;
+        final String url;
+        final NguoiGoi choPhep;
+
+        Api(String mapping, NguoiGoi choPhep) {
+            this.mapping = mapping;
+            this.url = mapping.substring(mapping.indexOf(' ') + 1);
+            this.choPhep = choPhep;
+        }
+
+        @Override public String toString() {
+            return mapping;
+        }
+    }
+
+    @Test
+    void maTranKhopTatCaMappingKiemDuyetVaQuanTri() {
+        var thucTe = requestMappingHandlerMapping.getHandlerMethods().keySet().stream()
+                .flatMap(info -> info.getPatternValues().stream()
+                        .filter(url -> url.startsWith("/api/moderation/") || url.startsWith("/api/admin/"))
+                        .flatMap(url -> info.getMethodsCondition().getMethods().stream().map(m -> m + " " + url)))
+                .toList();
+        assertThat(thucTe).containsExactlyInAnyOrderElementsOf(Arrays.stream(Api.values()).map(a -> a.mapping).toList());
+    }
+
+    static Stream<Arguments> maTran() {
+        // InMemoryKiemDuyetRepository chỉ trả rỗng. Hai hàng này dùng tin thật ở BaoMatTinPostgreSqlTests.
+        return Arrays.stream(Api.values())
+                .filter(api -> api != Api.CHI_TIET_TIN && api != Api.DUYET_TIN)
+                .flatMap(api -> Arrays.stream(NguoiGoi.values()).map(nguoi -> Arguments.of(api, nguoi)));
+    }
+
+    @ParameterizedTest(name = "{0} — {1}")
+    @MethodSource("maTran")
+    void chiDungVaiTroMoiThucHienDuoc(Api api, NguoiGoi nguoi) throws Exception {
+        String raw = nguoi == NguoiGoi.KHACH ? null : taoPhien(nguoi.vaiTro).raw();
+        if (api == Api.ANH_TRONG_BAO_CAO) {
+            // Q37 che sự tồn tại của ảnh bằng 404 kể cả với khách.
+            docAnh(taoBaoCao().urlAnhTin(), raw, nguoi == api.choPhep);
+            return;
+        }
+        MockHttpServletRequestBuilder request = switch (api) {
+            case HANG_CHO_TIN, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA -> voiPhien(get(api.url), raw);
+            case CHI_TIET_BAO_CAO -> voiPhien(get(api.url, taoBaoCao().id()), raw);
+            case DUYET_BAO_CAO -> {
+                var bc = taoBaoCao();
+                yield ghiJson(post(api.url, bc.id()), raw, bc.quyetDinh("bac_bo")).header(HttpHeaders.IF_MATCH, "\"0\"");
+            }
+            case DE_XUAT_KHOA -> ghiJson(post(api.url), raw, deXuatKhoa(taoPhien(VaiTroTaiKhoan.NGUOI_DUNG), 3));
+            case SUA_TAI_KHOAN -> ghiJson(patch(api.url, nguoiDungMoi()), raw, Map.of("hoTen", "Tên mới"));
+            case MO_KHOA -> {
+                UUID id = nguoiDungMoi();
+                quyen.khoaTaiKhoanNguyenTu(id, Instant.now());
+                yield ghiJson(post(api.url, id), raw, Map.of("lyDo", "Chấp thuận kháng cáo", "canCuEmail", "Thư xác minh"));
+            }
+            case DUYET_PHIEU -> {
+                var kdv = taoPhien(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+                var phieu = yeuCauKhoa.taoYeuCauKhoa(kdv.raw(), UUID.randomUUID().toString(),
+                        deXuatKhoa(taoPhien(VaiTroTaiKhoan.NGUOI_DUNG), 3));
+                yield ghiJson(post(api.url, phieu.id()), raw, Map.of("quyetDinh", "tu_choi", "lyDo", "Chưa đủ căn cứ"));
+            }
+            case LICH_SU_VI -> voiPhien(get(api.url, nguoiDungMoi()), raw);
+            case DIEU_CHINH_VI -> ghiJson(post(api.url, nguoiDungMoi()), raw,
+                    Map.of("chieuBienDong", "cong", "soTienVnd", 150000, "lyDo", "Hoàn tiền thủ công"));
+            case CHI_TIET_TIN, DUYET_TIN, ANH_TRONG_BAO_CAO -> throw new AssertionError(api);
+        };
+        int thanhCong = api == Api.DE_XUAT_KHOA || api == Api.DIEU_CHINH_VI ? 201 : 200;
+        kiemTraQuyen(request, nguoi, api.choPhep, thanhCong);
+    }
+
+    private UUID nguoiDungMoi() {
+        return taoPhien(VaiTroTaiKhoan.NGUOI_DUNG).id();
+    }
+}

@@ -14,6 +14,7 @@ import {
   clearPendingWalletAdjustIntentIfKeyMatches,
   executePersistentWalletAdjustment,
   mapWalletAdjustError,
+  MAX_WALLET_ADJUST_VND,
   readPendingWalletAdjustIntent,
   validateWalletAdjustAmount,
   type PendingWalletAdjustIntent,
@@ -497,8 +498,8 @@ export function DieuChinhViModal({
                     }}
                   />
                   <span style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                    Số nguyên dương từ 1 đến 1.000.000.000.000 VNĐ (tối đa 1.000
-                    tỷ VNĐ; không áp bội số 10.000 VNĐ).
+                    Số nguyên dương từ 1 đến {formatVnd(MAX_WALLET_ADJUST_VND)}{" "}
+                    (không áp bội số 10.000 VNĐ).
                   </span>
                 </div>
               </div>

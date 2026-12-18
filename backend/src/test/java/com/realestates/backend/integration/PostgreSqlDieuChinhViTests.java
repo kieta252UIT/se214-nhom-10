@@ -37,6 +37,14 @@ import com.realestates.backend.wallet.domain.DieuChinhViRepository;
 import com.realestates.backend.wallet.domain.GiaoDichViRepository;
 import com.realestates.backend.wallet.domain.ViDienTuRepository;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlDieuChinhViRepository;
+import com.realestates.backend.wallet.infrastructure.PostgreSqlGiaoDichViRepository;
+import com.realestates.backend.wallet.infrastructure.PostgreSqlViDienTuRepository;
+import com.realestates.backend.admin.infrastructure.PostgreSqlQuanTriTaiKhoanRepository;
+import com.realestates.backend.auth.infrastructure.PostgreSqlPhienXacThucRepository;
+import com.realestates.backend.auth.infrastructure.PostgreSqlTaiKhoanRepository;
+import javax.sql.DataSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -154,7 +162,14 @@ class PostgreSqlDieuChinhViTests {
                 body("cong", 1000, "abc", null, null),
                 body("cong", 0, "Điều chỉnh thử", null, null),
                 body("cong", -5, "Điều chỉnh thử", null, null),
-                body("cong", 1_000_000_000_001L, "Điều chỉnh thử", null, null),
+                Map.<String, Object>of("chieuBienDong", "cong",
+                        "soTienVnd", new java.math.BigInteger("9223372036854775808"), "lyDo", "Điều chỉnh thử"),
+                body("cong", 1000, "\u2003".repeat(5), null, null),
+                body("cong", 1000, "\u00A0".repeat(5), null, null),
+                body("cong", 1000, "\u0085".repeat(5), null, null),
+                body("cong", 1000, "\u0085\u0085abc\u0085\u0085", null, null),
+                body("cong", 1000, "\u00A0\u2003abc\u2003\u00A0", null, null),
+                body("cong", 1000, "Lý do\u0000thử", null, null),
                 body("tang", 1000, "Điều chỉnh thử", null, null),
                 Map.<String, Object>of("chieuBienDong", "cong", "soTienVnd", 1.5, "lyDo", "Điều chỉnh thử"),
                 Map.<String, Object>of("chieuBienDong", "cong", "soTienVnd", 1000, "lyDo", "Điều chỉnh thử", "la", 1)
@@ -190,6 +205,31 @@ class PostgreSqlDieuChinhViTests {
                 """, chu.id());
         assertThat(audit).containsEntry("nguoi_thuc_hien_id", admin.id()).containsEntry("ly_do", "Thu hồi cộng nhầm")
                 .containsEntry("truoc", "500000").containsEntry("sau", "0");
+    }
+
+    @Test
+    @DisplayName("TS3-023: lý do được bỏ khoảng trắng Unicode hai đầu; số tiền theo miền int64, số dư sau cộng tràn bị 409")
+    void lyDoUnicodeVaBienInt64() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id(), 0);
+
+        KetQuaDieuChinh tren1000Ty = dieuChinh(admin, chu.id(), "int64-1",
+                body("cong", 1_000_000_000_001L, "\u00A0\u2003Điều chỉnh thử\u2003\u00A0", null, null));
+        assertThat(tren1000Ty.body().lyDo()).isEqualTo("Điều chỉnh thử");
+        assertThat(tren1000Ty.body().soDuSauVnd()).isEqualTo(1_000_000_000_001L);
+
+        dieuChinh(admin, chu.id(), "int64-2", body("tru", 1_000_000_000_001L, "Trả số dư về 0", null, null));
+        KetQuaDieuChinh toiDa = dieuChinh(admin, chu.id(), "int64-3",
+                body("cong", Long.MAX_VALUE, "Cộng tại ngưỡng", null, null));
+        assertThat(toiDa.body().soDuSauVnd()).isEqualTo(Long.MAX_VALUE);
+
+        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "int64-4", body("cong", 1, "Cộng vượt ngưỡng", null, null)))
+                .isInstanceOf(AdminConflictException.class)
+                .extracting("maLoi").isEqualTo("TRANG_THAI_KHONG_HOP_LE");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT so_du_vnd FROM se214.vi_dien_tu WHERE id = ?", java.math.BigDecimal.class, vi))
+                .isEqualByComparingTo(java.math.BigDecimal.valueOf(Long.MAX_VALUE));
     }
 
     @Test
@@ -350,6 +390,79 @@ class PostgreSqlDieuChinhViTests {
                 FROM se214.giao_dich_vi WHERE vi_id = ? AND trang_thai = 'thanh_cong'
                 """, Long.class, vi);
         assertThat(tongSo).isEqualTo(521000L);
+    }
+
+    @Test
+    @DisplayName("AC-14.3: bù thiệt hại chạy được dưới se214_runtime (giao_dich_vi chỉ có SELECT, INSERT nên không được FOR UPDATE)")
+    void buThietHaiDuoiQuyenRuntime() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id(), 0);
+        UUID goc = taoGiaoDichMuaGoi(vi, 179000);
+
+        QuanTriRuntimeRole.apQuyen(jdbcTemplate);
+        DataSource ds = QuanTriRuntimeRole.dataSource(jdbcTemplate.getDataSource());
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("se214_runtime");
+        CurrentPermissionAndCsrfService quyen = new CurrentPermissionAndCsrfService(
+                new PostgreSqlTaiKhoanRepository(jdbc), new PostgreSqlPhienXacThucRepository(jdbc),
+                sessionLifecyclePort, List.of("https://localhost"), null,
+                new TransactionTemplate(new DataSourceTransactionManager(ds)));
+        DieuChinhViService runtime = new DieuChinhViService(quyen, new PostgreSqlQuanTriTaiKhoanRepository(jdbc),
+                new PostgreSqlViDienTuRepository(jdbc), new PostgreSqlGiaoDichViRepository(jdbc),
+                new PostgreSqlDieuChinhViRepository(jdbc), Clock.fixed(T0, ZoneOffset.UTC));
+
+        KetQuaDieuChinh bu = runtime.dieuChinhVi(admin.cookie(), chu.id(), "rt-1",
+                () -> body("cong", 100000, "Bù lỗi hiển thị gói", true, goc));
+        assertThat(bu.body().giaoDichGocId()).isEqualTo(goc);
+        assertThat(soDu(vi)).isEqualTo(100000);
+        assertThatThrownBy(() -> runtime.dieuChinhVi(admin.cookie(), chu.id(), "rt-2",
+                () -> body("cong", 80000, "Bù thêm lần hai", true, goc)))
+                .isInstanceOf(AdminConflictException.class)
+                .extracting("maLoi").isEqualTo("VUOT_THIET_HAI_CHUA_BU");
+        assertThat(soDu(vi)).isEqualTo(100000);
+    }
+
+    @Test
+    @DisplayName("TS3-026: hai Admin cùng bù 100k cho giao dịch gốc 179k đồng thời, chỉ một lần thành công")
+    void buThietHaiDongThoiKhongVuotTran() throws Exception {
+        List<Phien> admins = List.of(taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN),
+                taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN));
+        for (int lan = 0; lan < 10; lan++) {
+            Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+            UUID vi = taoVi(chu.id(), 0);
+            UUID goc = taoGiaoDichMuaGoi(vi, 179000);
+            CountDownLatch batDau = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            int thanhCong = 0;
+            int vuotTran = 0;
+            try {
+                List<Future<KetQuaDieuChinh>> ketQua = admins.stream()
+                        .map(a -> pool.submit(() -> {
+                            batDau.await();
+                            return dieuChinh(a, chu.id(), "bu-dt-" + UUID.randomUUID(),
+                                    body("cong", 100000, "Bù đồng thời", true, goc));
+                        }))
+                        .toList();
+                batDau.countDown();
+                for (Future<KetQuaDieuChinh> f : ketQua) {
+                    try {
+                        f.get(30, TimeUnit.SECONDS);
+                        thanhCong++;
+                    } catch (java.util.concurrent.ExecutionException ex) {
+                        assertThat(ex.getCause()).isInstanceOf(AdminConflictException.class)
+                                .extracting("maLoi").isEqualTo("VUOT_THIET_HAI_CHUA_BU");
+                        vuotTran++;
+                    }
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(thanhCong).isEqualTo(1);
+            assertThat(vuotTran).isEqualTo(1);
+            assertThat(dieuChinhViRepository.tongDaBuThietHai(goc)).isEqualByComparingTo("100000");
+            assertThat(soDu(vi)).isEqualTo(100000);
+        }
     }
 
     // ================================================================== Tiện ích

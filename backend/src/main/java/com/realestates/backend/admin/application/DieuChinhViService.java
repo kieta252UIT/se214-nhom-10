@@ -34,7 +34,7 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * UC-24 (S3-08, FR-14, AC-14.1..14.3): Admin điều chỉnh cộng/trừ số dư ví và xem lịch sử điều chỉnh.
- * Thứ tự khóa (S3-01): tài khoản (theo id) -> giao dịch gốc -> ví. Ví, sổ dieu_chinh_admin/thanh_cong,
+ * Thứ tự khóa (S3-03): tài khoản (theo id) -> ví; giao dịch gốc chỉ đọc thường. Ví, sổ dieu_chinh_admin/thanh_cong,
  * liên kết bù và audit trước/sau ghi trong cùng transaction. Idempotency-Key theo phạm vi Admin gọi.
  */
 @Service
@@ -46,8 +46,8 @@ public class DieuChinhViService {
     static final String MA_LOI_VUOT_THIET_HAI_CHUA_BU = "VUOT_THIET_HAI_CHUA_BU";
     private static final List<String> TRUONG_CHO_PHEP =
             List.of("chieuBienDong", "soTienVnd", "lyDo", "laBuThietHai", "giaoDichGocId");
-    // Trần chống tràn số khi ánh xạ số dư sang long (hợp đồng không đặt trần; 1.000 tỷ VND đủ rộng cho nghiệp vụ).
-    static final BigInteger SO_TIEN_TOI_DA = BigInteger.valueOf(1_000_000_000_000L);
+    // Đúng miền int64 của hợp đồng OpenAPI; số dư sau khi cộng được kiểm tràn riêng.
+    static final BigInteger SO_TIEN_TOI_DA = BigInteger.valueOf(Long.MAX_VALUE);
     private static final BigDecimal SO_DU_TOI_DA = BigDecimal.valueOf(Long.MAX_VALUE);
     private static final int LY_DO_TOI_THIEU = 5;
     private static final int LY_DO_TOI_DA = 2000;
@@ -148,9 +148,9 @@ public class DieuChinhViService {
         }
         UUID viId = viDienTuRepository.createIfAbsent(accountId).id();
 
-        // [Bậc 2] Khóa giao dịch gốc rồi mới tính phần thiệt hại chưa bù (AC-14.3, TS3-018/026).
+        // Tính phần thiệt hại chưa bù khi đang giữ khóa tài khoản chủ ví (AC-14.3, TS3-018/026).
         if (yc.laBu()) {
-            DieuChinhViRepository.GiaoDichGoc goc = dieuChinhViRepository.khoaGiaoDichGoc(viId, yc.gocId())
+            DieuChinhViRepository.GiaoDichGoc goc = dieuChinhViRepository.docGiaoDichGoc(viId, yc.gocId())
                     .orElseThrow(() -> new AdminNotFoundException("Không tìm thấy giao dịch gốc thuộc ví này."));
             // Chỉ giao dịch đã trừ ví mới có thiệt hại để bù; giao dịch cộng (nạp, điều chỉnh cộng) thì không.
             if (!"tru".equals(goc.chieuBienDong())) {
@@ -164,7 +164,7 @@ public class DieuChinhViService {
             }
         }
 
-        // [Bậc 3] Khóa ví; trừ không được làm âm ví (AC-14.1).
+        // Khóa ví; trừ không được làm âm ví (AC-14.1).
         ViDienTu vi = viDienTuRepository.findByIdForUpdate(viId)
                 .orElseThrow(() -> new IllegalStateException("Không thể khóa ví."));
         Instant moc = clock.instant();
@@ -238,7 +238,10 @@ public class DieuChinhViService {
         }
 
         Object rawLyDo = payload.get("lyDo");
-        String lyDo = rawLyDo instanceof String s ? s.trim() : "";
+        if (rawLyDo instanceof String s && s.indexOf(0) >= 0) {
+            throw QuanTriDauVao.loi("lyDo", "lyDo không được chứa ký tự NUL.");
+        }
+        String lyDo = rawLyDo instanceof String s ? boKhoangTrangHaiDau(s) : "";
         int doDai = lyDo.codePointCount(0, lyDo.length());
         if (doDai < LY_DO_TOI_THIEU || doDai > LY_DO_TOI_DA) {
             throw QuanTriDauVao.loi("lyDo", "lyDo bắt buộc, từ " + LY_DO_TOI_THIEU + " đến " + LY_DO_TOI_DA + " ký tự.");
@@ -263,6 +266,23 @@ public class DieuChinhViService {
             throw QuanTriDauVao.loi("giaoDichGocId", "giaoDichGocId chỉ dùng khi laBuThietHai=true.");
         }
         return new YeuCau(chieu, new BigDecimal(soTien), lyDo, laBu, gocId);
+    }
+
+    /** {@link String#trim()} giữ lại khoảng trắng Unicode (U+2003...), còn {@link String#strip()} giữ U+00A0. */
+    private static String boKhoangTrangHaiDau(String s) {
+        int dau = 0;
+        int cuoi = s.length();
+        while (dau < cuoi && laKhoangTrang(s.codePointAt(dau))) {
+            dau += Character.charCount(s.codePointAt(dau));
+        }
+        while (cuoi > dau && laKhoangTrang(s.codePointBefore(cuoi))) {
+            cuoi -= Character.charCount(s.codePointBefore(cuoi));
+        }
+        return s.substring(dau, cuoi);
+    }
+
+    private static boolean laKhoangTrang(int c) {
+        return c <= ' ' || c == 0x0085 || Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     // =================================================================== Replay & ánh xạ

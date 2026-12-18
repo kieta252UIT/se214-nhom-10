@@ -1,0 +1,46 @@
+sequenceDiagram
+    %% SRS 3.1 - UC-11 FR-11 BR-07
+    %% SDD-03: Controller thuoc Presentation, Application Service dieu phoi use case.
+    actor ND as NguoiDung
+    participant GiaoDienWeb
+    participant QuanLyGoiDayTinController
+    participant QuanLyGoiDayTinApplicationService
+    participant CoSoDuLieu
+    ND->>GiaoDienWeb: chonTinVaGoi(tinId, goiId)
+    GiaoDienWeb->>QuanLyGoiDayTinController: GET /api/listings/{listingId}/boost-quote
+    QuanLyGoiDayTinController->>QuanLyGoiDayTinApplicationService: layThongTinMua(tinId)
+    QuanLyGoiDayTinApplicationService->>CoSoDuLieu: layTinViGoiHienTaiTheoChu()
+    opt Goi hien tai dang hieu luc
+        QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: canhBaoCongDon()
+        QuanLyGoiDayTinController-->>GiaoDienWeb: canhBaoCongDon()
+    end
+    alt Nguoi dung huy hoac tu choi cong don
+        GiaoDienWeb-->>ND: ketThucKhongTruTien()
+    else Xac nhan mua voi ma y dinh
+        GiaoDienWeb->>QuanLyGoiDayTinController: POST /api/listings/{listingId}/boost-purchases (Idempotency-Key, maGoi, dongYCongDon)
+        QuanLyGoiDayTinController->>QuanLyGoiDayTinApplicationService: muaGoi(tinId, goiId, dongYCongDon, maYDinh)
+        QuanLyGoiDayTinApplicationService->>CoSoDuLieu: batDauGiaoDich()
+        QuanLyGoiDayTinApplicationService->>CoSoDuLieu: Khoa tai_khoan → phien_xac_thuc → vi_dien_tu → tin_bat_dong_san → goi_day_tin
+        alt Cung y dinh da thanh cong
+            QuanLyGoiDayTinApplicationService->>CoSoDuLieu: xacNhanGiaoDich()
+            QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: traKetQuaMuaCu()
+            QuanLyGoiDayTinController-->>GiaoDienWeb: traKetQuaMuaCu()
+        else Cung key khac noi dung hoac yeu cau khong du dieu kien
+            QuanLyGoiDayTinApplicationService->>CoSoDuLieu: hoanTacGiaoDich()
+            QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: baoLoiHoacYeuCauXacNhanLai()
+            QuanLyGoiDayTinController-->>GiaoDienWeb: baoLoiHoacYeuCauXacNhanLai()
+        else Du dieu kien
+            QuanLyGoiDayTinApplicationService->>CoSoDuLieu: ketThucGoiDaHetHanThucTeNeuCo()
+            QuanLyGoiDayTinApplicationService->>CoSoDuLieu: truViGhiLanMuaVaCongThoiLuong(mua_goi, thanh_cong, maYDinh)
+            alt Loi ghi
+                QuanLyGoiDayTinApplicationService->>CoSoDuLieu: hoanTacGiaoDich()
+                QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: baoLoiHoacTraCuuYDinh()
+                QuanLyGoiDayTinController-->>GiaoDienWeb: baoLoiHoacTraCuuYDinh()
+            else Thanh cong
+                QuanLyGoiDayTinApplicationService->>CoSoDuLieu: xacNhanGiaoDich()
+                QuanLyGoiDayTinApplicationService-->>QuanLyGoiDayTinController: muaThanhCongChiThamGiaKhuVucTaiTro()
+                QuanLyGoiDayTinController-->>GiaoDienWeb: muaThanhCongChiThamGiaKhuVucTaiTro()
+            end
+        end
+    end
+    Note over QuanLyGoiDayTinApplicationService,CoSoDuLieu: Mot goi chua ket thuc tren tin, tinh ca dang_hoat_dong va tam_dung_cho_duyet. Goi 7 ngay 49000 va 30 ngay 179000. Boi so 10000 chi ap dung nap.

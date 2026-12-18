@@ -103,7 +103,7 @@ const adminNavItems: NavItem[] = [
   },
   {
     to: "/admin/giam-sat",
-    label: "Giám sát hoạt động",
+    label: "Giám sát vận hành",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
@@ -117,11 +117,11 @@ const routeTitles: Record<string, string> = {
   "/kdv/tham-dinh": "Thẩm định tin đăng bất động sản",
   "/kdv/bao-cao": "Xử lý báo cáo vi phạm & Đề xuất khóa",
   "/admin/dashboard": "Tổng quan vận hành Quản trị viên",
-  "/admin/thong-ke": "Thống kê đa tiêu chí & Phân tích dữ liệu",
+  "/admin/thong-ke": "Thống kê theo kỳ",
   "/admin/tai-khoan": "Quản lý tài khoản & Phân quyền",
   "/admin/doi-soat": "Đối soát giao dịch & Điều chỉnh ví",
   "/admin/khieu-nai": "Giải quyết khiếu nại người dùng",
-  "/admin/giam-sat": "Giám sát hoạt động & Nhật ký hệ thống",
+  "/admin/giam-sat": "Giám sát vận hành",
 };
 
 export function AdminLayout() {
