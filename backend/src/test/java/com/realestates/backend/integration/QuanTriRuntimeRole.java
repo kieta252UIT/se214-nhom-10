@@ -34,7 +34,8 @@ final class QuanTriRuntimeRole {
                 GRANT SELECT, INSERT, UPDATE ON
                     se214.tai_khoan, se214.phien_xac_thuc, se214.tin_bat_dong_san, se214.phien_ban_tin,
                     se214.han_muc_thang, se214.bao_cao_vi_pham, se214.thong_bao, se214.yeu_cau_khoa_tai_khoan,
-                    se214.goi_day_tin, se214.vi_dien_tu, se214.khieu_nai_giao_dich
+                    se214.goi_day_tin, se214.vi_dien_tu, se214.khieu_nai_giao_dich, se214.yeu_cau_nap_vi,
+                    se214.phien_doi_soat
                 TO se214_runtime
                 """);
         quanTri.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_tin, se214.anh_bang_chung, se214.anh_khieu_nai TO se214_runtime");
@@ -42,7 +43,7 @@ final class QuanTriRuntimeRole {
         quanTri.execute("""
                 GRANT SELECT, INSERT ON
                     se214.su_kien_goi, se214.su_kien_vi_pham, se214.giao_dich_vi, se214.lan_mua_goi,
-                    se214.yeu_cau_ghi, se214.nhat_ky_kiem_toan, se214.boi_hoan_dieu_chinh_vi
+                    se214.yeu_cau_ghi, se214.nhat_ky_kiem_toan, se214.boi_hoan_dieu_chinh_vi, se214.sai_lech_doi_soat
                 TO se214_runtime
                 """);
     }

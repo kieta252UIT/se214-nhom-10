@@ -104,12 +104,18 @@ public interface DoiSoatRepository {
 
     /**
      * Khóa phiên đặt chỗ (FOR UPDATE), cập nhật kết quả, ghi sai lệch và audit chay_doi_soat của Admin trong một
-     * transaction. False nếu phiên không còn ở trạng thái dang_chay.
+     * transaction. False nếu phiên không còn dang_chay của đúng lượt chạy ({@code tao_luc} = {@code phien.taoLuc()}).
      */
     boolean hoanTat(PhienDoiSoat phien, List<SaiLech> saiLech);
 
-    /** Xóa phiên đặt chỗ còn dang_chay (không công bố được); phiên đã xong giữ nguyên. */
-    void huyDatCho(UUID phienId);
+    /** Lượt chạy {@code taoLuc} không công bố được: chuyển phiên dang_chay của nó sang that_bai (không xóa). */
+    void danhDauThatBai(UUID phienId, Instant taoLuc, Instant luc);
+
+    /**
+     * Nhận lại phiên thủ công that_bai, hoặc dang_chay bỏ dở có tao_luc trước {@code boDoTruoc}, cho lượt chạy mới
+     * {@code taoLucMoi}. Chỉ một yêu cầu nhận được; false nếu không đủ điều kiện.
+     */
+    boolean nhanLaiDatCho(UUID phienId, Instant taoLucMoi, Instant boDoTruoc);
 
     Optional<PhienDoiSoat> timTheoId(UUID id);
 

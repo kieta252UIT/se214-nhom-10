@@ -456,6 +456,7 @@ class PostgreSqlDoiSoatTests {
         assertThatThrownBy(() -> svc.chayThuCong(admin.cookie(), "khoa-giua-1", () -> body))
                 .isNotInstanceOf(AuthValidationException.class);
         assertThat(soPhienCuaAdmin(admin.id())).isZero();
+        assertThat(trangThaiXuLyCuaAdmin(admin.id())).containsExactly("that_bai");
 
         // Phiên bị thu hồi khi đang đọc nguồn: cũng không công bố.
         Phien adminThuHoi = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
@@ -661,15 +662,104 @@ class PostgreSqlDoiSoatTests {
                 Integer.class, admin.id())).isZero();
     }
 
+    @Test
+    @DisplayName("Phiên dang_chay bỏ dở (tiến trình chết) kẹt dưới 15 phút trả 409, quá 15 phút được thu hồi và chạy lại")
+    void datChoBoDoDuocThuHoiSauThoiHan() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Map<String, Object> body = Map.of("tuNgay", "2031-11-10", "denNgay", "2031-11-10");
+        Map<String, Object> canonical = new java.util.LinkedHashMap<>();
+        canonical.put("tuNgay", "2031-11-10");
+        canonical.put("denNgay", "2031-11-10");
+        canonical.put("ghiChu", null);
+        Instant chet = vn("2031-11-15T10:00:00");
+        // Tiến trình chết sau khi commit phiên dang_chay: không hoàn tất, không hủy chỗ.
+        jdbcTemplate.update("""
+                INSERT INTO se214.phien_doi_soat(id, loai_chay, nguoi_chay_id, ma_y_dinh, du_lieu_bam, tu_luc, den_luc,
+                    ma_nguon_cong, la_mo_phong, trang_thai_xu_ly, tao_luc)
+                VALUES (?, 'thu_cong', ?, 'bo-do-001', ?, ?, ?, 'MO_PHONG', true, 'dang_chay', ?)""",
+                UUID.randomUUID(), admin.id(),
+                com.realestates.backend.listing.domain.ChuanHoaJson.bamYeuCau("POST", "/api/admin/reconciliations/run", canonical),
+                java.sql.Timestamp.from(vn("2031-11-10T00:00:00")), java.sql.Timestamp.from(vn("2031-11-11T00:00:00")),
+                java.sql.Timestamp.from(chet));
+
+        assertThatThrownBy(() -> service(chet.plusSeconds(14 * 60), (t, d) -> nguonSanSang(t, d, d))
+                .chayThuCong(admin.cookie(), "bo-do-001", () -> body))
+                .isInstanceOfSatisfying(AdminConflictException.class,
+                        ex -> assertThat(ex.getMessage()).contains("đang được xử lý"));
+        KetQuaChayDoiSoat sau = service(chet.plusSeconds(16 * 60), (t, d) -> nguonSanSang(t, d, d))
+                .chayThuCong(admin.cookie(), "bo-do-001", () -> body);
+        assertThat(sau.phatLai()).isFalse();
+        assertThat(sau.body().taoLuc()).isEqualTo(chet.plusSeconds(16 * 60));
+        assertThat(soPhienCuaAdmin(admin.id())).isEqualTo(1);
+        assertThat(soAudit(sau.body().id())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Review #64 lần 5: dưới se214_runtime (không có DELETE), lỗi sau đặt chỗ để lại that_bai; đăng nhập lại gửi "
+            + "cùng khóa chạy lại được, một kết quả, một audit; khác nội dung vẫn 409")
+    void loiSauDatChoChayLaiDuoiQuyenRuntime() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        QuanTriRuntimeRole.apQuyen(jdbcTemplate);
+        javax.sql.DataSource ds = QuanTriRuntimeRole.dataSource(jdbcTemplate.getDataSource());
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("se214_runtime");
+        CurrentPermissionAndCsrfService quyen = new CurrentPermissionAndCsrfService(
+                new com.realestates.backend.auth.infrastructure.PostgreSqlTaiKhoanRepository(jdbc),
+                new com.realestates.backend.auth.infrastructure.PostgreSqlPhienXacThucRepository(jdbc),
+                sessionLifecyclePort, List.of("https://localhost"), null,
+                new TransactionTemplate(new DataSourceTransactionManager(ds)));
+        DoiSoatRepository kho = new PostgreSqlDoiSoatRepository(jdbc);
+        Instant now = vn("2031-12-15T10:00:00");
+        Map<String, Object> body = Map.of("tuNgay", "2031-12-10", "denNgay", "2031-12-10");
+        AtomicInteger soLanDoc = new AtomicInteger();
+        DoiSoatService svc = new DoiSoatService(quyen, kho, new CongGia((t, d) -> {
+            if (soLanDoc.incrementAndGet() == 1) {
+                // Phiên Admin bị thu hồi khi đang đọc nguồn: không được công bố.
+                jdbcTemplate.update("UPDATE se214.phien_xac_thuc SET thu_hoi_luc = now(), ly_do_thu_hoi = 'thu_nghiem'"
+                        + " WHERE tai_khoan_id = ?", admin.id());
+            }
+            return nguonSanSang(t, d, d);
+        }, now, Map.of()), xuatNguonPort, jobLeaseRepository, Clock.fixed(now, ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> svc.chayThuCong(admin.cookie(), "rt-doi-soat-1", () -> body))
+                .isNotInstanceOf(AuthValidationException.class);
+        assertThat(trangThaiXuLyCuaAdmin(admin.id())).containsExactly("that_bai");
+
+        String cookieMoi = phienMoi(admin.taiKhoan());
+        // Khác nội dung trên phiên that_bai: 409, không nhận lại.
+        assertThatThrownBy(() -> svc.chayThuCong(cookieMoi, "rt-doi-soat-1",
+                () -> Map.of("tuNgay", "2031-12-11", "denNgay", "2031-12-11")))
+                .isInstanceOf(AdminConflictException.class);
+        assertThat(trangThaiXuLyCuaAdmin(admin.id())).containsExactly("that_bai");
+        KetQuaChayDoiSoat lai = svc.chayThuCong(cookieMoi, "rt-doi-soat-1", () -> body);
+        assertThat(lai.phatLai()).isFalse();
+        assertThat(svc.chayThuCong(cookieMoi, "rt-doi-soat-1", () -> body).body().id()).isEqualTo(lai.body().id());
+        assertThatThrownBy(() -> svc.chayThuCong(cookieMoi, "rt-doi-soat-1",
+                () -> Map.of("tuNgay", "2031-12-09", "denNgay", "2031-12-10")))
+                .isInstanceOfSatisfying(AdminConflictException.class,
+                        ex -> assertThat(ex.getMaLoi()).isEqualTo(AdminConflictException.MA_LOI_XUNG_DOT_MA_Y_DINH));
+        assertThat(soLanDoc).hasValue(2);
+        assertThat(trangThaiXuLyCuaAdmin(admin.id())).containsExactly("da_xong");
+        assertThat(soAudit(lai.body().id())).isEqualTo(1);
+    }
+
     // ================================================================== Tiện ích
 
     private void khoaTaiKhoan(UUID id) {
         jdbcTemplate.update("UPDATE se214.tai_khoan SET trang_thai = 'bi_khoa' WHERE id = ?", id);
     }
 
+    /** Trạng thái xử lý của mọi phiên thủ công theo Admin, kể cả phiên dang_chay/that_bai. */
+    private List<String> trangThaiXuLyCuaAdmin(UUID adminId) {
+        return jdbcTemplate.queryForList(
+                "SELECT trang_thai_xu_ly FROM se214.phien_doi_soat WHERE nguoi_chay_id = ?", String.class, adminId);
+    }
+
+    /** Số phiên đã công bố (da_xong) của Admin. */
     private int soPhienCuaAdmin(UUID adminId) {
         return jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM se214.phien_doi_soat WHERE nguoi_chay_id = ?", Integer.class, adminId);
+                "SELECT count(*) FROM se214.phien_doi_soat WHERE nguoi_chay_id = ? AND trang_thai_xu_ly = 'da_xong'",
+                Integer.class, adminId);
     }
 
     private void xoaLease() {
@@ -795,13 +885,19 @@ class PostgreSqlDoiSoatTests {
         TaiKhoan tk = taiKhoanRepository.save(TaiKhoan.khoiPhucTuLuuTru(
                 id, UUID.randomUUID(), "pg-ds-" + id + "@example.test", "Người thử PG", "0901234567",
                 vaiTro, TrangThaiTaiKhoan.HOAT_DONG, true, 0L, "san_sang", null, t0, t0, t0));
+        return new Phien(tk, phienMoi(tk));
+    }
+
+    /** Đăng nhập thêm một phiên cho tài khoản sẵn có. */
+    private String phienMoi(TaiKhoan tk) {
+        Instant t0 = Instant.now();
         String rawCookie = "pg-ds-sess-" + UUID.randomUUID();
         phienXacThucRepository.save(new PhienXacThuc(
                 UUID.randomUUID(), tk.getId(), sessionLifecyclePort.hashSessionCookie(rawCookie), tk.getMocThuHoi(),
                 t0, null, null, UUID.randomUUID(),
                 "access".getBytes(StandardCharsets.UTF_8), "refresh".getBytes(StandardCharsets.UTF_8),
                 t0.plusSeconds(3600), "v1", 0L, null, null, false));
-        return new Phien(tk, rawCookie);
+        return rawCookie;
     }
 
     private record Phien(TaiKhoan taiKhoan, String cookie) {

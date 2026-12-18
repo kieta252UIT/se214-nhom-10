@@ -275,7 +275,8 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
     public boolean hoanTat(PhienDoiSoat p, List<SaiLech> saiLech) {
         return Boolean.TRUE.equals(ghi.execute(status -> {
             List<String> tt = jdbcTemplate.queryForList(
-                    "SELECT trang_thai_xu_ly FROM se214.phien_doi_soat WHERE id = ? FOR UPDATE", String.class, p.id());
+                    "SELECT trang_thai_xu_ly FROM se214.phien_doi_soat WHERE id = ? AND tao_luc = ? FOR UPDATE",
+                    String.class, p.id(), ts(p.taoLuc()));
             if (!List.of("dang_chay").equals(tt)) {
                 return false;
             }
@@ -303,8 +304,21 @@ public class PostgreSqlDoiSoatRepository implements DoiSoatRepository {
     }
 
     @Override
-    public void huyDatCho(UUID phienId) {
-        jdbcTemplate.update("DELETE FROM se214.phien_doi_soat WHERE id = ? AND trang_thai_xu_ly = 'dang_chay'", phienId);
+    public void danhDauThatBai(UUID phienId, Instant taoLuc, Instant luc) {
+        jdbcTemplate.update("""
+                UPDATE se214.phien_doi_soat SET trang_thai_xu_ly = 'that_bai', hoan_tat_luc = ?
+                WHERE id = ? AND trang_thai_xu_ly = 'dang_chay' AND tao_luc = ?
+                """, ts(luc), phienId, ts(taoLuc));
+    }
+
+    @Override
+    public boolean nhanLaiDatCho(UUID phienId, Instant taoLucMoi, Instant boDoTruoc) {
+        // Một câu UPDATE có điều kiện: yêu cầu đồng thời thứ hai chờ khóa dòng rồi đánh giá lại WHERE, không khớp nữa.
+        return jdbcTemplate.update("""
+                UPDATE se214.phien_doi_soat SET trang_thai_xu_ly = 'dang_chay', tao_luc = ?, hoan_tat_luc = NULL
+                WHERE id = ? AND loai_chay = 'thu_cong'
+                  AND (trang_thai_xu_ly = 'that_bai' OR (trang_thai_xu_ly = 'dang_chay' AND tao_luc < ?))
+                """, ts(taoLucMoi), phienId, ts(boDoTruoc)) == 1;
     }
 
     private void chenSaiLech(UUID phienId, List<SaiLech> saiLech) {

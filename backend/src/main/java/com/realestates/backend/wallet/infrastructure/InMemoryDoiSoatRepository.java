@@ -45,7 +45,7 @@ public class InMemoryDoiSoatRepository implements DoiSoatRepository {
     @Override
     public synchronized boolean hoanTat(PhienDoiSoat p, List<SaiLech> ds) {
         PhienDoiSoat cu = phien.get(p.id());
-        if (cu == null || !"dang_chay".equals(cu.trangThaiXuLy())) {
+        if (cu == null || !"dang_chay".equals(cu.trangThaiXuLy()) || !cu.taoLuc().equals(p.taoLuc())) {
             return false;
         }
         phien.put(p.id(), voiSoDong(p, ds.size()));
@@ -54,11 +54,28 @@ public class InMemoryDoiSoatRepository implements DoiSoatRepository {
     }
 
     @Override
-    public synchronized void huyDatCho(UUID phienId) {
-        if (phien.containsKey(phienId) && "dang_chay".equals(phien.get(phienId).trangThaiXuLy())) {
-            phien.remove(phienId);
-            saiLech.remove(phienId);
+    public synchronized void danhDauThatBai(UUID phienId, Instant taoLuc, Instant luc) {
+        PhienDoiSoat p = phien.get(phienId);
+        if (p != null && "dang_chay".equals(p.trangThaiXuLy()) && p.taoLuc().equals(taoLuc)) {
+            phien.put(phienId, voiTrangThai(p, "that_bai", p.taoLuc(), luc));
         }
+    }
+
+    @Override
+    public synchronized boolean nhanLaiDatCho(UUID phienId, Instant taoLucMoi, Instant boDoTruoc) {
+        PhienDoiSoat p = phien.get(phienId);
+        boolean duoc = p != null && THU_CONG.equals(p.loaiChay()) && ("that_bai".equals(p.trangThaiXuLy())
+                || ("dang_chay".equals(p.trangThaiXuLy()) && p.taoLuc().isBefore(boDoTruoc)));
+        if (duoc) {
+            phien.put(phienId, voiTrangThai(p, "dang_chay", taoLucMoi, null));
+        }
+        return duoc;
+    }
+
+    private static PhienDoiSoat voiTrangThai(PhienDoiSoat p, String trangThaiXuLy, Instant taoLuc, Instant hoanTatLuc) {
+        return new PhienDoiSoat(p.id(), p.loaiChay(), p.nguoiChayId(), p.maYDinh(), p.duLieuBam(), p.tuLuc(), p.denLuc(),
+                p.ghiChu(), p.maNguonCong(), p.laMoPhong(), trangThaiXuLy, null, null, null, null, null, null, null, null,
+                null, null, null, null, taoLuc, hoanTatLuc, null, null, 0);
     }
 
     @Override
