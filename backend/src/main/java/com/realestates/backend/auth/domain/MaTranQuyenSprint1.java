@@ -107,7 +107,8 @@ public final class MaTranQuyenSprint1 {
                  XEM_VA_QUYET_DINH_YEU_CAU_KHOA,
                  MO_KHOA_TAI_KHOAN_CO_CAN_CU,
                  GIAI_QUYET_KHIEU_NAI,
-                 DIEU_CHINH_VI_QUAN_TRI -> vaiTro == VaiTroTaiKhoan.QUAN_TRI_VIEN;
+                 DIEU_CHINH_VI_QUAN_TRI,
+                 DOI_SOAT_GIAO_DICH_QUAN_TRI -> vaiTro == VaiTroTaiKhoan.QUAN_TRI_VIEN;
         };
     }
 
