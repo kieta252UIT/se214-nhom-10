@@ -4,7 +4,10 @@ import com.realestates.backend.wallet.domain.DieuChinhViRepository;
 import com.realestates.backend.wallet.domain.GiaoDichVi;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -51,6 +54,33 @@ public class PostgreSqlDieuChinhViRepository implements DieuChinhViRepository {
                 JOIN se214.giao_dich_vi g ON g.id = b.giao_dich_vi_id
                 WHERE b.giao_dich_goc_id = ? AND b.la_bu_thiet_hai AND g.trang_thai = 'thanh_cong'
                 """, BigDecimal.class, giaoDichGocId);
+    }
+
+    @Override
+    public Map<UUID, Long> tongDaBuTheoTrang(List<UUID> ids) {
+        if (ids.isEmpty()) return Map.of();
+        String bien = String.join(",", Collections.nCopies(ids.size(), "?"));
+        Map<UUID, Long> tong = new HashMap<>();
+        jdbcTemplate.query("""
+                SELECT b.giao_dich_goc_id, SUM(g.so_tien)
+                FROM se214.boi_hoan_dieu_chinh_vi b JOIN se214.giao_dich_vi g ON g.id = b.giao_dich_vi_id
+                WHERE b.la_bu_thiet_hai AND g.trang_thai = 'thanh_cong' AND b.giao_dich_goc_id IN (%s)
+                GROUP BY b.giao_dich_goc_id
+                """.formatted(bien), rs -> {
+                    tong.put(rs.getObject(1, UUID.class), rs.getBigDecimal(2).longValueExact());
+                }, ids.toArray());
+        return tong;
+    }
+
+    @Override
+    public void luuBoiHoan(UUID phieuId, UUID adminId, GiaoDichVi hoan) {
+        jdbcTemplate.update("""
+                INSERT INTO se214.boi_hoan_dieu_chinh_vi
+                    (giao_dich_vi_id, vi_id, nguoi_thuc_hien_id, loai, la_bu_thiet_hai,
+                     giao_dich_goc_id, khieu_nai_id, ly_do, tao_luc)
+                VALUES (?, ?, ?, 'boi_hoan', true, ?, ?, ?, ?)
+                """, hoan.id(), hoan.viId(), adminId, hoan.giaoDichGocId(), phieuId,
+                hoan.ghiChu(), Timestamp.from(hoan.thoiDiemGhiNhan()));
     }
 
     @Override

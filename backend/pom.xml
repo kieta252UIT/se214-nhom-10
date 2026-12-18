@@ -153,6 +153,10 @@
 				<artifactId>maven-surefire-plugin</artifactId>
 				<configuration>
 					<argLine>@{argLine} -Duser.timezone=UTC</argLine>
+					<systemPropertyVariables>
+						<!-- 6 luồng gửi báo cáo + 1 dự phòng. 10 pool giữ tối đa 70 kết nối, còn chỗ cho Flyway. -->
+						<spring.datasource.hikari.maximum-pool-size>7</spring.datasource.hikari.maximum-pool-size>
+					</systemPropertyVariables>
 				</configuration>
 			</plugin>
 			<plugin>

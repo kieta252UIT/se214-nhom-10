@@ -25,6 +25,18 @@ public class LoiKhieuNai extends RuntimeException {
         return new LoiKhieuNai(409, "DA_CO_PHIEU_CHO_GIAI_QUYET", "Giao dịch đang có phiếu chờ giải quyết.");
     }
 
+    public static LoiKhieuNai daXuLy() {
+        return new LoiKhieuNai(409, "PHIEU_DA_XU_LY", "Phiếu đã được giải quyết.");
+    }
+
+    public static LoiKhieuNai vuotThietHai() {
+        return new LoiKhieuNai(409, "VUOT_THIET_HAI_CHUA_BU", "Số tiền bù vượt phần thiệt hại chưa bù.");
+    }
+
+    public static LoiKhieuNai trangThaiSai(String lyDo) {
+        return new LoiKhieuNai(409, "TRANG_THAI_KHONG_HOP_LE", lyDo);
+    }
+
     public static LoiKhieuNai khongHopLe(String thongDiep) {
         return new LoiKhieuNai(400, "DU_LIEU_KHONG_HOP_LE", thongDiep);
     }

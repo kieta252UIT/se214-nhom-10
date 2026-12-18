@@ -1,5 +1,6 @@
 package com.realestates.backend.complaint.infrastructure;
 
+import com.realestates.backend.auth.domain.TaiKhoanRepository;
 import com.realestates.backend.complaint.domain.KhieuNaiRepository;
 import com.realestates.backend.complaint.domain.LoiKhieuNai;
 import com.realestates.backend.wallet.domain.GiaoDichViRepository;
@@ -9,6 +10,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,13 +23,17 @@ import org.springframework.stereotype.Repository;
 public class InMemoryKhieuNaiRepository implements KhieuNaiRepository {
     private final ViDienTuRepository vi;
     private final GiaoDichViRepository so;
+    private final TaiKhoanRepository taiKhoan;
+    private record Khoa(UUID admin, String maYDinh) {}
+    private final Map<Khoa, PhatLai> quyetDinh = new HashMap<>();
     private final Map<UUID, Phieu> phieu = new HashMap<>();
     private final Map<UUID, Anh> anh = new HashMap<>();
     private final Map<UUID, List<UUID>> thuTu = new HashMap<>();
 
-    public InMemoryKhieuNaiRepository(ViDienTuRepository vi, GiaoDichViRepository so) {
+    public InMemoryKhieuNaiRepository(ViDienTuRepository vi, GiaoDichViRepository so, TaiKhoanRepository taiKhoan) {
         this.vi = vi;
         this.so = so;
+        this.taiKhoan = taiKhoan;
     }
 
     @Override
@@ -40,6 +46,40 @@ public class InMemoryKhieuNaiRepository implements KhieuNaiRepository {
     @Override
     public synchronized Optional<Phieu> timPhieu(UUID chu, UUID id) {
         return Optional.ofNullable(phieu.get(id)).filter(p -> p.chu().equals(chu));
+    }
+
+    @Override
+    public synchronized Optional<UUID> chuPhieu(UUID id) {
+        return Optional.ofNullable(phieu.get(id)).map(Phieu::chu);
+    }
+
+    @Override
+    public synchronized TrangQuanTri trangQuanTri(String trangThai, String tuKhoa, long boQua, int gioiHan) {
+        String q = tuKhoa.toLowerCase(Locale.ROOT);
+        var dong = phieu.values().stream()
+                .filter(p -> trangThai == null || p.trangThai().equals(trangThai))
+                .sorted(Comparator.comparing(Phieu::taoLuc).reversed().thenComparing(p -> p.id().toString()))
+                .map(p -> new DongQuanTri(p, taiKhoan.findById(p.chu()).orElseThrow().getEmail()))
+                .filter(d -> d.phieu().id().toString().contains(q) || d.email().toLowerCase(Locale.ROOT).contains(q)
+                        || d.phieu().lyDo().toLowerCase(Locale.ROOT).contains(q)).toList();
+        return new TrangQuanTri(dong.stream().skip(boQua).limit(gioiHan).toList(), dong.size());
+    }
+
+    @Override
+    public synchronized Optional<PhatLai> phatLaiQuyetDinh(UUID admin, String maYDinh) {
+        return Optional.ofNullable(quyetDinh.get(new Khoa(admin, maYDinh)));
+    }
+
+    @Override
+    public synchronized Optional<Phieu> khoaPhieu(UUID chu, UUID id) {
+        return timPhieu(chu, id);
+    }
+
+    @Override
+    public synchronized void ghiQuyetDinh(Phieu p, QuyetDinh q) {
+        phieu.put(p.id(), new Phieu(p.id(), p.chu(), p.goc(), p.truoc(), p.lyDo(), p.canCu(), p.maYDinh(),
+                p.bam(), p.taoLuc(), q.trangThai(), q.admin(), q.lyDo(), q.luc(), q.tienBu(), p.soAnh()));
+        quyetDinh.put(new Khoa(q.admin(), q.maYDinh()), new PhatLai(q.bam(), q.ketQuaJson()));
     }
 
     @Override

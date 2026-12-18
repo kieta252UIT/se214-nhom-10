@@ -9,8 +9,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.realestates.backend.admin.application.YeuCauKhoaService;
 import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
+import com.realestates.backend.complaint.domain.KhieuNaiRepository;
+import com.realestates.backend.complaint.domain.KhieuNaiRepository.Phieu;
+import com.realestates.backend.wallet.domain.GiaoDichVi;
+import com.realestates.backend.wallet.domain.GiaoDichViRepository;
+import com.realestates.backend.wallet.domain.ViDienTuRepository;
+import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -27,6 +35,9 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
 
     @Autowired private RequestMappingHandlerMapping requestMappingHandlerMapping;
     @Autowired private YeuCauKhoaService yeuCauKhoa;
+    @Autowired private KhieuNaiRepository khieuNai;
+    @Autowired private ViDienTuRepository viDienTu;
+    @Autowired private GiaoDichViRepository giaoDichVi;
 
     enum Api {
         HANG_CHO_TIN("GET /api/moderation/listings", KIEM_DUYET_VIEN),
@@ -43,7 +54,10 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
         PHIEU_KHOA("GET /api/admin/lock-requests", QUAN_TRI_VIEN),
         DUYET_PHIEU("POST /api/admin/lock-requests/{requestId}/decision", QUAN_TRI_VIEN),
         LICH_SU_VI("GET /api/admin/wallets/{accountId}/adjustments", QUAN_TRI_VIEN),
-        DIEU_CHINH_VI("POST /api/admin/wallets/{accountId}/adjustments", QUAN_TRI_VIEN);
+        DIEU_CHINH_VI("POST /api/admin/wallets/{accountId}/adjustments", QUAN_TRI_VIEN),
+        DS_KHIEU_NAI("GET /api/admin/complaints", QUAN_TRI_VIEN),
+        CHI_TIET_KHIEU_NAI("GET /api/admin/complaints/{complaintId}", QUAN_TRI_VIEN),
+        DUYET_KHIEU_NAI("POST /api/admin/complaints/{complaintId}/decision", QUAN_TRI_VIEN);
 
         final String mapping;
         final String url;
@@ -87,7 +101,7 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
             return;
         }
         MockHttpServletRequestBuilder request = switch (api) {
-            case HANG_CHO_TIN, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA -> voiPhien(get(api.url), raw);
+            case HANG_CHO_TIN, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA, DS_KHIEU_NAI -> voiPhien(get(api.url), raw);
             case CHI_TIET_BAO_CAO -> voiPhien(get(api.url, taoBaoCao().id()), raw);
             case DUYET_BAO_CAO -> {
                 var bc = taoBaoCao();
@@ -109,6 +123,9 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
             case LICH_SU_VI -> voiPhien(get(api.url, nguoiDungMoi()), raw);
             case DIEU_CHINH_VI -> ghiJson(post(api.url, nguoiDungMoi()), raw,
                     Map.of("chieuBienDong", "cong", "soTienVnd", 150000, "lyDo", "Hoàn tiền thủ công"));
+            case CHI_TIET_KHIEU_NAI -> voiPhien(get(api.url, taoKhieuNai()), raw);
+            case DUYET_KHIEU_NAI -> ghiJson(post(api.url, taoKhieuNai()), raw,
+                    Map.of("quyetDinh", "da_tu_choi", "lyDo", "Chưa đủ căn cứ"));
             case CHI_TIET_TIN, DUYET_TIN, ANH_TRONG_BAO_CAO -> throw new AssertionError(api);
         };
         int thanhCong = api == Api.DE_XUAT_KHOA || api == Api.DIEU_CHINH_VI ? 201 : 200;
@@ -117,5 +134,16 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
 
     private UUID nguoiDungMoi() {
         return taoPhien(VaiTroTaiKhoan.NGUOI_DUNG).id();
+    }
+
+    private UUID taoKhieuNai() {
+        UUID chu = nguoiDungMoi();
+        var goc = giaoDichVi.save(GiaoDichVi.taoButToanTruTien(viDienTu.createIfAbsent(chu).id(), "mua_goi",
+                BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ZERO, "mua-" + chu, "Mua gói", Instant.now()));
+        UUID id = UUID.randomUUID();
+        khieuNai.taoVaGanAnh(new Phieu(id, chu, khieuNai.giaoDichCua(chu, goc.id()).orElseThrow(), null, "Thiếu ngày",
+                null, "gui-" + id, "bam", Instant.now(), "cho_giai_quyet", null, null, null, 0, 0),
+                List.of(), Clock.systemUTC());
+        return id;
     }
 }
