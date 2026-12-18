@@ -13,6 +13,7 @@ import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
 import com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -20,15 +21,18 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {"app.repository.type=postgres", "spring.task.scheduling.enabled=false"})
@@ -136,6 +140,54 @@ class PostgreSqlJobLeaseFencingTests {
 
             assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinId)).isEmpty();
             assertThat(leaseRepository.findLastProcessedAt(job)).contains(t0);
+        } finally {
+            cleanup(job, userId, tinId);
+        }
+    }
+
+    @Test
+    void runnableOverloadRunsInTransactionHoldsLeaseLockAndRollsBack() throws Exception {
+        String job = "test-runnable-" + UUID.randomUUID();
+        UUID userId = insertAccount("runnable-user");
+        UUID tinId = insertListing(userId);
+        Instant t0 = Instant.parse("2026-11-24T10:00:00Z");
+        Instant t1 = t0.plus(Duration.ofMinutes(1));
+        String token = leaseRepository.acquireLeaseToken(job, "worker-runnable", Duration.ofMinutes(2), t0).orElseThrow();
+        assertThat(leaseRepository.updateLastProcessedAtWithToken(job, token, t0)).isTrue();
+
+        try {
+            AtomicReference<Boolean> transactionActive = new AtomicReference<>();
+            AtomicReference<Throwable> lockAttempt = new AtomicReference<>();
+            boolean ran = leaseRepository.executeWithValidLease(job, token, t1, () -> {
+                transactionActive.set(TransactionSynchronizationManager.isActualTransactionActive());
+                // Kết nối khác không được khóa dòng lease khi thao tác ghi còn đang chạy.
+                lockAttempt.set(CompletableFuture.supplyAsync(() -> {
+                    try {
+                        new TransactionTemplate(transactionManager).executeWithoutResult(status -> jdbc.queryForList(
+                                "SELECT job_name FROM se214.job_lease WHERE job_name = ? FOR UPDATE NOWAIT", job));
+                        return null;
+                    } catch (Throwable ex) {
+                        return ex;
+                    }
+                }).join());
+            });
+            assertThat(ran).isTrue();
+            assertThat(transactionActive.get()).isTrue();
+            assertThat(lockAttempt.get()).isNotNull();
+            assertThat(NestedExceptionUtils.getMostSpecificCause(lockAttempt.get()))
+                    .isInstanceOfSatisfying(SQLException.class, ex -> assertThat(ex.getSQLState()).isEqualTo("55P03"));
+
+            assertThatThrownBy(() -> leaseRepository.executeWithValidLease(job, token, t1, () -> {
+                diemGoiYRepository.saveAll(List.of(new DiemGoiY(userId, tinId, new BigDecimal("77.0000"), t1)));
+                assertThat(leaseRepository.updateLastProcessedAtWithToken(job, token, t1)).isTrue();
+                throw new IllegalStateException("simulated runnable failure");
+            })).hasMessageContaining("simulated runnable failure");
+            assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(userId, tinId)).isEmpty();
+            assertThat(leaseRepository.findLastProcessedAt(job)).contains(t0);
+
+            AtomicReference<Boolean> staleRan = new AtomicReference<>(false);
+            assertThat(leaseRepository.executeWithValidLease(job, "stale-token", t1, () -> staleRan.set(true))).isFalse();
+            assertThat(staleRan.get()).isFalse();
         } finally {
             cleanup(job, userId, tinId);
         }

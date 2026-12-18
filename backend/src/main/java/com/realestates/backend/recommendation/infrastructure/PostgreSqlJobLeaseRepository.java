@@ -117,6 +117,16 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
         return khoaLease(jobName, leaseToken, now) && hoanTat(action.getAsBoolean());
     }
 
+    // Phải override: bản default trên interface gọi executeWithValidLeaseChecked qua this, không qua proxy giao dịch.
+    @Override
+    @Transactional
+    public boolean executeWithValidLease(String jobName, String leaseToken, Instant now, Runnable action) {
+        return executeWithValidLeaseChecked(jobName, leaseToken, now, () -> {
+            action.run();
+            return true;
+        });
+    }
+
     private boolean khoaLease(String jobName, String leaseToken, Instant now) {
         List<String> tokens = jdbcTemplate.query("""
                 SELECT lease_token FROM se214.job_lease
