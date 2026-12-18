@@ -93,7 +93,14 @@ class PostgreSqlDieuChinhViTests {
                 body("cong", 1000, "abc", null, null),
                 body("cong", 0, "Điều chỉnh thử", null, null),
                 body("cong", -5, "Điều chỉnh thử", null, null),
-                body("cong", 1_000_000_000_001L, "Điều chỉnh thử", null, null),
+                Map.<String, Object>of("chieuBienDong", "cong",
+                        "soTienVnd", new java.math.BigInteger("9223372036854775808"), "lyDo", "Điều chỉnh thử"),
+                body("cong", 1000, "\u2003".repeat(5), null, null),
+                body("cong", 1000, "\u00A0".repeat(5), null, null),
+                body("cong", 1000, "\u0085".repeat(5), null, null),
+                body("cong", 1000, "\u0085\u0085abc\u0085\u0085", null, null),
+                body("cong", 1000, "\u00A0\u2003abc\u2003\u00A0", null, null),
+                body("cong", 1000, "Lý do\u0000thử", null, null),
                 body("tang", 1000, "Điều chỉnh thử", null, null),
                 Map.<String, Object>of("chieuBienDong", "cong", "soTienVnd", 1.5, "lyDo", "Điều chỉnh thử"),
                 Map.<String, Object>of("chieuBienDong", "cong", "soTienVnd", 1000, "lyDo", "Điều chỉnh thử", "la", 1)
@@ -129,6 +136,31 @@ class PostgreSqlDieuChinhViTests {
                 """, chu.id());
         assertThat(audit).containsEntry("nguoi_thuc_hien_id", admin.id()).containsEntry("ly_do", "Thu hồi cộng nhầm")
                 .containsEntry("truoc", "500000").containsEntry("sau", "0");
+    }
+
+    @Test
+    @DisplayName("TS3-023: lý do được bỏ khoảng trắng Unicode hai đầu; số tiền theo miền int64, số dư sau cộng tràn bị 409")
+    void lyDoUnicodeVaBienInt64() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Phien chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID vi = taoVi(chu.id(), 0);
+
+        KetQuaDieuChinh tren1000Ty = dieuChinh(admin, chu.id(), "int64-1",
+                body("cong", 1_000_000_000_001L, "\u00A0\u2003Điều chỉnh thử\u2003\u00A0", null, null));
+        assertThat(tren1000Ty.body().lyDo()).isEqualTo("Điều chỉnh thử");
+        assertThat(tren1000Ty.body().soDuSauVnd()).isEqualTo(1_000_000_000_001L);
+
+        dieuChinh(admin, chu.id(), "int64-2", body("tru", 1_000_000_000_001L, "Trả số dư về 0", null, null));
+        KetQuaDieuChinh toiDa = dieuChinh(admin, chu.id(), "int64-3",
+                body("cong", Long.MAX_VALUE, "Cộng tại ngưỡng", null, null));
+        assertThat(toiDa.body().soDuSauVnd()).isEqualTo(Long.MAX_VALUE);
+
+        assertThatThrownBy(() -> dieuChinh(admin, chu.id(), "int64-4", body("cong", 1, "Cộng vượt ngưỡng", null, null)))
+                .isInstanceOf(AdminConflictException.class)
+                .extracting("maLoi").isEqualTo("TRANG_THAI_KHONG_HOP_LE");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT so_du_vnd FROM se214.vi_dien_tu WHERE id = ?", java.math.BigDecimal.class, vi))
+                .isEqualByComparingTo(java.math.BigDecimal.valueOf(Long.MAX_VALUE));
     }
 
     @Test

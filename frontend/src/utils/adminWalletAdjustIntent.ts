@@ -6,12 +6,12 @@ import type {
 
 export const WALLET_ADJUST_PENDING_PREFIX = "se214.admin.walletAdjust.pending.";
 
-/** Trần số tiền mỗi lần điều chỉnh khớp `DieuChinhViService.SO_TIEN_TOI_DA` (PR #57): 1.000 tỷ VNĐ. */
-export const MAX_WALLET_ADJUST_VND = 1_000_000_000_000;
+/** Server nhận đến hết int64; giao diện dừng ở số nguyên lớn nhất mà JavaScript gửi đi không sai lệch. */
+export const MAX_WALLET_ADJUST_VND = Number.MAX_SAFE_INTEGER;
 
 /**
  * Kiểm tra số tiền điều chỉnh ví ở phía giao diện khớp quy tắc server (PR #57):
- * số nguyên dương VNĐ từ 1 đến 1.000.000.000.000 (1.000 tỷ VNĐ).
+ * số nguyên dương VNĐ từ 1 đến `MAX_WALLET_ADJUST_VND`.
  */
 export function validateWalletAdjustAmount(
   rawInput: string
@@ -32,14 +32,14 @@ export function validateWalletAdjustAmount(
     return {
       ok: false,
       error:
-        "Số tiền điều chỉnh tối đa mỗi lần là 1.000.000.000.000 VNĐ (1.000 tỷ VNĐ).",
+        "Số tiền điều chỉnh tối đa mỗi lần là 9.007.199.254.740.991 VNĐ.",
     };
   }
   if (parsed <= 0) {
     return {
       ok: false,
       error:
-        "Số tiền điều chỉnh phải là số nguyên dương lớn hơn 0 (từ 1 đến 1.000.000.000.000 VNĐ).",
+        "Số tiền điều chỉnh phải là số nguyên dương lớn hơn 0 (từ 1 đến 9.007.199.254.740.991 VNĐ).",
     };
   }
   return { ok: true, value: parsed };
