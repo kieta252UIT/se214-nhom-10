@@ -106,15 +106,36 @@ class PostgreSqlDieuChinhViTests {
                 .andExpect(status().isOk()).andReturn();
         String csrf = json.readTree(csrfResponse.getResponse().getContentAsByteArray()).get("csrfToken").asString();
 
-        Map<String, Object> invalidPayloads = Map.of(
+        Map<String, Object> invalidPayloads = new HashMap<>(Map.of(
                 "thieu-ly-do", Map.of("chieuBienDong", "tru", "soTienVnd", 1000),
                 "so-tien-0", body("tru", 0, "Thu hồi cộng nhầm", null, null),
                 "so-tien-am", body("tru", -5, "Thu hồi cộng nhầm", null, null),
                 "thap-phan", body("tru", 1.5, "Thu hồi cộng nhầm", null, null),
-                "sai-chieu", body("tang", 1000, "Điều chỉnh thử", null, null));
+                "sai-chieu", body("tang", 1000, "Điều chỉnh thử", null, null)));
+        invalidPayloads.put("chuoi-so", body("tru", "1000", "Thu hồi cộng nhầm", null, null));
+        invalidPayloads.put("chuoi-chu", body("tru", "abc", "Thu hồi cộng nhầm", null, null));
+        invalidPayloads.put("ly-do-ngan", body("tru", 1000, "abcd", null, null));
+        invalidPayloads.put("ly-do-nul", body("tru", 1000, "Thu hồi\u0000nhầm", null, null));
+        for (String space : List.of("\u2003", "\u00a0", "\u0085")) {
+            invalidPayloads.put("trang-" + space.codePointAt(0), body("tru", 1000, space.repeat(5), null, null));
+        }
         for (var invalid : invalidPayloads.entrySet()) {
             guiDieuChinh(chu.id(), phien, csrf, "ts3-023-" + invalid.getKey(),
                     json.writeValueAsString(invalid.getValue()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        }
+        String cong = json.writeValueAsString(body("cong", 12345, "Bổ sung số dư", false, null));
+        guiDieuChinh(chu.id(), phien, csrf, null, cong)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+
+        var nullFlag = body("cong", 1000, "Kiểm tra bù", null, null);
+        nullFlag.put("laBuThietHai", null);
+        var saiBu = List.of(body("tru", 1000, "Kiểm tra bù", true, UUID.randomUUID()),
+                body("cong", 1000, "Kiểm tra bù", true, null), nullFlag);
+        for (var payload : saiBu) {
+            guiDieuChinh(chu.id(), phien, csrf, "ts3-024-" + UUID.randomUUID(), json.writeValueAsString(payload))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
         }
@@ -126,6 +147,11 @@ class PostgreSqlDieuChinhViTests {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM se214.giao_dich_vi WHERE vi_id = ? AND loai = 'dieu_chinh_admin'",
                 Long.class, vi)).isZero();
+
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM se214.nhat_ky_kiem_toan
+                WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'
+                """, Long.class, chu.id())).isZero();
 
         guiDieuChinh(chu.id(), phien, csrf, "ts3-023-dung-so-du", """
                 {"chieuBienDong":"tru","soTienVnd":500000,"lyDo":"Thu hồi cộng nhầm"}
@@ -141,17 +167,38 @@ class PostgreSqlDieuChinhViTests {
                 FROM se214.nhat_ky_kiem_toan
                 WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'
                 """, String.class, chu.id())).containsExactly("0");
+
+        guiDieuChinh(chu.id(), phien, csrf, "ts3-023-cong", cong)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.soDuTruocVnd").value(0))
+                .andExpect(jsonPath("$.soDuSauVnd").value(12345));
+        guiDieuChinh(chu.id(), phien, csrf, "ts3-023-cong", cong)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.soDuSauVnd").value(12345));
+        assertThat(soDu(vi)).isEqualTo(12345);
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT so_tien::bigint FROM se214.giao_dich_vi
+                WHERE vi_id = ? AND loai = 'dieu_chinh_admin' AND chieu_bien_dong = 'cong'
+                """, Long.class, vi)).containsExactly(12345L);
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT du_lieu_truoc_sau -> 'sau' ->> 'soDuSauVnd'
+                FROM se214.nhat_ky_kiem_toan
+                WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'
+                """, String.class, chu.id())).containsExactlyInAnyOrder("0", "12345");
     }
 
     private ResultActions guiDieuChinh(UUID accountId, Cookie phien, String csrf, String key, String payload)
             throws Exception {
-        return mvc.perform(post("/api/admin/wallets/{id}/adjustments", accountId)
+        var request = post("/api/admin/wallets/{id}/adjustments", accountId)
                 .header(HttpHeaders.ORIGIN, "https://localhost")
                 .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrf)
-                .header("Idempotency-Key", key)
                 .cookie(phien, new Cookie(cookieConfig.getCsrfCookieName(), csrf))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(payload));
+                .content(payload);
+        if (key != null) {
+            request.header("Idempotency-Key", key);
+        }
+        return mvc.perform(request);
     }
 
     private DieuChinhViService service() {
