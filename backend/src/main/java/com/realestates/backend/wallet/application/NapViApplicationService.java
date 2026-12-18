@@ -284,7 +284,8 @@ public class NapViApplicationService {
                             .ifPresent(y -> xuLyYeuCauHetHan(y, bangChung.orElse(null), tiepNhanLuc));
                     return null;
                 });
-            } catch (CongThanhToanKhongKhaDungException | NapViException | DataAccessException ex) {
+            } catch (RuntimeException ex) {
+                // Một yêu cầu lỗi không được chặn các yêu cầu còn lại trong lượt quét.
                 LOG.warn("Chưa xử lý được yêu cầu nạp hết hạn {}", quaHan.maYeuCauNap(), ex);
                 try {
                     yeuCau.capNhatThuLaiSau(quaHan.id(), bayGio().plus(CHO_THU_LAI_HET_HAN));

@@ -234,6 +234,36 @@ class PostgreSqlNapViIntegrationTests {
     }
 
     @Test
+    void workerGapLoiBatNgoVanXuLyYeuCauTiepTheo() {
+        var api = service(deposits, now);
+        var dau = api.taoYeuCau(cookie, KEY, new TaoYeuCauNapViRequest(10000L, null)).yeuCau();
+        var sau = api.taoYeuCau(cookie, KEY + "-sau", new TaoYeuCauNapViRequest(20000L, null)).yeuCau();
+        var uyQuyen = org.mockito.AdditionalAnswers.delegatesTo(deposits);
+        var khoLoi = org.mockito.Mockito.mock(YeuCauNapViRepository.class, uyQuyen);
+        // Chỉ làm hỏng đúng yêu cầu đầu: kho dùng chung còn dòng của ca khác.
+        doAnswer(invocation -> {
+            if (invocation.<com.realestates.backend.wallet.domain.YeuCauNapVi>getArgument(0).id().equals(dau.id())) {
+                throw new NullPointerException("Lỗi dữ liệu thử nghiệm");
+            }
+            return uyQuyen.answer(invocation);
+        }).when(khoLoi).capNhat(any());
+        var worker = service(khoLoi, sau.hanThanhToan().plusSeconds(1));
+
+        worker.dongYeuCauHetHan();
+
+        // Đọc thẳng kho: chiTiet() có thể tự xử lý yêu cầu quá hạn và che mất kết quả của worker.
+        var dangCho = java.util.stream.Stream.of(dau.id(), sau.id())
+                .map(id -> deposits.findByIdAndTaiKhoanId(id, owner).orElseThrow())
+                .filter(y -> y.dangCho())
+                .toList();
+        assertThat(dangCho).singleElement()
+                .satisfies(y -> {
+                    assertThat(y.id()).isEqualTo(dau.id());
+                    assertThat(y.thuLaiSau()).isNotNull();
+                });
+    }
+
+    @Test
     void workerBoQuaMotBatchDangChoThuLaiVaCongViChoYeuCauTiepTheo() {
         var api = service(deposits, now);
         var tao = api.taoYeuCau(cookie, KEY, new TaoYeuCauNapViRequest(10000L, null)).yeuCau();
