@@ -94,7 +94,7 @@ public class InMemoryJobLeaseRepository implements JobLeaseRepository {
     }
 
     @Override
-    public synchronized boolean executeWithValidLease(String jobName, String leaseToken, Instant now, BooleanSupplier action) {
+    public synchronized boolean executeWithValidLeaseChecked(String jobName, String leaseToken, Instant now, BooleanSupplier action) {
         JobLease current = store.get(jobName);
         if (current == null || !leaseToken.equals(tokens.get(jobName)) || !current.conHieuLuc(now)) {
             return false;

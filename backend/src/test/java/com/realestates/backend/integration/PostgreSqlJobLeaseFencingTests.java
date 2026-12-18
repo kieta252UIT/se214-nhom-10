@@ -70,7 +70,7 @@ class PostgreSqlJobLeaseFencingTests {
                     }
                     return null;
                 });
-                boolean wrote = leaseRepository.executeWithValidLease(job, tokenA, takeover, () -> {
+                boolean wrote = leaseRepository.executeWithValidLeaseChecked(job, tokenA, takeover, () -> {
                     diemGoiYRepository.saveAll(List.of(
                             new DiemGoiY(userId, tinId, new BigDecimal("12.0000"), takeover.plusSeconds(10))));
                     return leaseRepository.updateLastProcessedAtWithToken(job, tokenA, takeover.plusSeconds(10));
@@ -85,7 +85,7 @@ class PostgreSqlJobLeaseFencingTests {
             try {
                 if (!aReadLease.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("worker A timed out");
                 String tokenB = leaseRepository.acquireLeaseToken(job, "worker-b", Duration.ofMinutes(2), takeover).orElseThrow();
-                boolean wrote = leaseRepository.executeWithValidLease(job, tokenB, takeover, () -> {
+                boolean wrote = leaseRepository.executeWithValidLeaseChecked(job, tokenB, takeover, () -> {
                     pidB.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
                     diemGoiYRepository.saveAll(List.of(
                             new DiemGoiY(userId, tinId, new BigDecimal("88.5000"), takeover)));
@@ -128,7 +128,7 @@ class PostgreSqlJobLeaseFencingTests {
         assertThat(leaseRepository.updateLastProcessedAtWithToken(job, token, t0)).isTrue();
 
         try {
-            assertThatThrownBy(() -> leaseRepository.executeWithValidLease(job, token, t1, () -> {
+            assertThatThrownBy(() -> leaseRepository.executeWithValidLeaseChecked(job, token, t1, () -> {
                 diemGoiYRepository.saveAll(List.of(new DiemGoiY(userId, tinId, new BigDecimal("91.2500"), t1)));
                 assertThat(leaseRepository.updateLastProcessedAtWithToken(job, token, t1)).isTrue();
                 throw new IllegalStateException("simulated failure after saveAll");

@@ -19,13 +19,21 @@ public interface JobLeaseRepository {
     boolean updateLastProcessedAtWithToken(String jobName, String leaseToken, Instant lastProcessedAt);
 
     /** Callback trả false khi mất lease. Lỗi thực thi phải được ném ra cho bên gọi xử lý. */
-    boolean executeWithValidLease(String jobName, String leaseToken, Instant now, BooleanSupplier action);
+    boolean executeWithValidLeaseChecked(String jobName, String leaseToken, Instant now, BooleanSupplier action);
+
+    /** Chạy thao tác ghi khi còn lease; trả false nếu đã mất lease. */
+    default boolean executeWithValidLease(String jobName, String leaseToken, Instant now, Runnable action) {
+        return executeWithValidLeaseChecked(jobName, leaseToken, now, () -> {
+            action.run();
+            return true;
+        });
+    }
 
     /** Ghi điểm và chốt checkpoint nguyên tử. Adapter giữ khóa suốt lượt ghi có thể gia hạn ngay trên luồng ghi. */
     default boolean executeWithRenewableLease(String jobName, String token, Clock clock,
             BooleanSupplier ghi, BooleanSupplier chot) {
-        return executeWithValidLease(jobName, token, clock.instant(),
-                () -> ghi.getAsBoolean() && executeWithValidLease(jobName, token, clock.instant(), chot));
+        return executeWithValidLeaseChecked(jobName, token, clock.instant(),
+                () -> ghi.getAsBoolean() && executeWithValidLeaseChecked(jobName, token, clock.instant(), chot));
     }
 
     Optional<Instant> findLastProcessedAt(String jobName);

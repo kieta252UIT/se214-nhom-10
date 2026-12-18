@@ -360,7 +360,7 @@ public class JobTinhDiemGoiYNenService implements TrangThaiJobGoiYPort {
                 List<UUID> danhSachUserId = MaTranQuyenSprint2.sapXepThuTuKhoaUuid(tapUserCanTinh);
 
                 if (danhSachUserId.isEmpty()) {
-                    boolean checkpointed = !leaseMatTrongNen.get() && jobLeaseRepository.executeWithValidLease(
+                    boolean checkpointed = !leaseMatTrongNen.get() && jobLeaseRepository.executeWithValidLeaseChecked(
                             TEN_JOB,
                             activeToken,
                             clock.instant(),

@@ -1205,7 +1205,7 @@ class JobTinhDiemGoiYNenServiceTest {
                     @Override public boolean isLeaseHeldBy(String j, String i, Instant n) { return leaseRepository.isLeaseHeldBy(j, i, n); }
                     @Override public boolean updateLastProcessedAt(String j, String i, Instant l) { return leaseRepository.updateLastProcessedAt(j, i, l); }
                     @Override public boolean updateLastProcessedAtWithToken(String j, String t, Instant l) { return leaseRepository.updateLastProcessedAtWithToken(j, t, l); }
-                    @Override public boolean executeWithValidLease(String j, String t, Instant n, BooleanSupplier a) { return leaseRepository.executeWithValidLease(j, t, n, a); }
+                    @Override public boolean executeWithValidLeaseChecked(String j, String t, Instant n, BooleanSupplier a) { return leaseRepository.executeWithValidLeaseChecked(j, t, n, a); }
                     @Override public Optional<Instant> findLastProcessedAt(String j) { return leaseRepository.findLastProcessedAt(j); }
                     @Override public Optional<Instant> findLastFailedAt(String j) { return leaseRepository.findLastFailedAt(j); }
                     @Override public boolean recordFailure(String j, String t, Instant f) { return leaseRepository.recordFailure(j, t, f); }
@@ -1264,7 +1264,7 @@ class JobTinhDiemGoiYNenServiceTest {
                     @Override public boolean isLeaseHeldBy(String j, String i, Instant n) { return leaseRepository.isLeaseHeldBy(j, i, n); }
                     @Override public boolean updateLastProcessedAt(String j, String i, Instant l) { return leaseRepository.updateLastProcessedAt(j, i, l); }
                     @Override public boolean updateLastProcessedAtWithToken(String j, String t, Instant l) { return leaseRepository.updateLastProcessedAtWithToken(j, t, l); }
-                    @Override public boolean executeWithValidLease(String j, String t, Instant n, BooleanSupplier a) { return leaseRepository.executeWithValidLease(j, t, n, a); }
+                    @Override public boolean executeWithValidLeaseChecked(String j, String t, Instant n, BooleanSupplier a) { return leaseRepository.executeWithValidLeaseChecked(j, t, n, a); }
                     @Override public Optional<Instant> findLastProcessedAt(String j) { return leaseRepository.findLastProcessedAt(j); }
                     @Override public Optional<Instant> findLastFailedAt(String j) { return leaseRepository.findLastFailedAt(j); }
                     @Override public boolean recordFailure(String j, String t, Instant f) { return leaseRepository.recordFailure(j, t, f); }
@@ -1362,5 +1362,17 @@ class JobTinhDiemGoiYNenServiceTest {
                 "Không được kéo lùi last_failed_at về mốc cũ hơn của worker khác");
         assertTrue(leaseRepository.isFallbackActive(JobTinhDiemGoiYNenService.TEN_JOB),
                 "Fallback phải vẫn đang bật vì lỗi mới hơn vẫn còn hiệu lực");
+    }
+
+    @Test
+    void executeWithValidLeaseVanNhanRunnable() {
+        var lease = new InMemoryJobLeaseRepository();
+        Instant now = Instant.parse("2026-12-18T00:00:00Z");
+        String token = lease.acquireLeaseToken("job-runnable", "worker-a", Duration.ofMinutes(2), now).orElseThrow();
+        var chay = new java.util.concurrent.atomic.AtomicInteger();
+
+        assertTrue(lease.executeWithValidLease("job-runnable", token, now, () -> chay.incrementAndGet()));
+        assertFalse(lease.executeWithValidLease("job-runnable", "token-khac", now, () -> chay.incrementAndGet()));
+        assertEquals(1, chay.get());
     }
 }

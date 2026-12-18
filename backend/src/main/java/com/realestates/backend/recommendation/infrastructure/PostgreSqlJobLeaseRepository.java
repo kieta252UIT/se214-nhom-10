@@ -113,7 +113,7 @@ public class PostgreSqlJobLeaseRepository implements JobLeaseRepository {
 
     @Override
     @Transactional
-    public boolean executeWithValidLease(String jobName, String leaseToken, Instant now, BooleanSupplier action) {
+    public boolean executeWithValidLeaseChecked(String jobName, String leaseToken, Instant now, BooleanSupplier action) {
         return khoaLease(jobName, leaseToken, now) && hoanTat(action.getAsBoolean());
     }
 
