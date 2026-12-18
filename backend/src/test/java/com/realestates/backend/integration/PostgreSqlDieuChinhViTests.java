@@ -69,7 +69,10 @@ import org.springframework.test.context.ContextConfiguration;
  * S3-08 (UC-24, FR-14): Admin điều chỉnh ví trên PostgreSQL thật (V14).
  * Truy vết TSP-S3: TS3-023, TS3-024, TS3-025 (phần điều chỉnh đồng thời), TS3-026 (phần điều chỉnh bù).
  */
-@SpringBootTest(properties = "app.repository.type=postgres")
+@SpringBootTest(properties = {
+        "app.repository.type=postgres",
+        "app.security.allowed-origins=https://localhost"
+})
 @AutoConfigureMockMvc
 @ContextConfiguration(initializers = TestDatabaseSettings.SpringInitializer.class)
 class PostgreSqlDieuChinhViTests {
@@ -101,10 +104,18 @@ class PostgreSqlDieuChinhViTests {
                 .andExpect(status().isOk()).andReturn();
         String csrf = json.readTree(csrfResponse.getResponse().getContentAsByteArray()).get("csrfToken").asString();
 
-        guiDieuChinh(chu.id(), phien, csrf, "ts3-023-thieu-ly-do", """
-                {"chieuBienDong":"tru","soTienVnd":1000}
-                """).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        Map<String, Object> invalidPayloads = Map.of(
+                "thieu-ly-do", Map.of("chieuBienDong", "tru", "soTienVnd", 1000),
+                "so-tien-0", body("tru", 0, "Thu hồi cộng nhầm", null, null),
+                "so-tien-am", body("tru", -5, "Thu hồi cộng nhầm", null, null),
+                "thap-phan", body("tru", 1.5, "Thu hồi cộng nhầm", null, null),
+                "sai-chieu", body("tang", 1000, "Điều chỉnh thử", null, null));
+        for (var invalid : invalidPayloads.entrySet()) {
+            guiDieuChinh(chu.id(), phien, csrf, "ts3-023-" + invalid.getKey(),
+                    json.writeValueAsString(invalid.getValue()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"));
+        }
         guiDieuChinh(chu.id(), phien, csrf, "ts3-023-vuot-so-du", """
                 {"chieuBienDong":"tru","soTienVnd":500001,"lyDo":"Thu hồi cộng nhầm"}
                 """).andExpect(status().isConflict())
