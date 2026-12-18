@@ -27,12 +27,14 @@ import com.realestates.backend.wallet.infrastructure.PostgreSqlGoiDayTinReposito
 import com.realestates.backend.wallet.infrastructure.PostgreSqlKiemTraTinAdapter;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlLanMuaGoiRepository;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlViDienTuRepository;
+import com.realestates.backend.wallet.infrastructure.PostgreSqlYeuCauNapViRepository;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -92,31 +94,17 @@ class FlywayMigrationTests {
                 "su_kien_goi", "bao_cao_vi_pham", "yeu_cau_ghi", "nhat_ky_kiem_toan",
                 "diem_goi_y", "lich_su_xem", "goi_y_tai_khoan_can_tinh", "job_lease",
                 "anh_bang_chung", "thong_bao", "su_kien_vi_pham", "yeu_cau_khoa_tai_khoan",
-                "vi_dien_tu", "giao_dich_vi", "lan_mua_goi",
+                "vi_dien_tu", "giao_dich_vi", "lan_mua_goi", "yeu_cau_nap_vi", "su_kien_thanh_toan",
                 "diem_goi_y", "lich_su_xem", "goi_y_tai_khoan_can_tinh", "job_lease");
         assertThat(names).hasSizeGreaterThanOrEqualTo(23);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='1' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='2' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='3' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='4' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='5' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='6' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='7' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='8' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success"))
-                .isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='11' AND success"))
-                .isEqualTo(1);
+        try (var connection = db.connect()) {
+            var jdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            assertThat(jdbc.queryForList("""
+                    SELECT version FROM se214.flyway_schema_history
+                    WHERE success AND version IS NOT NULL ORDER BY installed_rank
+                    """, String.class)).containsExactly(
+                    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "16.1", "18");
+        }
         ensureRuntimeRole();
         applyRuntimeGrants();
         assertThat(count("""
@@ -129,10 +117,40 @@ class FlywayMigrationTests {
                     (has_table_privilege('se214_runtime','se214.vi_dien_tu','UPDATE')),
                     (has_table_privilege('se214_runtime','se214.bao_cao_vi_pham','INSERT')),
                     (has_table_privilege('se214_runtime','se214.goi_day_tin','INSERT')),
-                    (has_table_privilege('se214_runtime','se214.anh_bang_chung','INSERT'))
+                    (has_table_privilege('se214_runtime','se214.anh_bang_chung','INSERT')),
+                    (has_table_privilege('se214_runtime','se214.yeu_cau_nap_vi','UPDATE')),
+                    (has_table_privilege('se214_runtime','se214.su_kien_thanh_toan','INSERT')),
+                    (NOT has_table_privilege('se214_runtime','se214.su_kien_thanh_toan','UPDATE'))
                 ) AS runtime_grants(ok) WHERE ok
-                """)).isEqualTo(9);
+                """)).isEqualTo(12);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
+    }
+
+    @Test
+    void nangTuV13DenV18GiuSoDuVaButToanViDaCo() throws Exception {
+        db.resetSchema();
+        Flyway.configure().dataSource(db.url(), db.username(), db.password())
+                .schemas("se214").defaultSchema("se214").locations("classpath:db/migration")
+                .target("13").load().migrate();
+        UUID owner = createAccount();
+        try (var conn = db.connect()) {
+            JdbcTemplate jdbc = new JdbcTemplate(new SingleConnectionDataSource(conn, true));
+            var wallets = new PostgreSqlViDienTuRepository(jdbc);
+            var wallet = wallets.createIfAbsent(owner);
+            var credited = wallet.congTien(new BigDecimal("179000"), Instant.now());
+            wallets.save(credited);
+            jdbc.update("""
+                    INSERT INTO se214.giao_dich_vi
+                        (id, vi_id, loai, trang_thai, chieu_bien_dong, so_tien, so_du_truoc, so_du_sau, ma_y_dinh)
+                    VALUES (?, ?, 'khoi_tao_thu_nghiem', 'thanh_cong', 'cong', 179000, 0, 179000, 'seed-v13')
+                    """, UUID.randomUUID(), wallet.id());
+            assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(5);
+            assertThat(wallets.findByTaiKhoanId(owner).orElseThrow().soDuVnd()).isEqualByComparingTo("179000");
+            assertThat(new PostgreSqlGiaoDichViRepository(jdbc).findByViId(wallet.id())).singleElement()
+                    .satisfies(gd -> assertThat(gd.maYDinh()).isEqualTo("seed-v13"));
+        }
+        assertThat(count("SELECT count(*) FROM se214.yeu_cau_nap_vi")).isZero();
+        assertThat(count("SELECT count(*) FROM se214.su_kien_thanh_toan")).isZero();
     }
 
     @Test
@@ -159,7 +177,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-cu', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(13);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(14);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -237,7 +255,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.lich_su_xem(id, tai_khoan_id, tin_id) VALUES ('" + UUID.randomUUID() + "','" + owner + "','" + listing.id() + "')");
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until) VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-6df', CURRENT_TIMESTAMP)");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(13);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(14);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.diem_goi_y WHERE tai_khoan_id='" + owner + "' AND phien_ban_cong_thuc=1")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.goi_y_tai_khoan_can_tinh WHERE tai_khoan_id='" + owner + "'")).isEqualTo(1);
@@ -346,7 +364,7 @@ class FlywayMigrationTests {
         execute("INSERT INTO se214.job_lease(job_name, instance_id, lease_until, lease_token) "
                 + "VALUES ('JOB_TINH_DIEM_GOI_Y', 'worker-7e4', CURRENT_TIMESTAMP, 'token-7e4')");
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(9);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(10);
         assertThat(db.flyway().validateWithResult().validationSuccessful).isTrue();
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='9' AND success")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version='10' AND success")).isEqualTo(1);
@@ -1137,13 +1155,13 @@ class FlywayMigrationTests {
         UUID vi = createWallet(chu, 100000);
         UUID napCu = createLedgerEntry(vi, 100000);
 
-        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(5);
 
         assertThat(count("SELECT count(*) FROM se214.vi_dien_tu WHERE id='" + vi + "' AND so_du_vnd=100000"))
                 .isEqualTo(1);
         assertThat(count("SELECT count(*) FROM se214.giao_dich_vi WHERE id='" + napCu + "'")).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version IN ('14','15','16','16.1') AND success"))
-                .isEqualTo(4);
+        assertThat(count("SELECT count(*) FROM se214.flyway_schema_history WHERE version IN ('14','15','16','16.1','18') AND success"))
+                .isEqualTo(5);
         ensureRuntimeRole();
         applyRuntimeGrants();
         assertThat(count("""
@@ -1179,6 +1197,41 @@ class FlywayMigrationTests {
 
         Flyway.configure().configuration(db.flyway().getConfiguration()).target("16.1").load().migrate();
         assertThat(queryString(quaHanSql)).isEqualTo("false");
+    }
+
+    @Test
+    @DisplayName("S3-04: nâng từ V16 giữ yêu cầu nạp và liên kết bút toán")
+    void nangTuV16GiuYeuCauNapVaLienKetButToan() throws Exception {
+        db.resetSchema();
+        Flyway.configure().dataSource(db.url(), db.username(), db.password())
+                .schemas("se214").defaultSchema("se214").locations("classpath:db/migration")
+                .target("16").load().migrate();
+        UUID chu = createAccount();
+        UUID vi = createWallet(chu, 10000);
+        UUID butToanId = createLedgerEntry(vi, 10000);
+        UUID yeuCauId = UUID.randomUUID();
+        try (var connection = db.connect()) {
+            var jdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            jdbc.update("""
+                    INSERT INTO se214.yeu_cau_nap_vi
+                        (id, vi_id, ma_yeu_cau_nap, ma_y_dinh, du_lieu_bam, ma_nha_cung_cap, la_mo_phong,
+                         so_tien_vnd, tao_luc, han_thanh_toan, trang_thai, ly_do_dong_phien,
+                         ma_thu_tien_cong, thoi_diem_thanh_toan_tai_cong, giao_dich_vi_id)
+                    VALUES (?, ?, 'nap-cu', 'y-dinh-cu', 'bam', 'sim', true, 10000,
+                            '2026-12-15T10:00:00Z', '2026-12-15T10:05:00Z', 'thanh_cong', 'het_han',
+                            'thu-cu', '2026-12-15T10:06:00Z', ?)
+                    """, yeuCauId, vi, butToanId);
+            var ghiNhanLuc = jdbc.queryForObject(
+                    "SELECT thoi_diem_ghi_nhan FROM se214.giao_dich_vi WHERE id = ?", Timestamp.class, butToanId);
+            assertThat(db.flyway().migrate().migrationsExecuted).isEqualTo(2);
+            var yeuCau = new PostgreSqlYeuCauNapViRepository(jdbc).findByIdAndTaiKhoanId(yeuCauId, chu).orElseThrow();
+            assertThat(yeuCau.donViTienTe()).isEqualTo("VND");
+            assertThat(yeuCau.phien().nhanHienThi()).contains("[MÔ PHỎNG]");
+            assertThat(yeuCau.ketQua().giaoDichViId()).isEqualTo(butToanId);
+            assertThat(yeuCau.ketQua().thoiDiemGhiNhan()).isEqualTo(ghiNhanLuc.toInstant());
+            assertThat(yeuCau.ketQua().thanhToanQuaHan()).isTrue();
+            assertThat(yeuCau.ketQua().lyDoDongPhien()).isEqualTo("het_han");
+        }
     }
 
     @Test

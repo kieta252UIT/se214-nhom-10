@@ -27,6 +27,7 @@ public enum ThaoTacNghiepVu {
     XEM_THONG_BAO_CUA_TOI(false, false),
     XEM_VI_VA_SO_GIAO_DICH(false, false),
     KHIEU_NAI_GIAO_DICH(false, false),
+    TAO_YEU_CAU_NAP_VI(false, false),
     XEM_BAO_GIA_GOI_DAY_TIN(false, true),
     KICH_HOAT_GOI_DAY_TIN(false, true),
 
