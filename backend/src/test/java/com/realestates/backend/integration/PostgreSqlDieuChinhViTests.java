@@ -64,6 +64,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.annotation.DirtiesContext;
 
 /**
  * S3-08 (UC-24, FR-14): Admin điều chỉnh ví trên PostgreSQL thật (V14).
@@ -75,6 +76,7 @@ import org.springframework.test.context.ContextConfiguration;
 })
 @AutoConfigureMockMvc
 @ContextConfiguration(initializers = TestDatabaseSettings.SpringInitializer.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class PostgreSqlDieuChinhViTests {
 
     private static final Instant T0 = Instant.parse("2026-12-15T03:00:00Z");
