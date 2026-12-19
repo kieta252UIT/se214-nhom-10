@@ -1,12 +1,45 @@
 # S3-06 — Kết quả kiểm thử webhook nạp ví
 
-## Lượt kiểm thử PR #80 — 19/12/2026
+## Chạy lại sau khi PR #80 đã gộp vào main — 19/12/2026
 
-- **Mã chạy** `f812afedd6b13bd4664cd9fb762bb6ac71af3864` của [PR #80](https://github.com/kieta252UIT/se214-nhom-10/pull/80), đã chứa `main` tại `0d9c146`. PR còn mở tại thời điểm chạy.
+**89/89 test đạt**, 0 lỗi, 0 bỏ qua. Lượt chạy cục bộ tại `401a103` của PR #81 dùng mã backend giống hệt [main tại 9830bfe](https://github.com/kieta252UIT/se214-nhom-10/commit/9830bfe58812c0bb13de6e3a51c4169c0cbb61ca). Hai phiên bản chỉ khác báo cáo này. Kết quả chỉ tính bảy lớp có trong repo.
+
 - **Môi trường** Windows, JDK 21, Maven 3.9.16, Spring MockMvc, PostgreSQL 17.12 trong container thử riêng, Flyway đến V18 và cổng thanh toán mô phỏng với kho dữ liệu tạm.
-- **Kết quả cục bộ** **100/100 lượt đạt**, 0 lỗi, 0 bỏ qua. Gồm 89 lượt có sẵn trong PR và 11 lượt bổ sung trên bản trích riêng. Kết quả này là của bộ test chọn lọc cho S3-06.
 
-### Kết quả theo ca
+Các ca tích hợp xác nhận worker khôi phục khoản thu khi mất webhook, worker và webhook xử lý đồng thời chỉ cộng một lần, lỗi ghi sự kiện hoàn tác dữ liệu và gửi lại sau lỗi chỉ cộng một lần. Chưa thử giao diện WalletPage, cổng thật hoặc ngắt TCP.
+
+### Bộ test đã chạy
+
+| Bộ test | Số đạt |
+|---|---:|
+| PostgreSqlNapViIntegrationTests | 13 |
+| PostgreSqlMuaGoiDongThoiVaLoiTests | 7 |
+| NapViControllerMockMvcTest | 37 |
+| NapViApplicationServiceTest | 4 |
+| CongThanhToanMoPhongAdapterTest | 18 |
+| DoiChieuKhoanThuNapViTest | 5 |
+| QuyTacChuKyCallbackHmacSha256Test | 5 |
+| **Tổng** | **89** |
+
+### Cách chạy lại
+
+Từ `backend` tại commit nêu trên, dùng PostgreSQL thử riêng với tên DB kết thúc bằng `_test`. Đặt `DB_TEST_URL`, `DB_TEST_USERNAME`, `DB_TEST_PASSWORD` và `ALLOW_TEST_SCHEMA_RESET=true` cho DB thử đó. Chạy bảy lớp trên đúng commit đã ghi để tái lập số lượt. Số ca có thể thay đổi khi các PR khác bổ sung kiểm thử.
+
+```powershell
+.\mvnw.cmd --batch-mode "-Dtest=PostgreSqlNapViIntegrationTests,NapViControllerMockMvcTest,NapViApplicationServiceTest,CongThanhToanMoPhongAdapterTest,DoiChieuKhoanThuNapViTest,QuyTacChuKyCallbackHmacSha256Test,PostgreSqlMuaGoiDongThoiVaLoiTests" test
+```
+
+[Đặc tả TSP-S3 tại commit kiểm thử](https://github.com/kieta252UIT/se214-nhom-10/blob/9830bfe58812c0bb13de6e3a51c4169c0cbb61ca/docs/kiem-thu/test-specification-sprint-3.md)
+
+### Ghi chú lịch sử về 11 lượt tạm trên PR #80
+
+Tại `f812afe` ngày 19/12/2026, ngoài 89 test có trong repo còn có 11 lượt MockMvc và PostgreSQL chạy trên bản trích riêng của `PostgreSqlNapViIntegrationTests`. Các ca tạm không nằm trong Git, không được chạy lại và không tính vào 89/89 ở trên.
+
+- Lượt đầu có **97/99** lượt đạt. Hai mẫu TS3-004 trả `400` trong khi ca kiểm thử tạm giả định `401`. TSP-S3 yêu cầu chặn nguồn và giữ nguyên ví, còn mã `NGUON_KHONG_DANG_TIN_CAY` được kiểm ở adapter/domain. Lượt sau xác nhận thêm mã lỗi HTTP thực tế và kiểm lại trạng thái DB. Không sửa mã backend của PR.
+
+### Kết quả chi tiết của lượt cũ tại `f812afe`
+
+Bảng này giữ lại bằng chứng từ cả hai nhóm của lượt cũ, bao gồm các phản hồi HTTP và số dư đo bằng ca tạm. Lệnh chạy lại ở trên không tái lập toàn bộ bảng.
 
 | Mã ca | Biến thể | Phản hồi thực tế và trạng thái PostgreSQL | Kết luận |
 |---|---|---|---|
@@ -23,33 +56,6 @@
 | TS3-008 | Thanh toán thật sự quá hạn sau khi worker hủy | Callback trả **200**, `thanhToanQuaHan=true`. DB lưu `thanh_cong`, giữ lý do đóng `het_han`, ví **10.000 VNĐ**, **1** bút toán. | Đạt với hủy do worker. |
 | TS3-008 | Thanh toán quá hạn sau callback báo hủy | Callback hủy trả **200**, trạng thái `da_huy`. Callback thanh toán trả **200**, cờ quá hạn `true`. DB giữ cả sự kiện `CAP_NHAT_THAT_BAI_HOAC_HUY` và `CONG_VI_MOT_LAN`, ví **10.000 VNĐ**, **1** bút toán. | Đạt với hủy từ cổng. |
 | TS3-009 | Khóa tài khoản sau khi tạo yêu cầu nạp | Webhook hợp lệ trả **200**, cộng **10.000 VNĐ**. Gửi lại trả **200** với cờ đã ghi nhận và DB vẫn có **1** bút toán. Ca hồi quy mua gói độc lập trên PostgreSQL trả **403 TAI_KHOAN_BI_KHOA** khi mua xen lúc khóa và khi dùng phiên cũ gửi lại. | Hai hành vi đạt ở hai fixture riêng. Chưa chạy nối tiếp trên cùng một tài khoản. |
-
-### Kiểm tra bổ sung và giới hạn
-
-- Worker khởi tạo lại đọc được yêu cầu đã lưu, đóng phiên hết hạn và khôi phục khoản thu khi không nhận webhook. Worker xen webhook chỉ cộng một lần. Lỗi khi ghi sự kiện rollback số dư, bút toán và trạng thái yêu cầu. Gửi lại sau khi bỏ lỗi cộng một lần.
-- Lượt đầu có **97/99** lượt đạt. Hai mẫu TS3-004 trả `400` trong khi ca kiểm thử tạm giả định `401`. TSP-S3 yêu cầu chặn nguồn và giữ nguyên ví, còn mã `NGUON_KHONG_DANG_TIN_CAY` được kiểm ở adapter/domain. Lượt sau xác nhận thêm mã lỗi HTTP thực tế và kiểm lại trạng thái DB. Không sửa mã backend của PR.
-- Chưa chạy UI WalletPage, cổng thật, ngắt kết nối TCP hoặc chạy lại sau khi PR vào `main`.
-
-### Bộ test đã chạy
-
-| Bộ test | Số đạt |
-|---|---:|
-| PostgreSqlNapViIntegrationTests | 24, gồm 13 lượt có sẵn và 11 lượt MockMvc bổ sung |
-| PostgreSqlMuaGoiDongThoiVaLoiTests | 7 |
-| NapViControllerMockMvcTest | 37 |
-| NapViApplicationServiceTest | 4 |
-| CongThanhToanMoPhongAdapterTest | 18 |
-| DoiChieuKhoanThuNapViTest | 5 |
-| QuyTacChuKyCallbackHmacSha256Test | 5 |
-| **Tổng** | **100** |
-
-Từ `backend` tại commit nêu trên, dùng PostgreSQL thử riêng với tên DB kết thúc bằng `_test`. Đặt `DB_TEST_URL`, `DB_TEST_USERNAME`, `DB_TEST_PASSWORD` và `ALLOW_TEST_SCHEMA_RESET=true` cho DB thử đó. Lệnh sau chọn các bộ test có sẵn trên PR. Lượt 100 test dùng thêm 11 lượt tạm trong `PostgreSqlNapViIntegrationTests` để thực hiện các kiểm tra MockMvc và PostgreSQL cùng fixture được ghi ở bảng trên.
-
-```powershell
-.\mvnw.cmd --batch-mode "-Dtest=PostgreSqlNapViIntegrationTests,NapViControllerMockMvcTest,NapViApplicationServiceTest,CongThanhToanMoPhongAdapterTest,DoiChieuKhoanThuNapViTest,QuyTacChuKyCallbackHmacSha256Test,PostgreSqlMuaGoiDongThoiVaLoiTests" test
-```
-
-[Đặc tả TSP-S3 tại commit kiểm thử](https://github.com/kieta252UIT/se214-nhom-10/blob/f812afedd6b13bd4664cd9fb762bb6ac71af3864/docs/kiem-thu/test-specification-sprint-3.md)
 
 ---
 
