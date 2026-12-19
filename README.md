@@ -144,6 +144,20 @@ npm.cmd run dev
 
 Kết quả đầu phải là `Hello from Spring Boot!`. Mở **http://localhost:5173**. [Vite](frontend/vite.config.ts) chuyển tiếp `/api` tới `http://localhost:8080`. Giữ mặc định [Axios](frontend/src/services/api.ts), để trống `VITE_API_URL` và `VITE_API_BASE_URL`. Mở `http://localhost:5173/api/hello` để kiểm tra cả proxy. Dừng từng máy chủ bằng Ctrl+C ở cửa sổ tương ứng.
 
+### 7. Nạp dữ liệu demo (tùy chọn)
+
+Sau bước 3 và 4, một lệnh ở gốc repo tạo 5 tài khoản đăng nhập được, 25 tin có ảnh ở nhiều trạng thái, ví chủ tin có 500.000 đồng và 3 báo cáo vi phạm chờ xử lý. Chỉ chạy trên DB demo của máy.
+
+```powershell
+.\scripts\demo\nap-du-lieu-demo.ps1
+```
+
+- Script hỏi một mật khẩu dùng chung cho 5 tài khoản rồi in danh sách email. Người dùng vào `/dang-nhap`, KDV và QTV vào `/staff/login`.
+- Khóa Supabase lấy từ `SUPABASE_URL` và `SUPABASE_SERVICE_ROLE_KEY` nếu đã đặt, nếu chưa thì lấy từ Supabase local đang chạy. Script tự tạo hai bucket private nếu thiếu.
+- Mặc định dùng container `se214-pg` và DB `se214_demo`. Đổi bằng `-DockerContainer`, `-Database`.
+- Chạy lần hai sẽ báo đã nạp và dừng. Muốn nạp lại thì dựng DB mới.
+- [Dữ liệu](scripts/demo/du-lieu-demo.sql) và [nguồn ảnh](scripts/demo/anh/NGUON-ANH.md) nằm cùng thư mục.
+
 ## Chạy kiểm thử
 
 **Cảnh báo xóa dữ liệu.** [Test backend](backend/src/test/java/com/realestates/backend/database/TestDatabaseSettings.java) xóa cả schema `se214` bằng `CASCADE`. Chỉ dùng container riêng mới tạo bên dưới, DB thực tế phải kết thúc bằng `_test`. Dùng cửa sổ mới, thiết lập JDK như bước 1. Nếu tạo container thất bại, dừng ngay, không chạy test trên cổng đã có người dùng.
