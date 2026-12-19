@@ -208,8 +208,11 @@ public class ThuatToanTinhDiemGoiY {
             ViTriToaDo toaDoNguoiDung,
             Instant now
     ) {
-        BigDecimal diemDoMoi = tinhDiemDoMoi(tin.ngayDang(), now);
-        BigDecimal diemKhoangCach = tinhDiemKhoangCach(tin.toaDo(), toaDoNguoiDung);
+        return tinhDiemKhachTuKhoangCach(tin.ngayDang(), tinhDiemKhoangCach(tin.toaDo(), toaDoNguoiDung), now);
+    }
+
+    BigDecimal tinhDiemKhachTuKhoangCach(Instant ngayDang, BigDecimal diemKhoangCach, Instant now) {
+        BigDecimal diemDoMoi = tinhDiemDoMoi(ngayDang, now);
 
         // Trọng số: 60% khoảng cách địa lý ("Gần trước"), 40% độ mới ("Mới sau")
         BigDecimal diem = diemKhoangCach.multiply(new BigDecimal("0.60"))
@@ -319,7 +322,10 @@ public class ThuatToanTinhDiemGoiY {
             return BigDecimal.ZERO;
         }
 
-        BigDecimal khoangCachKm = toaDoTin.tinhKhoangCachKm(toaDoNguoiDung);
+        return tinhDiemKhoangCach(toaDoTin.tinhKhoangCachKm(toaDoNguoiDung));
+    }
+
+    BigDecimal tinhDiemKhoangCach(BigDecimal khoangCachKm) {
         double dist = khoangCachKm.doubleValue();
 
         // Bán kính ưu tiên: Càng gần điểm càng cao. Dưới 1km = 100đ, trên 20km = 0đ

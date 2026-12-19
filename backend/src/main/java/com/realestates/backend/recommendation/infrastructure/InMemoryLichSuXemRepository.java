@@ -161,11 +161,11 @@ public class InMemoryLichSuXemRepository implements LichSuXemRepository {
         if (daXuLyTheoPhienBan == null || daXuLyTheoPhienBan.isEmpty()) {
             return;
         }
-        for (Map.Entry<UUID, Long> entry : daXuLyTheoPhienBan.entrySet()) {
-            if (entry.getKey() != null && entry.getValue() != null) {
-                taiKhoanCanTinh.remove(entry.getKey(), entry.getValue());
+        InMemoryJobLeaseRepository.ghiKhiChot(() -> daXuLyTheoPhienBan.forEach((id, phienBan) -> {
+            if (id != null && phienBan != null) {
+                taiKhoanCanTinh.remove(id, phienBan);
             }
-        }
+        }));
     }
 
     public void clear() {

@@ -4,7 +4,11 @@ import com.realestates.backend.recommendation.domain.DiemGoiY;
 import com.realestates.backend.recommendation.domain.DiemGoiYRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +21,17 @@ import org.springframework.stereotype.Repository;
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
 public class PostgreSqlDiemGoiYRepository implements DiemGoiYRepository {
+
+    private static final int KICH_THUOC_LO = 1000;
+    private static final String UPSERT = """
+            INSERT INTO se214.diem_goi_y (tai_khoan_id, tin_id, diem, cap_nhat_luc, phien_ban_cong_thuc)
+            VALUES %s
+            ON CONFLICT (tai_khoan_id, tin_id)
+            DO UPDATE SET diem = EXCLUDED.diem,
+                          cap_nhat_luc = EXCLUDED.cap_nhat_luc,
+                          phien_ban_cong_thuc = EXCLUDED.phien_ban_cong_thuc
+            """;
+    private record KhoaDiem(UUID taiKhoanId, UUID tinId) {}
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -66,22 +81,7 @@ public class PostgreSqlDiemGoiYRepository implements DiemGoiYRepository {
         if (diemGoiY == null) {
             return;
         }
-        String sql = """
-                INSERT INTO se214.diem_goi_y (tai_khoan_id, tin_id, diem, cap_nhat_luc, phien_ban_cong_thuc)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (tai_khoan_id, tin_id)
-                DO UPDATE SET diem = EXCLUDED.diem,
-                              cap_nhat_luc = EXCLUDED.cap_nhat_luc,
-                              phien_ban_cong_thuc = EXCLUDED.phien_ban_cong_thuc
-                """;
-        jdbcTemplate.update(
-                sql,
-                diemGoiY.taiKhoanId(),
-                diemGoiY.tinId(),
-                diemGoiY.diem(),
-                Timestamp.from(diemGoiY.capNhatLuc()),
-                diemGoiY.phienBanCongThuc()
-        );
+        saveAll(List.of(diemGoiY));
     }
 
     @Override
@@ -89,9 +89,35 @@ public class PostgreSqlDiemGoiYRepository implements DiemGoiYRepository {
         if (danhSachDiem == null || danhSachDiem.isEmpty()) {
             return;
         }
-        for (DiemGoiY diem : danhSachDiem) {
-            save(diem);
+        // PostgreSQL không cho ON CONFLICT cập nhật cùng khóa hai lần trong một câu.
+        // Giữ giá trị cuối như khi gọi save tuần tự, kể cả khi khóa lặp qua biên lô.
+        Map<KhoaDiem, DiemGoiY> lo = new LinkedHashMap<>();
+        for (DiemGoiY d : danhSachDiem) {
+            if (d == null) {
+                continue;
+            }
+            lo.put(new KhoaDiem(d.taiKhoanId(), d.tinId()), d);
+            if (lo.size() == KICH_THUOC_LO) {
+                ghiLo(lo);
+                lo.clear();
+            }
         }
+        if (!lo.isEmpty()) {
+            ghiLo(lo);
+        }
+    }
+
+    private void ghiLo(Map<KhoaDiem, DiemGoiY> lo) {
+        String values = String.join(",", Collections.nCopies(lo.size(), "(?, ?, ?, ?, ?)"));
+        List<Object> params = new ArrayList<>(5 * lo.size());
+        for (DiemGoiY d : lo.values()) {
+            params.add(d.taiKhoanId());
+            params.add(d.tinId());
+            params.add(d.diem());
+            params.add(Timestamp.from(d.capNhatLuc()));
+            params.add(d.phienBanCongThuc());
+        }
+        jdbcTemplate.update(UPSERT.formatted(values), params.toArray());
     }
 
     @Override
