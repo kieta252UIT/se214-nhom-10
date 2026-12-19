@@ -21,6 +21,10 @@ if (-not (Test-Path (Join-Path $FrontendDir "dist\index.html"))) {
     }
 }
 
+# Kịch bản chạy trên hai trình duyệt; lệnh cài bỏ qua trình duyệt đã có sẵn.
+python -m playwright install chromium firefox
+if ($LASTEXITCODE -ne 0) { throw "Không cài được trình duyệt Playwright (chromium, firefox)" }
+
 $ContainerId = docker run -d --rm `
     -e POSTGRES_DB=se214_test `
     -e POSTGRES_USER=se214_test `

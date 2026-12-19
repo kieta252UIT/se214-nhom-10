@@ -26,7 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -38,7 +38,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * S3-16: Harness chạy Playwright E2E bảo mật (URL ảnh/bằng chứng, RBAC 403/401, thu hồi phiên,
- * Cookie/CSRF) và chụp màn hình Desktop (1366x900) / Mobile (390x844).
+ * Cookie/CSRF), các luồng thao tác trên giao diện và chụp màn hình Desktop (1366x900) / Mobile (390x844)
+ * trên hai trình duyệt Chromium và Firefox.
  */
 @EnabledIfEnvironmentVariable(named = "RUN_S316_E2E", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT, properties = {
@@ -55,6 +56,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class S316SecurityDesktopMobileE2E {
 
     private static final String SESSION_COOKIE = "s316_session";
+    private static final int SO_TIN_LUU = 14;
     private static final byte[] PNG_BYTES = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
     );
@@ -75,9 +77,9 @@ class S316SecurityDesktopMobileE2E {
     @Autowired AuthBrowserSessionLifecyclePort session;
     @Autowired AnhBangChungStorage anhBangChungStorage;
 
-    @ParameterizedTest
-    @ValueSource(strings = {"desktop", "mobile"})
-    void chayPlaywrightS316(String viewport) throws Exception {
+    @ParameterizedTest(name = "{0} / {1}")
+    @CsvSource({"chromium,desktop", "chromium,mobile", "firefox,desktop", "firefox,mobile"})
+    void chayPlaywrightS316(String browser, String viewport) throws Exception {
         Instant now = Instant.now();
         String suffix = viewport + "-" + UUID.randomUUID().toString().substring(0, 8);
         String listingTitle = "Căn hộ S3-16 kiểm thử " + suffix;
@@ -91,6 +93,17 @@ class S316SecurityDesktopMobileE2E {
         String sUser2 = taoPhien(user2Id, VaiTroTaiKhoan.NGUOI_DUNG, "user2-" + suffix + "@example.test", now);
         String sKdv = taoPhien(kdvId, VaiTroTaiKhoan.KIEM_DUYET_VIEN, "kdv-" + suffix + "@example.test", now);
         String sAdmin = taoPhien(adminId, VaiTroTaiKhoan.QUAN_TRI_VIEN, "admin-" + suffix + "@example.test", now);
+        // user3 có hai phiên trên hai ngữ cảnh trình duyệt để kiểm khóa tài khoản thu hồi cả hai (Z04).
+        UUID user3Id = UUID.randomUUID();
+        String sUser3a = taoPhien(user3Id, VaiTroTaiKhoan.NGUOI_DUNG, "user3-" + suffix + "@example.test", now);
+        String sUser3b = taoPhienThem(user3Id, now);
+        // user4 lưu nhiều hơn một trang tin để kiểm bỏ lưu ở trang sau (F01).
+        UUID user4Id = UUID.randomUUID();
+        String sUser4 = taoPhien(user4Id, VaiTroTaiKhoan.NGUOI_DUNG, "user4-" + suffix + "@example.test", now);
+        UUID yeuCauKhoaId = UUID.randomUUID();
+        UUID giaoDich2Id = UUID.randomUUID();
+        UUID khieuNai2Id = UUID.randomUUID();
+        String lyDoKhieuNai2 = "Khiếu nại S3-16 chờ từ chối " + suffix;
 
         UUID tinId = UUID.randomUUID();
         UUID phienBanId = UUID.randomUUID();
@@ -164,18 +177,73 @@ class S316SecurityDesktopMobileE2E {
                     VALUES (?, ?, ?, ?, 'bang-chung.png', 'image/png', ?, ?, ?, 1, 'da_gan', ?)
                     """, complaintImageId, user1Id, khieuNaiId, complaintKey,
                     PNG_BYTES.length, pngSha256, "s316-akn-" + suffix, Timestamp.from(now.minusSeconds(60)));
+
+            // user2 có hai giao dịch: một giao dịch mang phiếu chờ để Admin từ chối trên giao diện (TS3-022)
+            // rồi user2 gửi lại, một giao dịch chưa có phiếu để user2 gửi khiếu nại mới (TS3-017).
+            db.update("""
+                    INSERT INTO se214.giao_dich_vi
+                        (id, vi_id, loai, trang_thai, chieu_bien_dong, so_tien, so_du_truoc,
+                         so_du_sau, ma_y_dinh, du_lieu_bam, ket_qua_json)
+                    VALUES (?, ?, 'mua_goi', 'thanh_cong', 'tru', 49000, 398000, 349000, ?, 'bam-2', '{}'::jsonb)
+                    """, giaoDich2Id, vi2Id, "s316-gd2-" + suffix);
+            db.update("""
+                    INSERT INTO se214.giao_dich_vi
+                        (id, vi_id, loai, trang_thai, chieu_bien_dong, so_tien, so_du_truoc,
+                         so_du_sau, ma_y_dinh, du_lieu_bam, ket_qua_json)
+                    VALUES (?, ?, 'mua_goi', 'thanh_cong', 'tru', 49000, 349000, 300000, ?, 'bam-3', '{}'::jsonb)
+                    """, UUID.randomUUID(), vi2Id, "s316-gd3-" + suffix);
+            db.update("""
+                    INSERT INTO se214.khieu_nai_giao_dich
+                        (id, nguoi_gui_id, vi_id, giao_dich_goc_id, ly_do, ma_y_dinh, du_lieu_bam, trang_thai, tao_luc)
+                    VALUES (?, ?, ?, ?, ?, ?, 'bam-kn-2', 'cho_giai_quyet', ?)
+                    """, khieuNai2Id, user2Id, vi2Id, giaoDich2Id, lyDoKhieuNai2,
+                    "s316-kn2-" + suffix, Timestamp.from(now.minusSeconds(30)));
+
+            // Yêu cầu khóa user3 đang chờ Admin quyết định (Z04).
+            db.update("""
+                    INSERT INTO se214.yeu_cau_khoa_tai_khoan
+                        (id, tai_khoan_bi_de_xuat_id, nguoi_de_xuat_id, ly_do_de_xuat, snapshot_can_cu, tao_luc)
+                    VALUES (?, ?, ?, 'Đề xuất khóa thử nghiệm S3-16',
+                            '{"soTinViPham":3,"mocViPhamMoiNhat":null,"mocTuChoiGanNhat":null,"suKienViPham":[],"baoCaoIds":[],"suKienViPhamDaChon":[]}'::jsonb, ?)
+                    """, yeuCauKhoaId, user3Id, kdvId, Timestamp.from(now.minusSeconds(90)));
+
+            // SO_TIN_LUU tin đã duyệt được user4 lưu: nhiều hơn một trang (12 tin/trang) của /tin-da-luu.
+            for (int i = 1; i <= SO_TIN_LUU; i++) {
+                UUID tinLuuId = UUID.randomUUID();
+                UUID banLuuId = UUID.randomUUID();
+                Timestamp dangLuc = Timestamp.from(now.minusSeconds(600L + i));
+                db.update("""
+                        INSERT INTO se214.tin_bat_dong_san
+                            (id, chu_id, trang_thai, ngay_dang, phien_ban_hien_tai_id, phien_ban_da_duyet_id, phien_ban_cap_nhat)
+                        VALUES (?, ?, 'da_duyet', ?, ?, ?, 0)
+                        """, tinLuuId, user2Id, dangLuc, banLuuId, banLuuId);
+                db.update("""
+                        INSERT INTO se214.phien_ban_tin
+                            (id, tin_id, so_phien_ban, tieu_de, mo_ta, loai_giao_dich, loai_bds,
+                             gia_goc, don_vi_gia, dien_tich_m2, dia_chi, khu_vuc, vi_do, kinh_do,
+                             ket_qua_so_bo, ket_qua_kiem_duyet, nguoi_duyet_id, thoi_diem_quyet_dinh, tao_luc)
+                        VALUES (?, ?, 1, ?, 'Tin để kiểm bỏ lưu ở trang sau.',
+                                'cho_thue', 'phong_tro', 3000000, 'vnd_thang', 20, '1 Đường Thử',
+                                'TP. Thủ Đức, TP. Hồ Chí Minh', 10.842100, 106.828600,
+                                'dat_so_bo', 'da_duyet', ?, ?, ?)
+                        """, banLuuId, tinLuuId, "Tin lưu S3-16 %02d %s".formatted(i, suffix),
+                        kdvId, dangLuc, dangLuc);
+                db.update("INSERT INTO se214.yeu_thich_tin(tai_khoan_id, tin_id, luu_luc) VALUES (?, ?, ?)",
+                        user4Id, tinLuuId, Timestamp.from(now.minusSeconds(i)));
+            }
         });
 
         String payload = """
-                {"sessionCookieName":"%s","tinId":"%s","listingTitle":"%s","reportImageId":"%s","complaintImageId":"%s","sessions":{"user1":"%s","user2":"%s","kdv":"%s","admin":"%s"}}
+                {"sessionCookieName":"%s","tinId":"%s","listingTitle":"%s","reportImageId":"%s","complaintImageId":"%s","user3Id":"%s","lockRequestId":"%s","savedCount":%d,"complaint2Reason":"%s","sessions":{"user1":"%s","user2":"%s","kdv":"%s","admin":"%s","user3a":"%s","user3b":"%s","user4":"%s"}}
                 """.formatted(
                 SESSION_COOKIE, tinId, listingTitle, reportImageId, complaintImageId,
-                sUser1, sUser2, sKdv, sAdmin
+                user3Id, yeuCauKhoaId, SO_TIN_LUU, lyDoKhieuNai2,
+                sUser1, sUser2, sKdv, sAdmin, sUser3a, sUser3b, sUser4
         );
 
-        Path log = Path.of("target", "s316-" + viewport + ".log");
+        Path log = Path.of("target", "s316-" + browser + "-" + viewport + ".log");
         Files.createDirectories(log.getParent());
-        ProcessBuilder pb = new ProcessBuilder("python", "-X", "utf8", "src/test/e2e/s316.py", viewport)
+        ProcessBuilder pb = new ProcessBuilder("python", "-X", "utf8", "src/test/e2e/s316.py", viewport, browser)
                 .redirectErrorStream(true)
                 .redirectOutput(log.toFile());
         pb.environment().put("S316_BASE_URL", "http://127.0.0.1:48692");
@@ -184,11 +252,11 @@ class S316SecurityDesktopMobileE2E {
             try (var input = new PrintWriter(process.getOutputStream(), false, StandardCharsets.UTF_8)) {
                 input.println(payload);
             }
-            assertThat(process.waitFor(180, TimeUnit.SECONDS))
-                    .as("Playwright %s quá thời gian chờ", viewport)
+            assertThat(process.waitFor(300, TimeUnit.SECONDS))
+                    .as("Playwright %s/%s quá thời gian chờ", browser, viewport)
                     .isTrue();
             assertThat(process.exitValue())
-                    .as("Playwright %s thất bại:\n%s", viewport, Files.readString(log, StandardCharsets.UTF_8))
+                    .as("Playwright %s/%s thất bại:\n%s", browser, viewport, Files.readString(log, StandardCharsets.UTF_8))
                     .isZero();
         } finally {
             if (process.isAlive()) {
@@ -203,6 +271,10 @@ class S316SecurityDesktopMobileE2E {
                 "0901234567", role, TrangThaiTaiKhoan.HOAT_DONG, true, 0L,
                 "san_sang", null, now, now, now
         ));
+        return taoPhienThem(id, now);
+    }
+
+    private String taoPhienThem(UUID id, Instant now) {
         String raw = UUID.randomUUID().toString();
         phien.save(new PhienXacThuc(
                 UUID.randomUUID(), id, session.hashSessionCookie(raw), 0L, now, null, null,
