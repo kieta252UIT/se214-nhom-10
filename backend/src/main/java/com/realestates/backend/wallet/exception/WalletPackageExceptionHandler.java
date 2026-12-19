@@ -2,6 +2,7 @@ package com.realestates.backend.wallet.exception;
 
 import com.realestates.backend.auth.dto.LoiApiResponse;
 import com.realestates.backend.auth.exception.AuthExceptionHandler;
+import com.realestates.backend.wallet.application.payment.CongThanhToanKhongKhaDungException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.core.Ordered;
@@ -14,6 +15,19 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Order(Ordered.HIGHEST_PRECEDENCE + 6)
 @RestControllerAdvice
 public class WalletPackageExceptionHandler {
+
+    @ExceptionHandler(NapViException.class)
+    public ResponseEntity<LoiApiResponse> handleNapVi(NapViException ex, HttpServletRequest request) {
+        return AuthExceptionHandler.buildErrorResponse(ex.getStatus(), ex.getMaLoi(), ex.getMessage(), List.of(), request);
+    }
+
+    @ExceptionHandler(CongThanhToanKhongKhaDungException.class)
+    public ResponseEntity<LoiApiResponse> handleCongThanhToan(
+            CongThanhToanKhongKhaDungException ex, HttpServletRequest request
+    ) {
+        return AuthExceptionHandler.buildErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMaLoi(),
+                ex.getMessage(), List.of(), request);
+    }
 
     @ExceptionHandler(InsufficientBalanceException.class)
     public ResponseEntity<LoiApiResponse> handleInsufficientBalance(
