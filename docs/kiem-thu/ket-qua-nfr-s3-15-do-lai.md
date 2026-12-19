@@ -8,13 +8,15 @@
 - **Phiên bản đo** `main` tại commit `9830bfe` (`9830bfe58812c0bb13de6e3a51c4169c0cbb61ca`), sau PR #76 (`df3f7c3`), #80 (`34fab47`), #84 (`19841da`) và #85 (`9830bfe`). Flyway đã áp dụng 19 migration có phiên bản (`V1..V18`, gồm `16.1`).
 - **Trạng thái Release Candidate** Tại thời điểm đo, `main@9830bfe` đã có đủ chức năng Sprint 3 và cả hai PR tối ưu, sửa lỗi của `S3-15` (#76, #85). Các PR còn mở (#81–#83) chỉ liên quan đến kiểm thử và tài liệu. Không còn PR mở thay đổi mã chạy thực tế. Nhóm chưa gắn thẻ Git RC chính thức (`S3-13`, dòng 33 backlog).
 
+[Manifest chạy k6 & checksum](bang-chung-nfr-s3-15/s3-15-run-manifest.json) ghi lại cấu hình tải và mã SHA-256 của các tệp bằng chứng. Với NFR-02, có thể đối chiếu từng lượt Lighthouse với trạng thái HTTP của từng ảnh theo Run-ID và tên báo cáo.
+
 | Bài đo | Run-ID | Bằng chứng |
 |---|---|---|
-| NFR-01 — tải tìm kiếm | `nfr01-s315-20261219` | [Summary k6](bang-chung-nfr-s3-15/nfr-01-summary.json) |
+| NFR-01 — tải tìm kiếm | `nfr01-s315-20261219` | [Summary k6](bang-chung-nfr-s3-15/nfr-01-summary.json) · [Manifest chạy k6 & checksum](bang-chung-nfr-s3-15/s3-15-run-manifest.json) |
 | NFR-01 — BR-01/06 dưới tải | `nfr01-s315-20261219-under-load` | [JSON](bang-chung-nfr-s3-15/nfr-01-br-probe.json) · [Bảng probe](bang-chung-nfr-s3-15/nfr-01-br-probe.md) |
-| NFR-02 — Lighthouse lô 1 | `nfr02-s315-20261219` | [JSON](bang-chung-nfr-s3-15/nfr-02-summary-batch1.json) · [Bảng tổng hợp](bang-chung-nfr-s3-15/nfr-02-summary-batch1.md) |
-| NFR-02 — Lighthouse lô 2 | `nfr02-s315-20261219-batch2` | [JSON](bang-chung-nfr-s3-15/nfr-02-summary-batch2.json) · [Bảng tổng hợp](bang-chung-nfr-s3-15/nfr-02-summary-batch2.md) |
-| NFR-03 — tải gợi ý chính thức | `nfr03-s315-20261219-official` | [Summary k6](bang-chung-nfr-s3-15/nfr-03-summary.json) |
+| NFR-02 — Lighthouse lô 1 | `nfr02-s315-20261219` | [JSON](bang-chung-nfr-s3-15/nfr-02-summary-batch1.json) · [Bảng tổng hợp](bang-chung-nfr-s3-15/nfr-02-summary-batch1.md) · [Kiểm chứng 8/8 ảnh](bang-chung-nfr-s3-15/nfr-02-image-checks.json) |
+| NFR-02 — Lighthouse lô 2 | `nfr02-s315-20261219-batch2` | [JSON](bang-chung-nfr-s3-15/nfr-02-summary-batch2.json) · [Bảng tổng hợp](bang-chung-nfr-s3-15/nfr-02-summary-batch2.md) · [Kiểm chứng 8/8 ảnh](bang-chung-nfr-s3-15/nfr-02-image-checks.json) |
+| NFR-03 — tải gợi ý chính thức | `nfr03-s315-20261219-official` | [Summary k6](bang-chung-nfr-s3-15/nfr-03-summary.json) · [Manifest chạy k6 & checksum](bang-chung-nfr-s3-15/s3-15-run-manifest.json) |
 | NFR-03 — kiểm chứng động lần đầu | `nfr03-s315-20261219-dynamic` | 4/5 PASS, xem mục 6. Log lưu cục bộ theo Run-ID. |
 | NFR-03 — kiểm chứng động sau khi cấu hình lại origin | `nfr03-s315-20261219-dynamic-v2` | [JSON](bang-chung-nfr-s3-15/nfr-03-dynamic-probe.json) · [Bảng probe](bang-chung-nfr-s3-15/nfr-03-dynamic-probe.md) |
 
@@ -42,7 +44,13 @@
 | Dữ liệu và tải | Cùng `s3-nfr-dataset-v1.0`, 10.000 tin / 1.000 tài khoản, cùng bộ đầu vào. Mỗi bài k6 khởi động tải 2 phút và đo 10 phút. NFR-02 dùng bản build production và 8 ảnh JPEG tổng hợp trên Supabase Storage thật. |
 | Truy vấn và index | PR #76 tối ưu truy vấn tìm kiếm, đọc gợi ý và ghi điểm theo lô. [Snapshot S3-15](bang-chung-nfr-s3-15/dataset-va-index-s3-15.md) cho thấy cả 29 index trên 10 bảng liên quan giữ nguyên so với S3-14. PR #85 bổ sung xử lý lỗi CSDL tạm thời bằng HTTP 503. |
 
-**Dọn dẹp sau khi đo.** Đã xóa 8/8 ảnh trên Supabase Storage (`cleanupSupabaseOk = true`), xóa container `se214-nfr-postgres` (`cleanupDockerOk = true`) và dừng toàn bộ tiến trình k6, Frontend, Backend, Caddy. Các trường `cleanupProcesses`, `deletedImages` và kết quả dọn dẹp của lượt chính thức được ghi trong `scripts/nfr/results/s315-logs/s3-15-run-meta.json`.
+[Manifest chạy S3-15](bang-chung-nfr-s3-15/s3-15-run-manifest.json) lưu SHA-256 của [kịch bản k6](../../scripts/nfr/kich-ban-nfr-sprint-3.js), [tệp đầu vào mẫu](../../scripts/nfr/inputs-nfr-sprint-3.example.json) và các summary. Tệp đầu vào thực tế có cùng SHA-256 với bản mẫu. Với các biến môi trường của đợt đo, `k6 inspect` xác nhận NFR-01 dùng 200 VUs và NFR-03 dùng 100 req/s. Cả hai đều khởi động tải 2 phút rồi đo 10 phút (`2m + 10m`). Các mốc đầu và cuối mỗi pha trong `rawObservation` là thời điểm sớm nhất và muộn nhất của mẫu `http_reqs` trong log k6.
+
+**Kiểm tra checksum.** Theo quy ước `sha256-utf8-lf`, bộ kiểm thử chuyển CRLF thành LF như cách Git lưu các tệp này trong kho mã, rồi tính SHA-256 trên các byte UTF-8 không BOM. Vì vậy, các ca `EV-01..05` trong [bộ kiểm thử NFR](../../scripts/nfr/test-nfr-scripts.ps1) cho cùng kết quả trên Windows và Linux, bất kể cấu hình `core.autocrlf`. Ca `EV-03` đổi kiểu xuống dòng trên bản sao hai tệp summary rồi kiểm tra lại cả manifest và bằng chứng ảnh.
+
+**Giới hạn đối chiếu.** Đợt S3-14 (`3574ab2`) không lưu tệp JSON manifest k6 riêng trong kho mã. Để đối chiếu tải và thời lượng của đợt đó, nhóm dựa vào [báo cáo S3-14](ket-qua-nfr-sprint-3.md), giá trị mặc định trong `kich-ban-nfr-sprint-3.js` cùng `vus_max` và số request trong [summary NFR-01](bang-chung-nfr-s3-14/nfr-01-summary.json) và [summary NFR-03](bang-chung-nfr-s3-14/nfr-03-summary.json). Đợt S3-15 có đầy đủ manifest và checksum trong kho mã.
+
+**Dọn dẹp sau khi đo.** Đã xóa 8/8 ảnh trên Supabase Storage (`cleanupSupabaseOk = true`), xóa container `se214-nfr-postgres` (`cleanupDockerOk = true`) và dừng toàn bộ tiến trình k6, Frontend, Backend, Caddy. Mục `environment.cleanup` trong [manifest S3-15](bang-chung-nfr-s3-15/s3-15-run-manifest.json) ghi lại kết quả này từ `s3-15-run-meta.json`, gồm cả `cleanupProcesses` và `deletedImages`.
 
 ## 4. NFR-01 — Tìm kiếm và BR-01/06 dưới tải
 
@@ -74,7 +82,9 @@ k6 chạy 200 VUs, exit code **99**. Bảng giữ nguyên giá trị `http_req_d
 
 Đo trang `https://localhost/tin-dang/32000000-0000-4000-8010-000000000004` với cùng profile [Lighthouse S3-14](bang-chung-nfr-s3-14/nfr-02-summary.json). Lighthouse Mobile 4G dùng viewport `390×844` (`dsf=3`), throttling `devtools`, RTT 150 ms, tải xuống 4096 kbps, tải lên 1024 kbps và CPU slowdown 4×. Mỗi lượt dùng thư mục dữ liệu Chrome riêng để đo cache lạnh.
 
-Hai bảng giữ đủ **10 lượt**, dùng nguyên `FcpRawMs`, `LcpRawMs`, `TbtMs`, `Cls` và `PerfScore` từ summary JSON. Cột ảnh HTTP 200 lấy từ `lighthouse[].checks` trong `s3-15-run-meta.json`, đối chiếu theo Run-ID và tên báo cáo. Cả 10 lượt đều nhận HTTP 200 từ API chi tiết tin và gửi đủ 8 yêu cầu ảnh.
+Hai bảng giữ đủ **10 lượt**, dùng nguyên `FcpRawMs`, `LcpRawMs`, `TbtMs`, `Cls` và `PerfScore` từ summary JSON. Cột ảnh HTTP 200 lấy từ [Kiểm chứng trạng thái HTTP từng ảnh (10 lượt)](bang-chung-nfr-s3-15/nfr-02-image-checks.json), trích từ các yêu cầu mạng trong báo cáo Lighthouse gốc. Cả 10 lượt đều nhận HTTP 200 từ API chi tiết tin và gửi đủ 8 yêu cầu ảnh.
+
+**Điều kiện nghiệm thu từng lượt.** Một lượt chỉ đạt khi FCP ≤ 1500 ms, LCP ≤ 2500 ms, không có `runtimeError`, `GET /api/listings/{id}` trả HTTP 200 và cả **8/8 ảnh** khác nhau đều trả HTTP 200. Các ca `EV-01..02` trong [test-nfr-scripts.ps1](../../scripts/nfr/test-nfr-scripts.ps1) đối chiếu Run-ID, số lượt, tên báo cáo và `fetchTime`, tính lại kết quả **4/5 ở lô 1** và **5/5 ở lô 2**, rồi kiểm tra rằng chỉ một ảnh trả HTTP 503 cũng khiến lượt đó không đạt dù FCP và LCP đều đạt.
 
 ### Lô 1 — `nfr02-s315-20261219`
 

@@ -1,0 +1,808 @@
+{
+  "schemaVersion": "1.0",
+  "checksumAlgorithm": "sha256-utf8-lf",
+  "gitCommit": "9830bfe58812c0bb13de6e3a51c4169c0cbb61ca",
+  "listingId": "32000000-0000-4000-8010-000000000004",
+  "expectedImageCount": 8,
+  "minimumValidPassingRuns": 5,
+  "batches": [
+    {
+      "batch": 1,
+      "runId": "nfr02-s315-20261219",
+      "summaryFile": "nfr-02-summary-batch1.json",
+      "summarySha256": "ebfe136d9a7388825290880e3936887a77e361a469df5d196f3746d70cd9a794",
+      "totalRuns": 5,
+      "validImageRuns": 4,
+      "acceptedPassingRuns": 4,
+      "runs": [
+        {
+          "run": 1,
+          "runId": "nfr02-s315-20261219",
+          "jsonReport": "run-01.report.json",
+          "fetchTime": "2026-12-19T08:54:53.814Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 6,
+          "allImagesHttp200": false,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150403,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144775,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140683,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 503,
+              "transferSize": 190,
+              "mimeType": "application/json"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 503,
+              "transferSize": 190,
+              "mimeType": "application/json"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143134,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "runId": "nfr02-s315-20261219",
+          "jsonReport": "run-02.report.json",
+          "fetchTime": "2026-12-19T08:55:15.751Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150380,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144752,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141222,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142687,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "run": 3,
+          "runId": "nfr02-s315-20261219",
+          "jsonReport": "run-03.report.json",
+          "fetchTime": "2026-12-19T08:55:31.992Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150380,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146575,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144752,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141199,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142664,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "run": 4,
+          "runId": "nfr02-s315-20261219",
+          "jsonReport": "run-04.report.json",
+          "fetchTime": "2026-12-19T08:55:49.452Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150403,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144752,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141199,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142664,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "run": 5,
+          "runId": "nfr02-s315-20261219",
+          "jsonReport": "run-05.report.json",
+          "fetchTime": "2026-12-19T08:56:06.672Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150403,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144752,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141199,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142664,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "batch": 2,
+      "runId": "nfr02-s315-20261219-batch2",
+      "summaryFile": "nfr-02-summary-batch2.json",
+      "summarySha256": "4754f68d0c7c8a024a2301cf17a35eb84c8373bfdcff48af3e3b460adf824f95",
+      "totalRuns": 5,
+      "validImageRuns": 5,
+      "acceptedPassingRuns": 5,
+      "runs": [
+        {
+          "run": 1,
+          "runId": "nfr02-s315-20261219-batch2",
+          "jsonReport": "run-01.report.json",
+          "fetchTime": "2026-12-19T08:56:25.512Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150403,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144761,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141199,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142664,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "runId": "nfr02-s315-20261219-batch2",
+          "jsonReport": "run-02.report.json",
+          "fetchTime": "2026-12-19T08:56:42.331Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150380,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144752,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141199,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142664,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "run": 3,
+          "runId": "nfr02-s315-20261219-batch2",
+          "jsonReport": "run-03.report.json",
+          "fetchTime": "2026-12-19T08:56:59.283Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150403,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144752,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141199,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142664,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "run": 4,
+          "runId": "nfr02-s315-20261219-batch2",
+          "jsonReport": "run-04.report.json",
+          "fetchTime": "2026-12-19T08:57:16.261Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150380,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144752,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141199,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142664,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        },
+        {
+          "run": 5,
+          "runId": "nfr02-s315-20261219-batch2",
+          "jsonReport": "run-05.report.json",
+          "fetchTime": "2026-12-19T08:57:33.380Z",
+          "listingApiPath": "/api/listings/32000000-0000-4000-8010-000000000004",
+          "listingApiStatus": 200,
+          "imageRequestCount": 8,
+          "imageHttp200Count": 8,
+          "allImagesHttp200": true,
+          "images": [
+            {
+              "index": 1,
+              "imageId": "32000000-0000-4000-8050-000000000001",
+              "path": "/api/images/32000000-0000-4000-8050-000000000001/content",
+              "statusCode": 200,
+              "transferSize": 150380,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 2,
+              "imageId": "32000000-0000-4000-8050-000000000002",
+              "path": "/api/images/32000000-0000-4000-8050-000000000002/content",
+              "statusCode": 200,
+              "transferSize": 139995,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 3,
+              "imageId": "32000000-0000-4000-8050-000000000003",
+              "path": "/api/images/32000000-0000-4000-8050-000000000003/content",
+              "statusCode": 200,
+              "transferSize": 146552,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 4,
+              "imageId": "32000000-0000-4000-8050-000000000004",
+              "path": "/api/images/32000000-0000-4000-8050-000000000004/content",
+              "statusCode": 200,
+              "transferSize": 144752,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 5,
+              "imageId": "32000000-0000-4000-8050-000000000005",
+              "path": "/api/images/32000000-0000-4000-8050-000000000005/content",
+              "statusCode": 200,
+              "transferSize": 140660,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 6,
+              "imageId": "32000000-0000-4000-8050-000000000006",
+              "path": "/api/images/32000000-0000-4000-8050-000000000006/content",
+              "statusCode": 200,
+              "transferSize": 141199,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 7,
+              "imageId": "32000000-0000-4000-8050-000000000007",
+              "path": "/api/images/32000000-0000-4000-8050-000000000007/content",
+              "statusCode": 200,
+              "transferSize": 142664,
+              "mimeType": "image/jpeg"
+            },
+            {
+              "index": 8,
+              "imageId": "32000000-0000-4000-8050-000000000008",
+              "path": "/api/images/32000000-0000-4000-8050-000000000008/content",
+              "statusCode": 200,
+              "transferSize": 143111,
+              "mimeType": "image/jpeg"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "totalRuns": 10,
+    "validImageRuns": 9,
+    "acceptedPassingRuns": 9,
+    "meetsMinimumFiveValidPassingRuns": true
+  }
+}
