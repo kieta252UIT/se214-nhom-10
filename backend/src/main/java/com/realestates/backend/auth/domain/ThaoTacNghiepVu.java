@@ -45,7 +45,9 @@ public enum ThaoTacNghiepVu {
     DIEU_CHINH_VI_QUAN_TRI(false, false),
     GIAI_QUYET_KHIEU_NAI(false, false),
     // Sprint 3 (S3-10, UC-22): Admin chạy, xem và xuất phiên đối soát giao dịch
-    DOI_SOAT_GIAO_DICH_QUAN_TRI(false, false);
+    DOI_SOAT_GIAO_DICH_QUAN_TRI(false, false),
+    // Sprint 3 (S3-11, UC-19..21): Admin xem thống kê doanh thu, tin/vi phạm và giám sát vận hành (chỉ đọc)
+    XEM_THONG_KE_VA_GIAM_SAT_QUAN_TRI(false, false);
 
     private final boolean choPhepKhach;
     private final boolean yeuCauChuSoHuuTaiNguyen;

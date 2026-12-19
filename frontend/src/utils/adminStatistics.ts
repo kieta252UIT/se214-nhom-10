@@ -18,10 +18,29 @@ export function kyMacDinh(hienTai = new Date()): KyThongKe {
   return { tuNgay: `${year}-${month}-01`, denNgay: `${year}-${month}-${day}` };
 }
 
+// Backend trả 400 khi kỳ dài hơn 366 ngày (tính cả hai đầu).
+export const SO_NGAY_TOI_DA = 366;
+
+function soNgay(ngay: string) {
+  return Date.parse(`${ngay}T00:00:00Z`) / 86_400_000;
+}
+
 export function kiemTraKy({ tuNgay, denNgay }: KyThongKe) {
   if (!tuNgay || !denNgay) return "Vui lòng chọn đủ ngày bắt đầu và ngày kết thúc.";
   if (tuNgay > denNgay) return "Ngày bắt đầu không được sau ngày kết thúc.";
+  if (soNgay(denNgay) - soNgay(tuNgay) >= SO_NGAY_TOI_DA) {
+    return `Kỳ thống kê tối đa ${SO_NGAY_TOI_DA} ngày.`;
+  }
   return null;
+}
+
+const nhanTrangThaiDichVu = new Map([
+  ["hoat_dong", "Hoạt động bình thường"],
+  ["suy_giam", "Suy giảm"],
+]);
+
+export function trangThaiDichVu(ma: string) {
+  return nhanTrangThaiDichVu.get(ma) ?? ma;
 }
 
 export function thamSoTin({ tuNgay, denNgay }: KyThongKe) {

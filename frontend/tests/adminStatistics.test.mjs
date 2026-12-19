@@ -13,6 +13,7 @@ import {
   taiThongKe,
   thamSoDoanhThu,
   thamSoTin,
+  trangThaiDichVu,
 } from "../src/utils/adminStatistics.ts";
 
 const ky = { tuNgay: "2026-02-01", denNgay: "2026-02-28" };
@@ -46,6 +47,11 @@ describe("Bộ lọc thống kê", () => {
     assert.ok(kiemTraKy({ ...ky, denNgay: "" }));
     assert.ok(kiemTraKy({ ...ky, denNgay: "2026-01-31" }));
     assert.equal(kiemTraKy({ ...ky, denNgay: ky.tuNgay }), null);
+  });
+
+  it("giới hạn kỳ 366 ngày như backend, tính cả hai đầu", () => {
+    assert.equal(kiemTraKy({ tuNgay: "2025-12-02", denNgay: "2026-12-02" }), null);
+    assert.equal(kiemTraKy({ tuNgay: "2025-11-30", denNgay: "2026-12-01" }), "Kỳ thống kê tối đa 366 ngày.");
   });
 });
 
@@ -116,6 +122,12 @@ describe("TS3-036 — Tin, báo cáo và giám sát", () => {
     assert.equal(chiSoDo(null, "ms"), "Chưa có dữ liệu");
     assert.equal(chiSoDo(0, "ms"), "0 ms");
     assert.equal(chiSoDo(0.25, "%"), "0,25 %");
+  });
+
+  it("hiển thị nhãn tiếng Việt cho trạng thái dịch vụ, giữ nguyên mã lạ", () => {
+    assert.equal(trangThaiDichVu("hoat_dong"), "Hoạt động bình thường");
+    assert.equal(trangThaiDichVu("suy_giam"), "Suy giảm");
+    assert.equal(trangThaiDichVu("bao_tri"), "bao_tri");
   });
 });
 
