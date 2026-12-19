@@ -406,10 +406,10 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
                     : response.andExpect(status().isCreated()).andReturn();
         };
         var ketQua = thucThiTheoThuTuKhoa(napTruoc ? nap : dieuChinh, napTruoc ? dieuChinh : nap);
-        String soDuCuoi = Long.toString(600000 + (thieuTien ? 0 : bienDong));
-        kiemTraVi(soDuCuoi, 0);
+        String soDuSauWebhook = Long.toString(600000 + (thieuTien ? 0 : bienDong));
+        kiemTraVi(soDuSauWebhook, 0);
         nhanTien(callback).andExpect(jsonPath("$.hanhDong").value("DA_GHI_NHAN_BO_QUA_LAP"));
-        kiemTraVi(soDuCuoi, 0);
+        kiemTraVi(soDuSauWebhook, 0);
         if (thieuTien) {
             assertThat(ht.dem("""
                     SELECT count(*) FROM se214.giao_dich_vi
@@ -421,12 +421,18 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
                     SELECT count(*) FROM se214.nhat_ky_kiem_toan
                     WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'
                     """, chu.taiKhoan().getId())).isZero();
-            return;
         }
 
-        var dieuChinhLanDau = noiDung(ketQua.get(napTruoc ? 1 : 0));
-        assertThat(dieuChinhLanDau.get("soDuTruocVnd").asLong()).isEqualTo(truoc);
-        assertThat(dieuChinhLanDau.get("soDuSauVnd").asLong()).isEqualTo(truoc + bienDong);
+        // HTTP 409 không ghi nhận khóa. Sau khi nạp đủ, thử lại đúng yêu cầu và khóa cũ.
+        var dieuChinhThanhCong = thieuTien
+                ? dieuChinhVi(phienAdmin, csrfAdmin, chieu, soTien).andExpect(status().isCreated()).andReturn()
+                : ketQua.get(napTruoc ? 1 : 0);
+        var dieuChinhLanDau = noiDung(dieuChinhThanhCong);
+        long truocKhiGhi = thieuTien ? 600000 : truoc;
+        String soDuCuoi = Long.toString(600000 + bienDong);
+        kiemTraVi(soDuCuoi, 0);
+        assertThat(dieuChinhLanDau.get("soDuTruocVnd").asLong()).isEqualTo(truocKhiGhi);
+        assertThat(dieuChinhLanDau.get("soDuSauVnd").asLong()).isEqualTo(truocKhiGhi + bienDong);
         assertThat(noiDung(dieuChinhVi(phienAdmin, csrfAdmin, chieu, soTien)
                 .andExpect(status().isOk()).andReturn())).isEqualTo(dieuChinhLanDau);
         kiemTraVi(soDuCuoi, 0);
@@ -434,7 +440,7 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
                 SELECT loai FROM se214.giao_dich_vi WHERE vi_id = ?
                 AND loai IN ('nap_tien','dieu_chinh_admin') AND trang_thai = 'thanh_cong'
                 """, String.class, viId)).containsExactlyInAnyOrder("nap_tien", "dieu_chinh_admin");
-        kiemTraAuditDieuChinh(truoc, truoc + bienDong);
+        kiemTraAuditDieuChinh(truocKhiGhi, truocKhiGhi + bienDong);
     }
 
     private void kiemTraAuditDieuChinh(long truoc, long sau) {

@@ -3,7 +3,12 @@ package com.realestates.backend.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.realestates.backend.auth.application.AuthBrowserSessionLifecyclePort;
-import com.realestates.backend.auth.domain.*;
+import com.realestates.backend.auth.domain.PhienXacThuc;
+import com.realestates.backend.auth.domain.PhienXacThucRepository;
+import com.realestates.backend.auth.domain.TaiKhoan;
+import com.realestates.backend.auth.domain.TaiKhoanRepository;
+import com.realestates.backend.auth.domain.TrangThaiTaiKhoan;
+import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
 import com.realestates.backend.database.TestDatabaseSettings;
 import com.realestates.backend.listing.infrastructure.InMemoryAnhStorageAdapter;
 import com.realestates.backend.report.application.AnhBangChungStorage;
@@ -13,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,7 +29,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
 
-// Chỉ chạy theo yêu cầu qua -Dtest=S309ComplaintE2E với DB thử riêng.
+@EnabledIfEnvironmentVariable(named = "RUN_S309_E2E", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.DEFINED_PORT, properties = {
         "app.repository.type=postgres", "server.address=127.0.0.1", "server.port=48691",
         "app.security.allowed-origins=http://127.0.0.1:48691",
