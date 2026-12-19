@@ -22,7 +22,7 @@ Dùng TSP Sprint 2 làm danh mục ca. Đối chiếu API theo [hợp đồng c�
 | P3 | Main đã có ghi chẩn đoán gián đoạn đăng nhập. Bản vá nguyên nhân kết nối và kiểm với Supabase thật nằm ngoài mốc đối chiếu này. |
 | P4 | Còn retest Z04, E02, F01, F02 và giao diện sau sửa, gồm hai trình duyệt và viewport 390×844. |
 | P5 | Báo cáo và hồi quy đã merge. N03 còn thiếu ma trận đối chiếu toàn bộ hợp đồng, N16 còn thiếu QA email thật. [PR #60](https://github.com/kieta252UIT/se214-nhom-10/pull/60) |
-| P6 | Đã quyết ngày 19/12/2026 (D16, D17 trong `docs/sprint-3/s3-quyet-dinh-ky-thuat.md`): biên đúng 24 giờ vẫn tính (cửa sổ đóng); biến thể "giá đổi" của TS2-12 không áp dụng vì giá gói cố định. Hai ca test biên 24h00m00s: xem PR (đang mở). |
+| P6 | Đã quyết ngày 19/12/2026 (D16, D17 trong `docs/sprint-3/s3-quyet-dinh-ky-thuat.md`): biên đúng 24 giờ vẫn tính (cửa sổ đóng); biến thể "giá đổi" của TS2-12 không áp dụng vì giá gói cố định. Hai ca test biên 24h00m00s: xem PR #89. |
 | P7 | R04 sửa quyền đọc ảnh căn cứ trong in-memory tại 8f768fb. R05 sửa dọn tệp khi ghi metadata và xóa bù cùng lỗi. [Commit R04](https://github.com/kieta252UIT/se214-nhom-10/commit/8f768fb) · [PR #59](https://github.com/kieta252UIT/se214-nhom-10/pull/59) |
 | P8 | Hồ sơ API, SDD, mô hình và truy vết được cập nhật trong PR #68. Chờ kết quả demo, nghiệm thu và chữ ký. |
 
