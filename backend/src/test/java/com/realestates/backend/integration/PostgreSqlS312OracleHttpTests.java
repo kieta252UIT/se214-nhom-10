@@ -108,10 +108,21 @@ class PostgreSqlS312OracleHttpTests {
         Instant truocKy = vn("2025-05-09T23:59:59");
         Instant trongKy = vn("2025-05-10T10:00:00");
         Instant sauKy = vn("2025-05-11T00:00:00");
+        String body = "{\"tuNgay\":\"2025-05-10\",\"denNgay\":\"2025-05-10\",\"ghiChu\":\"S3-12 đối soát\"}";
 
+        // Chụp mốc nền cùng kỳ trước khi seed các ví mới để đối chiếu phần tăng độc lập với các ví từ test khác.
         cong.xoaDuLieuMoPhong();
         cong.datTrangThaiNguonDoiSoat(TrangThaiNguonDoiSoat.SAN_SANG, null);
         cong.xacNhanDuLieuDayDuTuMoc(tu);
+        JsonNode phienTruoc = docJson(postAdmin(admin, "/api/admin/reconciliations/run",
+                "s312-ds-base-" + UUID.randomUUID(), body).andExpect(status().isCreated()));
+        long dauKyTruoc = phienTruoc.get("tongSoDuDauKyVnd").asLong();
+        long napTruoc = phienTruoc.get("tongNapTrongKyVnd").asLong();
+        long hoanTruoc = phienTruoc.get("tongHoanTrongKyVnd").asLong();
+        long dieuChinhTruoc = phienTruoc.get("tongDieuChinhRongVnd").asLong();
+        long muaGoiTruoc = phienTruoc.get("tongMuaGoiTrongKyVnd").asLong();
+        long cuoiKyTruoc = phienTruoc.get("tongSoDuCuoiKyVnd").asLong();
+
         // 1) Khoản thu cổng 200.000 không có bút toán ví -> CONG_THU_CHUA_CONG_VI.
         BangChungThuTienCong bcChuaCong = ghiKhoanThuCong(chu.id(), "S312-NAP-MISS-" + UUID.randomUUID(), 200_000, trongKy);
         // 2) Khoản thu cổng 150.000 nhưng ví ghi 200.000 cùng mã thu -> LECH_SO_TIEN.
@@ -138,7 +149,6 @@ class PostgreSqlS312OracleHttpTests {
         try {
             String khoaDs = "s312-ds-" + UUID.randomUUID();
             String khoaThieu = "s312-ds-thieu-" + UUID.randomUUID();
-            String body = "{\"tuNgay\":\"2025-05-10\",\"denNgay\":\"2025-05-10\",\"ghiChu\":\"S3-12 đối soát\"}";
             JsonNode phien1 = docJson(postAdmin(admin, "/api/admin/reconciliations/run", khoaDs, body)
                     .andExpect(status().isCreated())
                     .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")));
@@ -149,14 +159,24 @@ class PostgreSqlS312OracleHttpTests {
             assertThat(phien1.get("mocChot").asString()).isNotBlank();
             assertThat(phien1.get("tongThuCongVnd").asLong()).isEqualTo(350_000L);
 
-            // Đối chiếu tổng hợp kỳ với SQL Oracle độc lập trên se214.giao_dich_vi.
-            long[] oracle = oracleDoiSoat(tu, den);
-            assertThat(phien1.get("tongSoDuDauKyVnd").asLong()).isEqualTo(oracle[0]);
-            assertThat(phien1.get("tongNapTrongKyVnd").asLong()).isEqualTo(oracle[1]);
-            assertThat(phien1.get("tongHoanTrongKyVnd").asLong()).isEqualTo(oracle[2]);
-            assertThat(phien1.get("tongDieuChinhRongVnd").asLong()).isEqualTo(oracle[3]);
-            assertThat(phien1.get("tongMuaGoiTrongKyVnd").asLong()).isEqualTo(oracle[4]);
-            assertThat(phien1.get("tongSoDuCuoiKyVnd").asLong()).isEqualTo(oracle[5]);
+            // Đối chiếu phần tăng do fixture (vi, viNgoaiKy mở sổ = 0) với SQL Oracle độc lập trực tiếp trên se214.giao_dich_vi.
+            long[] oracle = oracleDoiSoatCuaVi(vi, viNgoaiKy, tu, den);
+            long dauKy = phien1.get("tongSoDuDauKyVnd").asLong();
+            long nap = phien1.get("tongNapTrongKyVnd").asLong();
+            long hoan = phien1.get("tongHoanTrongKyVnd").asLong();
+            long dieuChinh = phien1.get("tongDieuChinhRongVnd").asLong();
+            long muaGoi = phien1.get("tongMuaGoiTrongKyVnd").asLong();
+            long cuoiKy = phien1.get("tongSoDuCuoiKyVnd").asLong();
+            assertThat(new long[]{
+                    dauKy - dauKyTruoc,
+                    nap - napTruoc,
+                    hoan - hoanTruoc,
+                    dieuChinh - dieuChinhTruoc,
+                    muaGoi - muaGoiTruoc,
+                    cuoiKy - cuoiKyTruoc
+            }).containsExactly(oracle)
+                    .containsExactly(1_000_000L, 240_000L, 50_000L, 20_000L, 49_000L, 1_261_000L);
+            assertThat(dauKy + nap + hoan + dieuChinh - muaGoi).isEqualTo(cuoiKy);
 
             List<String> loaiLoi = phien1.get("danhSachSaiLech").valueStream()
                     .map(n -> n.get("loaiSaiLech").asString())
@@ -220,63 +240,67 @@ class PostgreSqlS312OracleHttpTests {
         Phien chu = taoPhien(VaiTroTaiKhoan.NGUOI_DUNG);
         UUID vi = taoVi(chu.id());
 
-        ghiButToan(vi, "khoi_tao_thu_nghiem", "cong", 500_000, vn("2034-03-01T08:00:00"), null, "thanh_cong");
-        UUID nap = ghiButToan(vi, "nap_tien", "cong", 500_000, vn("2034-03-10T09:00:00"), null, "thanh_cong");
-        UUID muaT1 = ghiButToan(vi, "mua_goi", "tru", 179_000, vn("2034-03-10T10:00:00"), null, "thanh_cong");
-        ghiLanMuaGoi(chu.id(), muaT1, 179_000, "30 days", 2_592_000L);
-        lienKetBoiHoan(ghiButToan(vi, "dieu_chinh", "cong", 79_000, vn("2034-03-12T10:00:00"), muaT1, "thanh_cong"),
-                vi, admin.id(), "dieu_chinh", true, muaT1, null);
-        // Hoàn tiền nạp ví & điều chỉnh không gắn gói: không được trừ nhầm doanh thu gói.
-        ghiButToan(vi, "hoan_tien", "cong", 100_000, vn("2034-03-12T11:00:00"), nap, "thanh_cong");
-        lienKetBoiHoan(ghiButToan(vi, "dieu_chinh", "cong", 50_000, vn("2034-03-13T11:00:00"), null, "thanh_cong"),
-                vi, admin.id(), "dieu_chinh", false, null, null);
-        // Giao dịch thất bại không tính; biên cuối tháng VN.
-        ghiButToan(vi, "nap_tien", "cong", 20_000, vn("2034-03-15T09:00:00"), null, "that_bai");
-        ghiButToan(vi, "nap_tien", "cong", 10_000, vn("2034-03-31T23:59:59"), null, "thanh_cong");
-        ghiButToan(vi, "nap_tien", "cong", 70_000, vn("2034-04-01T00:00:00"), null, "thanh_cong");
+        try {
+            ghiButToan(vi, "khoi_tao_thu_nghiem", "cong", 500_000, vn("2034-03-01T08:00:00"), null, "thanh_cong");
+            UUID nap = ghiButToan(vi, "nap_tien", "cong", 500_000, vn("2034-03-10T09:00:00"), null, "thanh_cong");
+            UUID muaT1 = ghiButToan(vi, "mua_goi", "tru", 179_000, vn("2034-03-10T10:00:00"), null, "thanh_cong");
+            ghiLanMuaGoi(chu.id(), muaT1, 179_000, "30 days", 2_592_000L);
+            lienKetBoiHoan(ghiButToan(vi, "dieu_chinh", "cong", 79_000, vn("2034-03-12T10:00:00"), muaT1, "thanh_cong"),
+                    vi, admin.id(), "dieu_chinh", true, muaT1, null);
+            // Hoàn tiền nạp ví & điều chỉnh không gắn gói: không được trừ nhầm doanh thu gói.
+            ghiButToan(vi, "hoan_tien", "cong", 100_000, vn("2034-03-12T11:00:00"), nap, "thanh_cong");
+            lienKetBoiHoan(ghiButToan(vi, "dieu_chinh", "cong", 50_000, vn("2034-03-13T11:00:00"), null, "thanh_cong"),
+                    vi, admin.id(), "dieu_chinh", false, null, null);
+            // Giao dịch thất bại không tính; biên cuối tháng VN.
+            ghiButToan(vi, "nap_tien", "cong", 20_000, vn("2034-03-15T09:00:00"), null, "that_bai");
+            ghiButToan(vi, "nap_tien", "cong", 10_000, vn("2034-03-31T23:59:59"), null, "thanh_cong");
+            ghiButToan(vi, "nap_tien", "cong", 70_000, vn("2034-04-01T00:00:00"), null, "thanh_cong");
 
-        // TS3-034: Mua ở tháng 4, bồi hoàn ở tháng 5.
-        Instant lucMuaT4 = vn("2034-04-28T21:00:00");
-        Instant lucBuT5 = vn("2034-05-03T09:00:00");
-        UUID muaT4 = ghiButToan(vi, "mua_goi", "tru", 179_000, lucMuaT4, null, "thanh_cong");
-        UUID lanMuaT4 = ghiLanMuaGoi(chu.id(), muaT4, 179_000, "30 days", 2_592_000L);
-        UUID kn = ghiKhieuNaiChapThuan(chu.id(), vi, muaT4, admin.id(), lucBuT5);
-        lienKetBoiHoan(ghiButToan(vi, "hoan_tien", "cong", 60_000, lucBuT5, muaT4, "thanh_cong"),
-                vi, admin.id(), "boi_hoan", true, muaT4, kn);
-        dongBoSoDu(vi);
-        long soDuTruoc = soDu(vi);
-        int soButToanTruoc = soButToan(vi);
+            // TS3-034: Mua ở tháng 4, bồi hoàn ở tháng 5.
+            Instant lucMuaT4 = vn("2034-04-28T21:00:00");
+            Instant lucBuT5 = vn("2034-05-03T09:00:00");
+            UUID muaT4 = ghiButToan(vi, "mua_goi", "tru", 179_000, lucMuaT4, null, "thanh_cong");
+            UUID lanMuaT4 = ghiLanMuaGoi(chu.id(), muaT4, 179_000, "30 days", 2_592_000L);
+            UUID kn = ghiKhieuNaiChapThuan(chu.id(), vi, muaT4, admin.id(), lucBuT5);
+            lienKetBoiHoan(ghiButToan(vi, "hoan_tien", "cong", 60_000, lucBuT5, muaT4, "thanh_cong"),
+                    vi, admin.id(), "boi_hoan", true, muaT4, kn);
+            dongBoSoDu(vi);
+            long soDuTruoc = soDu(vi);
+            int soButToanTruoc = soButToan(vi);
 
-        JsonNode t3 = docJson(mvc.perform(getAdmin(admin, "/api/admin/statistics/revenue")
-                        .param("tuNgay", "2034-03-01").param("denNgay", "2034-03-31").param("nhomTheo", "ngay"))
-                .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")));
-        long[] oracleT3 = oracleDoanhThu(LocalDate.parse("2034-03-01"), LocalDate.parse("2034-03-31"));
-        assertThat(new long[]{
-                t3.get("tongTienMuaGoiThanhCongVnd").asLong(),
-                t3.get("tongBoiHoanLienQuanGoiVnd").asLong(),
-                t3.get("doanhThuSauBoiHoanVnd").asLong(),
-                t3.get("tongTienNapViVnd").asLong()
-        }).containsExactly(oracleT3).containsExactly(179_000L, 79_000L, 100_000L, 510_000L);
+            JsonNode t3 = docJson(mvc.perform(getAdmin(admin, "/api/admin/statistics/revenue")
+                            .param("tuNgay", "2034-03-01").param("denNgay", "2034-03-31").param("nhomTheo", "ngay"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")));
+            long[] oracleT3 = oracleDoanhThu(LocalDate.parse("2034-03-01"), LocalDate.parse("2034-03-31"));
+            assertThat(new long[]{
+                    t3.get("tongTienMuaGoiThanhCongVnd").asLong(),
+                    t3.get("tongBoiHoanLienQuanGoiVnd").asLong(),
+                    t3.get("doanhThuSauBoiHoanVnd").asLong(),
+                    t3.get("tongTienNapViVnd").asLong()
+            }).containsExactly(oracleT3).containsExactly(179_000L, 79_000L, 100_000L, 510_000L);
 
-        JsonNode t5 = docJson(mvc.perform(getAdmin(admin, "/api/admin/statistics/revenue")
-                        .param("tuNgay", "2034-05-01").param("denNgay", "2034-05-31").param("nhomTheo", "thang"))
-                .andExpect(status().isOk()));
-        long[] oracleT5 = oracleDoanhThu(LocalDate.parse("2034-05-01"), LocalDate.parse("2034-05-31"));
-        assertThat(new long[]{
-                t5.get("tongTienMuaGoiThanhCongVnd").asLong(),
-                t5.get("tongBoiHoanLienQuanGoiVnd").asLong(),
-                t5.get("doanhThuSauBoiHoanVnd").asLong(),
-                t5.get("tongTienNapViVnd").asLong()
-        }).containsExactly(oracleT5).containsExactly(0L, 60_000L, -60_000L, 0L);
+            JsonNode t5 = docJson(mvc.perform(getAdmin(admin, "/api/admin/statistics/revenue")
+                            .param("tuNgay", "2034-05-01").param("denNgay", "2034-05-31").param("nhomTheo", "thang"))
+                    .andExpect(status().isOk()));
+            long[] oracleT5 = oracleDoanhThu(LocalDate.parse("2034-05-01"), LocalDate.parse("2034-05-31"));
+            assertThat(new long[]{
+                    t5.get("tongTienMuaGoiThanhCongVnd").asLong(),
+                    t5.get("tongBoiHoanLienQuanGoiVnd").asLong(),
+                    t5.get("doanhThuSauBoiHoanVnd").asLong(),
+                    t5.get("tongTienNapViVnd").asLong()
+            }).containsExactly(oracleT5).containsExactly(0L, 60_000L, -60_000L, 0L);
 
-        JsonNode truyVet = t5.get("truyVetBoiHoanLienQuanGoi");
-        assertThat(truyVet).hasSize(1);
-        assertThat(truyVet.get(0).get("lanMuaGocId").asString()).isEqualTo(lanMuaT4.toString());
-        assertThat(truyVet.get(0).get("khacKyMuaVaBoiHoan").asBoolean()).isTrue();
+            JsonNode truyVet = t5.get("truyVetBoiHoanLienQuanGoi");
+            assertThat(truyVet).hasSize(1);
+            assertThat(truyVet.get(0).get("lanMuaGocId").asString()).isEqualTo(lanMuaT4.toString());
+            assertThat(truyVet.get(0).get("khacKyMuaVaBoiHoan").asBoolean()).isTrue();
 
-        assertThat(soDu(vi)).isEqualTo(soDuTruoc);
-        assertThat(soButToan(vi)).isEqualTo(soButToanTruoc);
+            assertThat(soDu(vi)).isEqualTo(soDuTruoc);
+            assertThat(soButToan(vi)).isEqualTo(soButToanTruoc);
+        } finally {
+            xoaDuLieuDoanhThuFixture(vi, chu.id());
+        }
     }
 
     @Test
@@ -288,35 +312,39 @@ class PostgreSqlS312OracleHttpTests {
 
         UUID[] tin1 = taoTin(user.id(), vn("2034-06-05T08:00:00"));
         UUID[] tin2 = taoTin(user.id(), vn("2034-06-15T23:59:59"));
-        // su_kien_vi_pham có UNIQUE(tin_id): tin1 trong kỳ (2034-06), tin2 ngoài kỳ (2034-05).
-        ghiViPham(tin1, user.id(), vn("2034-06-06T08:00:00"));
-        ghiViPham(tin2, user.id(), vn("2034-05-20T08:00:00"));
-        ghiNhatKyTin(kdv.id(), tin1, "phe_duyet", vn("2034-06-06T09:00:00"));
-        ghiNhatKyTin(kdv.id(), tin2, "tu_choi", vn("2034-06-16T09:00:00"));
-        ghiBaoCao(admin.id(), tin1, "cho_xu_ly", null, vn("2034-06-08T08:00:00"));
-        ghiBaoCao(admin.id(), tin2, "da_bac_bo", kdv.id(), vn("2034-06-17T08:00:00"));
+        try {
+            // su_kien_vi_pham có UNIQUE(tin_id): tin1 trong kỳ (2034-06), tin2 ngoài kỳ (2034-05).
+            ghiViPham(tin1, user.id(), vn("2034-06-06T08:00:00"));
+            ghiViPham(tin2, user.id(), vn("2034-05-20T08:00:00"));
+            ghiNhatKyTin(kdv.id(), tin1, "phe_duyet", vn("2034-06-06T09:00:00"));
+            ghiNhatKyTin(kdv.id(), tin2, "tu_choi", vn("2034-06-16T09:00:00"));
+            ghiBaoCao(admin.id(), tin1, "cho_xu_ly", null, vn("2034-06-08T08:00:00"));
+            ghiBaoCao(admin.id(), tin2, "da_bac_bo", kdv.id(), vn("2034-06-17T08:00:00"));
 
-        LocalDate tu = LocalDate.parse("2034-06-01"), den = LocalDate.parse("2034-06-30");
-        JsonNode tkTin = docJson(mvc.perform(getAdmin(admin, "/api/admin/statistics/listings")
-                        .param("tuNgay", "2034-06-01").param("denNgay", "2034-06-30"))
-                .andExpect(status().isOk()));
-        assertThat(tkTin.get("soTinMoi").asLong()).isEqualTo(dem(
-                "SELECT count(*) FROM se214.tin_bat_dong_san WHERE " + ngayVn("ngay_dang"), tu, den));
-        assertThat(tkTin.get("soQuyetDinhPheDuyet").asLong()).isEqualTo(dem(
-                "SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE hanh_dong = 'phe_duyet' AND " + ngayVn("thoi_diem"), tu, den));
-        assertThat(tkTin.get("soQuyetDinhTuChoi").asLong()).isEqualTo(dem(
-                "SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE hanh_dong = 'tu_choi' AND " + ngayVn("thoi_diem"), tu, den));
-        // su_kien_vi_pham đã có ràng buộc UNIQUE(tin_id) theo BR-05; kiểm tra đếm đúng tin vi phạm trong kỳ (loại trừ tin2 ngoài kỳ).
-        assertThat(tkTin.get("soTinViPhamDuyNhat").asLong()).isEqualTo(1L).isEqualTo(dem(
-                "SELECT count(*) FROM se214.su_kien_vi_pham WHERE " + ngayVn("thoi_diem"), tu, den));
-        JsonNode baoCaoNode = tkTin.get("baoCaoTheoTrangThai");
-        for (String trangThai : List.of("cho_xu_ly", "da_xac_nhan", "da_bac_bo", "da_dong")) {
-            assertThat(baoCaoNode.get(trangThai).asLong()).isEqualTo(dem(
-                    "SELECT count(*) FROM se214.bao_cao_vi_pham WHERE trang_thai = ? AND " + ngayVn("gui_luc"),
-                    trangThai, tu, den));
+            LocalDate tu = LocalDate.parse("2034-06-01"), den = LocalDate.parse("2034-06-30");
+            JsonNode tkTin = docJson(mvc.perform(getAdmin(admin, "/api/admin/statistics/listings")
+                            .param("tuNgay", "2034-06-01").param("denNgay", "2034-06-30"))
+                    .andExpect(status().isOk()));
+            assertThat(tkTin.get("soTinMoi").asLong()).isEqualTo(dem(
+                    "SELECT count(*) FROM se214.tin_bat_dong_san WHERE " + ngayVn("ngay_dang"), tu, den));
+            assertThat(tkTin.get("soQuyetDinhPheDuyet").asLong()).isEqualTo(dem(
+                    "SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE hanh_dong = 'phe_duyet' AND " + ngayVn("thoi_diem"), tu, den));
+            assertThat(tkTin.get("soQuyetDinhTuChoi").asLong()).isEqualTo(dem(
+                    "SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE hanh_dong = 'tu_choi' AND " + ngayVn("thoi_diem"), tu, den));
+            // su_kien_vi_pham đã có ràng buộc UNIQUE(tin_id) theo BR-05; kiểm tra đếm đúng tin vi phạm trong kỳ (loại trừ tin2 ngoài kỳ).
+            assertThat(tkTin.get("soTinViPhamDuyNhat").asLong()).isEqualTo(1L).isEqualTo(dem(
+                    "SELECT count(*) FROM se214.su_kien_vi_pham WHERE " + ngayVn("thoi_diem"), tu, den));
+            JsonNode baoCaoNode = tkTin.get("baoCaoTheoTrangThai");
+            for (String trangThai : List.of("cho_xu_ly", "da_xac_nhan", "da_bac_bo", "da_dong")) {
+                assertThat(baoCaoNode.get(trangThai).asLong()).isEqualTo(dem(
+                        "SELECT count(*) FROM se214.bao_cao_vi_pham WHERE trang_thai = ? AND " + ngayVn("gui_luc"),
+                        trangThai, tu, den));
+            }
+            assertThat(baoCaoNode.get("cho_xu_ly").asLong()).isGreaterThanOrEqualTo(1L);
+            assertThat(baoCaoNode.get("da_bac_bo").asLong()).isGreaterThanOrEqualTo(1L);
+        } finally {
+            xoaDuLieuTinFixture(tin1[0], tin2[0]);
         }
-        assertThat(baoCaoNode.get("cho_xu_ly").asLong()).isGreaterThanOrEqualTo(1L);
-        assertThat(baoCaoNode.get("da_bac_bo").asLong()).isGreaterThanOrEqualTo(1L);
 
         // TS3-036 (monitoring): đối chiếu GET /api/admin/monitoring/overview với SQL Oracle trước và sau khi chèn 1 job đối soát thất bại trong 24h.
         JsonNode giamSatTruoc = docJson(mvc.perform(getAdmin(admin, "/api/admin/monitoring/overview"))
@@ -387,38 +415,13 @@ class PostgreSqlS312OracleHttpTests {
 
     // ================================================================== SQL Oracle độc lập
 
-    private long[] oracleDoiSoat(Instant tu, Instant den) {
+    /** SQL Oracle độc lập cho các ví fixture (đều mở sổ bằng 0), không dùng thứ tự UUID để suy luận ví khác. */
+    private long[] oracleDoiSoatCuaVi(UUID vi1, UUID vi2, Instant tu, Instant den) {
         Timestamp tsTu = Timestamp.from(tu);
         Timestamp tsDen = Timestamp.from(den);
         Map<String, Object> o = db.queryForMap("""
-                WITH mo_so AS (
-                    SELECT v.id AS vi_id,
-                           COALESCE(
-                               (SELECT g1.so_du_truoc FROM se214.giao_dich_vi g1
-                                WHERE g1.vi_id = v.id AND g1.trang_thai = 'thanh_cong'
-                                  AND g1.thoi_diem_ghi_nhan = (
-                                      SELECT MIN(g0.thoi_diem_ghi_nhan) FROM se214.giao_dich_vi g0
-                                      WHERE g0.vi_id = v.id AND g0.trang_thai = 'thanh_cong'
-                                  )
-                                  AND NOT EXISTS (
-                                      SELECT 1 FROM se214.giao_dich_vi g2
-                                      WHERE g2.vi_id = v.id AND g2.trang_thai = 'thanh_cong'
-                                        AND g2.thoi_diem_ghi_nhan = g1.thoi_diem_ghi_nhan
-                                        AND g2.so_du_sau = g1.so_du_truoc
-                                  )
-                                LIMIT 1),
-                               (SELECT g.so_du_truoc FROM se214.giao_dich_vi g
-                                WHERE g.vi_id = v.id AND g.trang_thai = 'thanh_cong'
-                                ORDER BY g.thoi_diem_ghi_nhan ASC, g.id ASC LIMIT 1),
-                               v.so_du_vnd
-                           ) AS so_du_mo
-                    FROM se214.vi_dien_tu v
-                ),
-                tong_mo AS (
-                    SELECT COALESCE(SUM(so_du_mo), 0) AS mo FROM mo_so
-                )
                 SELECT
-                  (SELECT mo FROM tong_mo) + COALESCE(SUM(CASE WHEN thoi_diem_ghi_nhan < ?
+                  COALESCE(SUM(CASE WHEN thoi_diem_ghi_nhan < ?
                     THEN (CASE chieu_bien_dong WHEN 'cong' THEN so_tien ELSE -so_tien END) ELSE 0 END), 0) AS dau_ky,
                   COALESCE(SUM(so_tien) FILTER (WHERE thoi_diem_ghi_nhan >= ? AND thoi_diem_ghi_nhan < ?
                     AND loai = 'nap_tien' AND chieu_bien_dong = 'cong'), 0) AS nap,
@@ -428,11 +431,11 @@ class PostgreSqlS312OracleHttpTests {
                     THEN (CASE chieu_bien_dong WHEN 'cong' THEN so_tien ELSE -so_tien END) ELSE 0 END), 0) AS dieu_chinh,
                   COALESCE(SUM(so_tien) FILTER (WHERE thoi_diem_ghi_nhan >= ? AND thoi_diem_ghi_nhan < ?
                     AND loai = 'mua_goi' AND chieu_bien_dong = 'tru'), 0) AS mua_goi,
-                  (SELECT mo FROM tong_mo) + COALESCE(SUM(CASE WHEN thoi_diem_ghi_nhan < ?
+                  COALESCE(SUM(CASE WHEN thoi_diem_ghi_nhan < ?
                     THEN (CASE chieu_bien_dong WHEN 'cong' THEN so_tien ELSE -so_tien END) ELSE 0 END), 0) AS cuoi_ky
                 FROM se214.giao_dich_vi
-                WHERE trang_thai = 'thanh_cong'
-                """, tsTu, tsTu, tsDen, tsTu, tsDen, tsTu, tsDen, tsTu, tsDen, tsDen);
+                WHERE trang_thai = 'thanh_cong' AND vi_id IN (?, ?)
+                """, tsTu, tsTu, tsDen, tsTu, tsDen, tsTu, tsDen, tsTu, tsDen, tsDen, vi1, vi2);
         return new long[]{
                 ((Number) o.get("dau_ky")).longValue(),
                 ((Number) o.get("nap")).longValue(),
@@ -503,6 +506,32 @@ class PostgreSqlS312OracleHttpTests {
                 SELECT COALESCE(SUM(CASE chieu_bien_dong WHEN 'cong' THEN so_tien ELSE -so_tien END), 0)
                 FROM se214.giao_dich_vi WHERE vi_id = ? AND trang_thai = 'thanh_cong'
                 """, vi);
+    }
+
+    private void xoaDuLieuDoanhThuFixture(UUID vi, UUID chuId) {
+        new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource())).executeWithoutResult(s -> {
+            db.update("DELETE FROM se214.boi_hoan_dieu_chinh_vi WHERE vi_id = ?", vi);
+            db.update("DELETE FROM se214.khieu_nai_giao_dich WHERE vi_id = ?", vi);
+            db.update("DELETE FROM se214.lan_mua_goi WHERE giao_dich_vi_id IN (SELECT id FROM se214.giao_dich_vi WHERE vi_id = ?)", vi);
+            db.update("DELETE FROM se214.goi_day_tin WHERE tin_id IN (SELECT id FROM se214.tin_bat_dong_san WHERE chu_id = ?)", chuId);
+            db.update("UPDATE se214.giao_dich_vi SET giao_dich_goc_id = NULL WHERE vi_id = ?", vi);
+            db.update("DELETE FROM se214.giao_dich_vi WHERE vi_id = ?", vi);
+            db.update("DELETE FROM se214.vi_dien_tu WHERE id = ?", vi);
+            db.update("DELETE FROM se214.phien_ban_tin WHERE tin_id IN (SELECT id FROM se214.tin_bat_dong_san WHERE chu_id = ?)", chuId);
+            db.update("DELETE FROM se214.tin_bat_dong_san WHERE chu_id = ?", chuId);
+        });
+    }
+
+    private void xoaDuLieuTinFixture(UUID... tinIds) {
+        new TransactionTemplate(new DataSourceTransactionManager(db.getDataSource())).executeWithoutResult(s -> {
+            for (UUID tinId : tinIds) {
+                db.update("DELETE FROM se214.su_kien_vi_pham WHERE tin_id = ?", tinId);
+                db.update("DELETE FROM se214.bao_cao_vi_pham WHERE tin_id = ?", tinId);
+                db.update("DELETE FROM se214.nhat_ky_kiem_toan WHERE tin_id = ?", tinId);
+                db.update("DELETE FROM se214.phien_ban_tin WHERE tin_id = ?", tinId);
+                db.update("DELETE FROM se214.tin_bat_dong_san WHERE id = ?", tinId);
+            }
+        });
     }
 
     // ================================================================== Helpers HTTP & Seed
