@@ -36,8 +36,12 @@ import com.realestates.backend.wallet.dto.YeuCauMuaGoiRequest;
 import com.realestates.backend.wallet.exception.InsufficientBalanceException;
 import com.realestates.backend.wallet.exception.PackageAccumulationRequiredException;
 import com.realestates.backend.wallet.exception.PurchaseIntentConflictException;
+import com.realestates.backend.wallet.application.payment.ThongBaoCallbackTho;
+import com.realestates.backend.wallet.infrastructure.payment.CongThanhToanMoPhongAdapter;
+import com.realestates.backend.wallet.infrastructure.payment.KichBanGiaLapCallback;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -53,7 +57,9 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -67,6 +73,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -78,7 +86,10 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = {
         "app.repository.type=postgres",
-        "app.wallet.allow-test-balance-seed=true"
+        "app.wallet.allow-test-balance-seed=true",
+        "app.security.allowed-origins=https://localhost",
+        "app.payment.mode=mo_phong",
+        "app.payment.webhook-secret=ts3-025-simulator-only-test-secret"
 })
 @AutoConfigureMockMvc
 @ContextConfiguration(initializers = TestDatabaseSettings.SpringInitializer.class)
@@ -110,6 +121,14 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
         }
     }
 
+    @TempDir static Path thuMucCong;
+
+    @DynamicPropertySource
+    static void cauHinhCong(DynamicPropertyRegistry registry) {
+        registry.add("app.payment.simulator-store-path", () -> thuMucCong.resolve("cong.json").toString());
+    }
+
+    @Autowired private CongThanhToanMoPhongAdapter cong;
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private AuthSessionCookieConfig cookieConfig;
@@ -150,6 +169,11 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
     void tearDown() {
         if (viId != null) {
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                db.update("""
+                        DELETE FROM se214.su_kien_thanh_toan WHERE yeu_cau_nap_vi_id IN
+                        (SELECT id FROM se214.yeu_cau_nap_vi WHERE vi_id = ?)
+                        """, viId);
+                db.update("DELETE FROM se214.yeu_cau_nap_vi WHERE vi_id = ?", viId);
                 db.update("DELETE FROM se214.boi_hoan_dieu_chinh_vi WHERE vi_id = ?", viId);
                 db.update("DELETE FROM se214.lan_mua_goi WHERE giao_dich_vi_id IN "
                         + "(SELECT id FROM se214.giao_dich_vi WHERE vi_id = ?)", viId);
@@ -313,9 +337,9 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
     }
 
 
-    @ParameterizedTest(name = "TS3-025: điều chỉnh trước = {0}")
-    @ValueSource(booleans = {true, false})
-    void dieuChinhXenMuaGoiVaPhatLai(boolean dieuChinhTruoc) throws Exception {
+    @ParameterizedTest(name = "TS3-025 / LO-04: điều chỉnh trước = {0}, chiều = {1}")
+    @CsvSource({"true,cong,200000", "false,cong,200000", "true,tru,-200000", "false,tru,-200000"})
+    void dieuChinhXenMuaGoiVaPhatLai(boolean dieuChinhTruoc, String chieu, long bienDong) throws Exception {
         TinCho tin = ht.taoTinDaDuyet(chu, kdv);
         napThu("500000");
         TaiKhoanSession admin = ht.taoTaiKhoan(VaiTroTaiKhoan.QUAN_TRI_VIEN);
@@ -323,7 +347,7 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
         String csrfAdmin = noiDung(mvc.perform(get("/api/csrf").cookie(phienAdmin))
                 .andExpect(status().isOk()).andReturn()).get("csrfToken").asString();
 
-        Callable<MvcResult> dieuChinh = () -> congVi(phienAdmin, csrfAdmin)
+        Callable<MvcResult> dieuChinh = () -> dieuChinhVi(phienAdmin, csrfAdmin, chieu)
                 .andExpect(status().isCreated()).andReturn();
         Callable<MvcResult> muaGoi = () -> mua(tin, "ts3-025-mua", GOI_30_NGAY, false)
                 .andExpect(status().isOk()).andReturn();
@@ -333,28 +357,85 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
                 dieuChinhTruoc ? muaGoi : dieuChinh);
         JsonNode ketQuaDieuChinh = noiDung(ketQua.get(dieuChinhTruoc ? 0 : 1));
         JsonNode ketQuaMua = noiDung(ketQua.get(dieuChinhTruoc ? 1 : 0));
-        assertThat(ketQuaDieuChinh.get("soDuTruocVnd").asLong())
-                .isEqualTo(dieuChinhTruoc ? 500000L : 321000L);
+        long truoc = dieuChinhTruoc ? 500000 : 321000;
+        assertThat(ketQuaDieuChinh.get("soDuTruocVnd").asLong()).isEqualTo(truoc);
         assertThat(ketQuaDieuChinh.get("soDuSauVnd").asLong())
-                .isEqualTo(dieuChinhTruoc ? 700000L : 521000L);
+                .isEqualTo(truoc + bienDong);
         assertThat(ketQuaMua.get("soDuConLaiVnd").asLong())
-                .isEqualTo(dieuChinhTruoc ? 521000L : 321000L);
+                .isEqualTo(dieuChinhTruoc ? 321000L + bienDong : 321000L);
 
-        assertThat(noiDung(congVi(phienAdmin, csrfAdmin).andExpect(status().isOk()).andReturn()))
+        assertThat(noiDung(dieuChinhVi(phienAdmin, csrfAdmin, chieu).andExpect(status().isOk()).andReturn()))
                 .isEqualTo(ketQuaDieuChinh);
         assertThat(noiDung(muaGoi.call())).isEqualTo(ketQuaMua);
-        kiemTraVi("521000", 1);
+        kiemTraVi(Long.toString(321000L + bienDong), 1);
         assertThat(db.queryForList("""
                 SELECT so_tien::bigint FROM se214.giao_dich_vi
-                WHERE vi_id = ? AND loai = 'dieu_chinh_admin' AND chieu_bien_dong = 'cong'
-                """, Long.class, viId)).containsExactly(200000L);
-        assertThat(ht.dem("""
-                SELECT count(*) FROM se214.nhat_ky_kiem_toan
-                WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'
-                """, chu.taiKhoan().getId())).isEqualTo(1);
+                WHERE vi_id = ? AND loai = 'dieu_chinh_admin' AND chieu_bien_dong = ?
+                """, Long.class, viId, chieu)).containsExactly(200000L);
+        kiemTraAuditDieuChinh(truoc, truoc + bienDong);
     }
 
-    private ResultActions congVi(Cookie phienAdmin, String csrfAdmin) throws Exception {
+    @ParameterizedTest(name = "TS3-025: nạp trước = {0}")
+    @ValueSource(booleans = {true, false})
+    void dieuChinhXenNapVaPhatLai(boolean napTruoc) throws Exception {
+        napThu("500000");
+        TaiKhoanSession admin = ht.taoTaiKhoan(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        Cookie phienAdmin = new Cookie(cookieConfig.getSessionCookieName(), admin.rawCookie());
+        String csrfAdmin = noiDung(mvc.perform(get("/api/csrf").cookie(phienAdmin))
+                .andExpect(status().isOk()).andReturn()).get("csrfToken").asString();
+        var tao = mvc.perform(post("/api/me/wallet/deposits")
+                .header(HttpHeaders.ORIGIN, ORIGIN)
+                .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrf)
+                .header("Idempotency-Key", "ts3-025-nap")
+                .cookie(cookiePhien(), new Cookie(cookieConfig.getCsrfCookieName(), csrf))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"soTienVnd":100000}
+                        """)).andExpect(status().isCreated()).andReturn();
+        String maNap = noiDung(tao).get("maYeuCauNap").asString();
+        var callback = cong.taoCallbackGiaLap(maNap, KichBanGiaLapCallback.DUNG_HAN);
+        Callable<MvcResult> nap = () -> nhanTien(callback)
+                .andExpect(jsonPath("$.hanhDong").value("CONG_VI_MOT_LAN")).andReturn();
+        Callable<MvcResult> dieuChinh = () -> dieuChinhVi(phienAdmin, csrfAdmin, "cong")
+                .andExpect(status().isCreated()).andReturn();
+        var ketQua = thucThiTheoThuTuKhoa(napTruoc ? nap : dieuChinh, napTruoc ? dieuChinh : nap);
+        var dieuChinhLanDau = noiDung(ketQua.get(napTruoc ? 1 : 0));
+        long truoc = napTruoc ? 600000 : 500000;
+        assertThat(dieuChinhLanDau.get("soDuTruocVnd").asLong()).isEqualTo(truoc);
+        assertThat(dieuChinhLanDau.get("soDuSauVnd").asLong()).isEqualTo(truoc + 200000);
+        kiemTraVi("800000", 0);
+
+        nhanTien(callback).andExpect(jsonPath("$.hanhDong").value("DA_GHI_NHAN_BO_QUA_LAP"));
+        assertThat(noiDung(dieuChinhVi(phienAdmin, csrfAdmin, "cong").andExpect(status().isOk()).andReturn()))
+                .isEqualTo(dieuChinhLanDau);
+        kiemTraVi("800000", 0);
+        assertThat(db.queryForList("""
+                SELECT loai FROM se214.giao_dich_vi WHERE vi_id = ?
+                AND loai IN ('nap_tien','dieu_chinh_admin') AND trang_thai = 'thanh_cong'
+                """, String.class, viId)).containsExactlyInAnyOrder("nap_tien", "dieu_chinh_admin");
+        kiemTraAuditDieuChinh(truoc, truoc + 200000);
+    }
+
+    private void kiemTraAuditDieuChinh(long truoc, long sau) {
+        var audit = db.queryForMap("""
+                SELECT (du_lieu_truoc_sau -> 'truoc' ->> 'soDuVnd')::bigint AS truoc,
+                       (du_lieu_truoc_sau -> 'sau' ->> 'soDuSauVnd')::bigint AS sau
+                FROM se214.nhat_ky_kiem_toan
+                WHERE tai_khoan_muc_tieu_id = ? AND hanh_dong = 'dieu_chinh_vi'
+                """, chu.taiKhoan().getId());
+        assertThat(audit).containsEntry("truoc", truoc).containsEntry("sau", sau);
+    }
+
+    private ResultActions nhanTien(ThongBaoCallbackTho callback) throws Exception {
+        return mvc.perform(post("/api/payments/webhook/{providerCode}", callback.maNhaCungCapHeader())
+                .contentType(MediaType.APPLICATION_JSON).content(callback.rawPayload())
+                .header("X-Payment-Signature", callback.chuKyHeader())
+                .header("X-Payment-Timestamp", callback.thoiDiemKyHeader())
+                .header("X-Payment-Event-Id", callback.maSuKienWebhook())
+                .header("X-Payment-Provider", callback.maNhaCungCapHeader())).andExpect(status().isOk());
+    }
+
+    private ResultActions dieuChinhVi(Cookie phienAdmin, String csrfAdmin, String chieu) throws Exception {
         return mvc.perform(post("/api/admin/wallets/{id}/adjustments", chu.taiKhoan().getId())
                 .header(HttpHeaders.ORIGIN, ORIGIN)
                 .header(AuthSessionCookieConfig.CSRF_HEADER_NAME, csrfAdmin)
@@ -362,8 +443,8 @@ class PostgreSqlMuaGoiDongThoiVaLoiTests {
                 .cookie(phienAdmin, new Cookie(cookieConfig.getCsrfCookieName(), csrfAdmin))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"chieuBienDong":"cong","soTienVnd":200000,"lyDo":"Điều chỉnh đối soát"}
-                        """));
+                        {"chieuBienDong":"%s","soTienVnd":200000,"lyDo":"Điều chỉnh đối soát"}
+                        """.formatted(chieu)));
     }
 
     private List<MvcResult> thucThiTheoThuTuKhoa(Callable<MvcResult> truoc, Callable<MvcResult> sau)
