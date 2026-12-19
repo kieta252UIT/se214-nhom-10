@@ -207,7 +207,7 @@ Mặc định dưới đây theo [application.yaml](backend/src/main/resources/a
 | Thanh toán | `PAYMENT_GATEWAY_MODE=mo_phong` mặc định, không thu tiền thật. `unconfigured` báo chưa sẵn sàng. Chưa có controller nạp ví hay webhook. | `CongThanhToanMoPhongAdapter`, `CongThanhToanFallbackConfig` |
 | Xác minh bản đồ ở backend | `MAP_PROVIDER_MODE=sandbox` kiểm tra cục bộ, `osm` gọi Nominatim thật, `unconfigured` báo chưa cấu hình. `unavailable` giả lập gián đoạn, `fail` trả kết quả xác minh thất bại. | `MacDinhBanDoAdapter`, `OsmBanDoAdapter` |
 | Vị trí trình duyệt | Trang chủ hỏi quyền định vị qua `navigator.geolocation`. Từ chối hoặc hết thời gian chờ thì vẫn lấy gợi ý không gửi tọa độ. | [HomePage](frontend/src/pages/public/HomePage.tsx) |
-| Bản đồ và ảnh minh họa ở trình duyệt | Leaflet từ unpkg, lớp bản đồ Google, tìm địa chỉ Nominatim, nhúng OpenStreetMap và ảnh Unsplash vẫn dùng mạng kể cả khi backend chạy sandbox. Không có biến tắt chung. | [Form đăng tin](frontend/src/components/user/UploadPropertyForm.tsx), [chi tiết tin](frontend/src/pages/public/PropertyDetailPage.tsx) |
+| Bản đồ và ảnh minh họa ở trình duyệt | Leaflet từ unpkg, lớp bản đồ Google, tìm địa chỉ Nominatim và ảnh Unsplash vẫn dùng mạng kể cả khi backend chạy sandbox. Không có biến tắt chung. | [Form đăng tin](frontend/src/components/user/UploadPropertyForm.tsx), [chi tiết tin](frontend/src/pages/public/PropertyDetailPage.tsx) |
 
 ## Lỗi hay gặp
 
