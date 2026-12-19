@@ -11,7 +11,7 @@ Ngày 19/12/2026 · Nhánh `Khoa-Nguyen/spr3-14/12` (tách sạch từ `origin/m
 | Bộ kiểm thử | Môi trường | Kết quả | Ghi chú |
 |---|---|---|---|
 | `DoiSoatApiTests`, `ThongKeGiamSatApiTests` + `test-compile` | Cục bộ (Windows, JDK 21) | **11/11 Đạt**, biên dịch sạch toàn bộ lớp test | Chạy trực tiếp bằng `mvnw.cmd` |
-| Toàn bộ `./mvnw --batch-mode verify` (gồm `PostgreSqlDoiSoatTests`, `PostgreSqlThongKeTests`, `PostgreSqlS312OracleHttpTests`) | CI GitHub Actions (`Test & Build`, PostgreSQL 17) | **Đạt (`success`)** trên commit `4b2d8746`; chạy lại CI sau lượt sửa theo review PR #86 | `Gitleaks Secret Scan` đạt (`success`). Máy local không bật Docker Desktop nên bộ `PostgreSql*` được xác minh qua CI PostgreSQL 17 |
+| Toàn bộ `./mvnw --batch-mode verify` (gồm `PostgreSqlDoiSoatTests`, `PostgreSqlThongKeTests`, `PostgreSqlS312OracleHttpTests`) | CI GitHub Actions (`Test & Build`, PostgreSQL 17) | **Đạt (`3/3 success`)** trên commit `2e27de48` (`2026-12-19T11:43:27Z`) | `Test & Build` (PostgreSQL 17) và 2 lượt `Gitleaks Secret Scan` đều đạt (`success`). Máy local không bật Docker Desktop nên bộ `PostgreSql*` được xác minh qua CI PostgreSQL 17 |
 
 ## 3. Ma trận bao phủ TSP-S3 (`TS3-027`..`TS3-036`)
 
