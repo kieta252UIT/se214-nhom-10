@@ -716,7 +716,312 @@ function Invoke-NfrDatasetRollbackProbe {
     }
 }
 
+function Get-NfrCanonicalSha256 {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $Path = (Resolve-Path -LiteralPath $Path).ProviderPath
+    $utf8 = [System.Text.UTF8Encoding]::new($false, $true)
+    $text = [System.IO.File]::ReadAllText($Path, $utf8)
+    $bytes = $utf8.GetBytes($text.Replace("`r`n", "`n"))
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Test-NfrFileHash {
+    param([string]$Path, [string]$Sha256)
+    return $Sha256 -cmatch '^[0-9a-f]{64}$' -and (Test-Path -LiteralPath $Path -PathType Leaf) -and
+        (Get-NfrCanonicalSha256 -Path $Path) -ceq $Sha256
+}
+
+function ConvertTo-NfrUtcTimestamp {
+    param($Value)
+
+    # ConvertFrom-Json can return either an ISO string or a DateTime.
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    if ($Value -is [string]) {
+        $parsed = [DateTimeOffset]::MinValue
+        if (-not [DateTimeOffset]::TryParseExact(
+            $Value, 'yyyy-MM-ddTHH:mm:ss.FFFFFFFK', $culture,
+            [Globalization.DateTimeStyles]::RoundtripKind, [ref]$parsed
+        )) {
+            return $null
+        }
+        $Value = $parsed
+    }
+    if ($Value -is [DateTime] -or $Value -is [DateTimeOffset]) {
+        return $Value.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ', $culture)
+    }
+    return $null
+}
+
+function Test-Nfr02ImageEvidence {
+    [CmdletBinding(DefaultParameterSetName = 'Directory')]
+    param(
+        [Parameter(Mandatory = $true, ParameterSetName = 'Directory')]
+        [string]$EvidenceDir,
+        [Parameter(Mandatory = $true, ParameterSetName = 'File')]
+        [string]$ImageChecksPath
+    )
+
+    $errors = New-Object 'System.Collections.Generic.List[string]'
+    $results = New-Object 'System.Collections.Generic.List[object]'
+    $total = $valid = $accepted = 0
+    $stage = 'image checks'
+    try {
+        if ($PSCmdlet.ParameterSetName -eq 'File') {
+            $EvidenceDir = Split-Path -Parent (Resolve-Path -LiteralPath $ImageChecksPath).Path
+        } else {
+            $ImageChecksPath = Join-Path $EvidenceDir 'nfr-02-image-checks.json'
+        }
+        $checks = Get-Content -LiteralPath $ImageChecksPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($checks.schemaVersion -cne '1.0' -or $checks.checksumAlgorithm -cne 'sha256-utf8-lf' -or
+            $checks.expectedImageCount -ne 8 -or
+            $checks.minimumValidPassingRuns -ne 5 -or $checks.batches.Count -ne 2) {
+            $errors.Add('Invalid S3-15 image evidence configuration.')
+        }
+
+        foreach ($batch in $checks.batches) {
+            $stage = 'batch summary'
+            if ($batch.batch -notin 1,2 -or $batch.summaryFile -cne "nfr-02-summary-batch$($batch.batch).json" -or
+                @($checks.batches | Where-Object { $_.batch -eq $batch.batch }).Count -ne 1) {
+                $errors.Add('Invalid or duplicate batch.')
+                continue
+            }
+            $stage = $batch.summaryFile
+            $path = Join-Path $EvidenceDir $batch.summaryFile
+            if (-not (Test-NfrFileHash $path $batch.summarySha256)) {
+                $errors.Add("$stage SHA-256 mismatch.")
+                if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            }
+            $summary = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($summary.runId -cne $batch.runId -or $summary.listingId -cne $checks.listingId -or
+                $summary.runs.Count -ne 5 -or @($checks.batches | Where-Object { $_.runId -ceq $batch.runId }).Count -ne 1 -or
+                $summary.gitCommit -cne $checks.gitCommit -or $summary.runs.Count -ne $batch.runs.Count) {
+                $errors.Add("$stage batch identity or run count mismatch.")
+            }
+
+            $imageRuns = $passes = 0
+            $count = $summary.runs.Count
+            for ($i = 1; $i -le $count; $i++) {
+                $stage = "$($batch.summaryFile) run $i"
+                $rows = @($summary.runs | Where-Object { $_.Run -eq $i })
+                $runs = @($batch.runs | Where-Object { $_.run -eq $i })
+                if ($rows.Count -ne 1 -or $runs.Count -ne 1) {
+                    $errors.Add("$stage missing or duplicated.")
+                    continue
+                }
+                $row = $rows[0]
+                $run = $runs[0]
+                $runTime = ConvertTo-NfrUtcTimestamp $run.fetchTime
+                $summaryTime = ConvertTo-NfrUtcTimestamp $row.FetchTime
+                if ($run.runId -cne $summary.runId -or $run.jsonReport -cne $row.JsonReport -or
+                    $run.jsonReport -cne ('run-{0:D2}.report.json' -f $i) -or
+                    $null -eq $runTime -or $null -eq $summaryTime -or $runTime -cne $summaryTime -or
+                    $run.listingApiPath -cne "/api/listings/$($summary.listingId)") {
+                    $errors.Add("$stage identity mismatch.")
+                    continue
+                }
+
+                # Bind each successful slot to its seeded image ID and API path.
+                $slots = @{}
+                $http200 = 0
+                foreach ($image in $run.images) {
+                    $index = $image.index
+                    $id = '32000000-0000-4000-8050-{0:D12}' -f $index
+                    if ($index -notin 1..8 -or $image.imageId -cne $id -or $image.path -cne "/api/images/$id/content") {
+                        $errors.Add("$stage invalid image slot or path.")
+                        continue
+                    }
+                    if (200 -eq $image.statusCode) {
+                        $slots[$index] = $true
+                        $http200++
+                    }
+                }
+                $imagesOk = $run.images.Count -ge 8 -and $slots.Count -ge 8 -and $http200 -eq $run.images.Count
+                if ($run.imageRequestCount -ne $run.images.Count -or $run.imageHttp200Count -ne $http200 -or
+                    $run.allImagesHttp200 -ne $imagesOk) {
+                    $errors.Add("$stage image counts or HTTP 200 flag mismatch.")
+                }
+                if ($imagesOk) { $imageRuns++ }
+
+                # Use unrounded metrics, never FcpPass, LcpPass or RunPass.
+                $fcp = ConvertTo-ValidNonNegativeDouble $row.FcpRawMs
+                $lcp = ConvertTo-ValidNonNegativeDouble $row.LcpRawMs
+                $fcpPass = $null -ne $fcp -and $row.FcpRawMs -isnot [string] -and $fcp -le 1500
+                $lcpPass = $null -ne $lcp -and $row.LcpRawMs -isnot [string] -and $lcp -le 2500
+                $noRuntimeError = [string]::IsNullOrEmpty($row.RuntimeError)
+                $listingOk = 200 -eq $run.listingApiStatus
+                if ($fcpPass -and $lcpPass -and $noRuntimeError -and $listingOk -and $imagesOk) { $passes++ }
+            }
+            if ($batch.totalRuns -ne $count -or $batch.validImageRuns -ne $imageRuns -or
+                $batch.acceptedPassingRuns -ne $passes) {
+                $errors.Add("$($batch.summaryFile) batch totals mismatch.")
+            }
+            $results.Add([pscustomobject]@{
+                runId = $batch.runId
+                totalRuns = $count
+                validImageRuns = $imageRuns
+                acceptedPassingRuns = $passes
+                batchPassedAllFive = $count -eq 5 -and $passes -eq 5
+            })
+            $total += $count
+            $valid += $imageRuns
+            $accepted += $passes
+        }
+        $stage = 'image totals'
+        if ($checks.totals.totalRuns -ne $total -or $checks.totals.validImageRuns -ne $valid -or
+            $checks.totals.acceptedPassingRuns -ne $accepted -or
+            $checks.totals.meetsMinimumFiveValidPassingRuns -ne ($accepted -ge 5)) {
+            $errors.Add('NFR-02 totals mismatch.')
+        }
+        if ($accepted -lt 5 -or -not ($results | Where-Object { $_.batchPassedAllFive })) {
+            $errors.Add('NFR-02 requires a batch with five accepted runs.')
+        }
+    } catch {
+        # Do not echo raw JSON or host paths on parse failures.
+        $errors.Add("Invalid or unreadable NFR-02 evidence ($stage).")
+    }
+    return [pscustomobject]@{
+        batches = $results.ToArray()
+        totalRuns = $total
+        totalAcceptedPassingRuns = $accepted
+        errors = $errors.ToArray()
+        passed = $errors.Count -eq 0
+    }
+}
+
+function Test-NfrRunManifest {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$ManifestPath,
+        [Parameter(Mandatory = $true)][string]$EvidenceDir,
+        [Parameter(Mandatory = $true)][string]$RepoRoot
+    )
+
+    $errors = New-Object 'System.Collections.Generic.List[string]'
+    $stage = 'manifest'
+    try {
+        $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($manifest.checksumAlgorithm -cne 'sha256-utf8-lf') { $errors.Add('Invalid checksum algorithm.') }
+        if ($manifest.gitCommit -notmatch '^[0-9a-fA-F]{40}\z') { $errors.Add('Invalid gitCommit.') }
+        if ($manifest.k6Inputs.matchesLocalInputsUsed -ne $true) { $errors.Add('Local inputs mismatch.') }
+        $sources = @{
+            k6Script = 'scripts/nfr/kich-ban-nfr-sprint-3.js'
+            k6Inputs = 'scripts/nfr/inputs-nfr-sprint-3.example.json'
+        }
+        foreach ($name in $sources.Keys) {
+            $source = $manifest.$name
+            if ($source.path -cne $sources[$name] -or
+                -not (Test-NfrFileHash (Join-Path $RepoRoot $sources[$name]) $source.sha256)) {
+                $errors.Add("$name path or SHA-256 mismatch.")
+            }
+        }
+
+        $stage = 'evidenceFiles'
+        $files = @($manifest.evidenceFiles.PSObject.Properties)
+        if ($files.Count -ne 12) { $errors.Add('Expected all 12 S3-15 evidence files.') }
+        foreach ($file in $files) {
+            if ($file.Name -cnotmatch '^[a-z0-9-]+\.(json|md)$' -or $file.Name -eq 's3-15-run-manifest.json') {
+                $errors.Add('Invalid evidence filename.')
+                continue
+            }
+            if (-not (Test-NfrFileHash (Join-Path $EvidenceDir $file.Name) $file.Value)) {
+                $errors.Add("$($file.Name) SHA-256 mismatch.")
+            }
+        }
+
+        $duration = 'http_req_duration{scenario:measure}'
+        $dropped = 'dropped_iterations{scenario:measure}'
+        if ($manifest.k6Runs.Count -ne 2) { $errors.Add('Expected two k6 runs.') }
+        foreach ($nfr in '01','03') {
+            $stage = "NFR-$nfr"
+            $runs = @($manifest.k6Runs | Where-Object { $_.resolvedEnv.S3_NFR -ceq $nfr })
+            if ($runs.Count -ne 1) {
+                $errors.Add("$stage config missing or duplicated.")
+                continue
+            }
+            $run = $runs[0]
+            $settings = $run.resolvedEnv
+            $expectedId = if ($nfr -eq '01') { 'nfr01-s315-20261219' } else { 'nfr03-s315-20261219-official' }
+            if ($run.runId -cne $expectedId -or $settings.S3_BASE_URL -cne 'https://localhost' -or
+                $settings.S3_INSECURE_TLS -ne $true -or $settings.S3_SESSION_COOKIE -cne '__Host-se214_session') {
+                $errors.Add("$stage run ID or environment config mismatch.")
+            }
+            $warmup = $run.k6InspectScenarios.warmup
+            $measure = $run.k6InspectScenarios.measure
+            if ($settings.S3_WARMUP_DURATION -cne '2m' -or $settings.S3_MEASURE_DURATION -cne '10m' -or
+                $null -ne $warmup.startTime -or $warmup.duration -cne '2m0s' -or $measure.duration -cne '10m0s' -or
+                $measure.startTime -cne '2m0s' -or $warmup.gracefulStop -cne '0s' -or $measure.gracefulStop -cne '30s' -or
+                $warmup.tags.phase -cne 'warmup' -or $measure.tags.phase -cne 'measure') {
+                $errors.Add("$stage timing or phase config mismatch.")
+            }
+            $thresholds = @{ 'checks{scenario:measure}' = 'rate==1' }
+            if ($nfr -eq '01') {
+                $thresholds[$duration] = 'p(95)<=400'
+                if ($settings.S3_VUS -ne 200 -or $warmup.vus -ne 200 -or $measure.vus -ne 200 -or
+                    $warmup.executor -cne 'constant-vus' -or $measure.executor -cne 'constant-vus') {
+                    $errors.Add("$stage config mismatch (constant-vus, 200 VUs).")
+                }
+            } else {
+                $thresholds[$duration] = 'p(95)<=600'
+                $thresholds[$dropped] = 'count==0'
+                if ($settings.S3_RATE -ne 100 -or $settings.S3_PREALLOCATED_VUS -ne 100 -or $settings.S3_MAX_VUS -ne 300) {
+                    $errors.Add("$stage resolvedEnv config mismatch.")
+                }
+                foreach ($phase in $warmup,$measure) {
+                    if ($phase.executor -cne 'constant-arrival-rate' -or $phase.rate -ne 100 -or
+                        $phase.timeUnit -cne '1s' -or $phase.preAllocatedVUs -ne 100 -or $phase.maxVUs -ne 300) {
+                        $errors.Add("$stage config mismatch (constant-arrival-rate, 100 req/s).")
+                    }
+                }
+            }
+
+            $summaryFile = "nfr-$nfr-summary.json"
+            $path = Join-Path $EvidenceDir $summaryFile
+            if ($run.summaryFile -cne $summaryFile -or -not (Test-NfrFileHash $path $run.summarySha256)) {
+                $errors.Add("$stage summary filename or SHA-256 mismatch.")
+            }
+            $metrics = (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json).metrics
+            $observed = $run.rawObservation
+            # http_req_failed is a Rate. Its "passes" count the true (failed) samples.
+            $failed = if ($nfr -eq '01') { $observed.failedRequestsByScenarioStatus.'measure:503' } else { $observed.failedRequestCount }
+            if ($metrics.vus_max.max -ne $observed.observedVusMax -or
+                $metrics.http_req_failed.passes -ne $failed -or
+                $metrics.$duration.count -ne $observed.measureRequestCount -or
+                ($nfr -eq '01' -and $metrics.vus_max.max -ne 200)) {
+                $errors.Add("$stage vus_max, HTTP failures or request count metric mismatch.")
+            }
+            # In k6 summaries the threshold keys identify the test, even when its result is false.
+            $inspect = $run.k6InspectThresholds
+            if (@($inspect.PSObject.Properties).Count -ne $thresholds.Count -or
+                ($nfr -eq '01' -and $null -ne $metrics.PSObject.Properties[$dropped])) {
+                $errors.Add("$stage unexpected threshold or dropped_iterations metric.")
+            }
+            foreach ($key in $thresholds.Keys) {
+                $expected = $thresholds[$key]
+                $metric = Get-OptionalPropertyValue $metrics $key
+                $configured = @(Get-OptionalPropertyValue $inspect $key)
+                if ($configured.Count -ne 1 -or $configured[0] -cne $expected -or $null -eq $metric -or
+                    $null -eq $metric.thresholds.PSObject.Properties[$expected]) {
+                    $errors.Add("$stage threshold mismatch for $key ($expected).")
+                }
+            }
+        }
+    } catch {
+        $errors.Add("Invalid or unreadable $stage config or evidence.")
+    }
+    return [pscustomobject]@{ passed = $errors.Count -eq 0; errors = $errors.ToArray() }
+}
+
 Export-ModuleMember -Function @(
+    'Get-NfrCanonicalSha256',
+    'ConvertTo-NfrUtcTimestamp',
+    'Test-Nfr02ImageEvidence',
+    'Test-NfrRunManifest',
     'Get-OptionalPropertyValue',
     'ConvertTo-ValidNonNegativeDouble',
     'Get-AuditNumericValue',

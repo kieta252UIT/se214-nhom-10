@@ -1,0 +1,220 @@
+{
+  "schemaVersion": "1.0",
+  "checksumAlgorithm": "sha256-utf8-lf",
+  "gitCommit": "9830bfe58812c0bb13de6e3a51c4169c0cbb61ca",
+  "datasetVersion": "s3-nfr-dataset-v1.0",
+  "k6Script": {
+    "path": "scripts/nfr/kich-ban-nfr-sprint-3.js",
+    "sha256": "ad21199e50277b47ea353a2c0919b199faebaeea1f231a44c712200d93ad2cc9"
+  },
+  "k6Inputs": {
+    "path": "scripts/nfr/inputs-nfr-sprint-3.example.json",
+    "sha256": "08c80d4dc410958de486279b65c2b05a5b25f73263fc55a3fecb18d9ddabe9b3",
+    "matchesLocalInputsUsed": true
+  },
+  "environment": {
+    "machine": {
+      "os": "Microsoft Windows 11 Home Single Language",
+      "build": "26300",
+      "ramGB": 15.63,
+      "cpu": "12th Gen Intel(R) Core(TM) i7-12700H",
+      "logicalProcessors": 20,
+      "docker": "29.9.3",
+      "java": "23.0.1",
+      "node": "24.16.0",
+      "npm": "11.13.0",
+      "k6": "2.4.0",
+      "lighthouse": "13.8.0",
+      "caddy": "2.11.9",
+      "chrome": "159.0.8154.108"
+    },
+    "database": {
+      "postgresVersion": "PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+      "serverVersionNum": 170012,
+      "flyway": {
+        "successfulCount": 19,
+        "highestVersion": "18",
+        "versions": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16",
+          "16.1",
+          "17",
+          "18"
+        ]
+      }
+    },
+    "cleanup": {
+      "cleanupStartedUtc": "2026-12-19T08:57:47.4899320Z",
+      "cleanupProcesses": {
+        "k6-nfr01": true,
+        "k6-nfr03": true,
+        "frontend": true,
+        "caddy": true,
+        "backend": true
+      },
+      "deletedImages": 8,
+      "cleanupSupabaseOk": true,
+      "cleanupDockerOk": true
+    }
+  },
+  "k6Runs": [
+    {
+      "runId": "nfr01-s315-20261219",
+      "resolvedEnv": {
+        "S3_BASE_URL": "https://localhost",
+        "S3_NFR": "01",
+        "S3_INSECURE_TLS": true,
+        "S3_SESSION_COOKIE": "__Host-se214_session",
+        "S3_WARMUP_DURATION": "2m",
+        "S3_MEASURE_DURATION": "10m",
+        "S3_VUS": 200
+      },
+      "k6InspectScenarios": {
+        "warmup": {
+          "executor": "constant-vus",
+          "startTime": null,
+          "gracefulStop": "0s",
+          "tags": {
+            "phase": "warmup"
+          },
+          "vus": 200,
+          "duration": "2m0s"
+        },
+        "measure": {
+          "executor": "constant-vus",
+          "startTime": "2m0s",
+          "gracefulStop": "30s",
+          "tags": {
+            "phase": "measure"
+          },
+          "vus": 200,
+          "duration": "10m0s"
+        }
+      },
+      "k6InspectThresholds": {
+        "checks{scenario:measure}": [
+          "rate==1"
+        ],
+        "http_req_duration{scenario:measure}": [
+          "p(95)<=400"
+        ]
+      },
+      "startedAtUtc": "2026-12-19T08:30:35.3882298Z",
+      "finishedAtUtc": "2026-12-19T08:42:36.6898541Z",
+      "exitCode": 99,
+      "summaryFile": "nfr-01-summary.json",
+      "summarySha256": "fc5e0f0267390db5241682b225da9529abcec683977341210531258f2d09e62c",
+      "rawObservation": {
+        "warmupFirstTimestamp": "2026-12-19T15:30:36.1297426+07:00",
+        "warmupLastTimestamp": "2026-12-19T15:32:35.9090712+07:00",
+        "measureFirstTimestamp": "2026-12-19T15:32:35.974208+07:00",
+        "measureLastTimestamp": "2026-12-19T15:42:36.2267111+07:00",
+        "observedVusMax": 200,
+        "measureRequestCount": 364314,
+        "failedRequestsByScenarioStatus": {
+          "measure:503": 234
+        }
+      }
+    },
+    {
+      "runId": "nfr03-s315-20261219-official",
+      "resolvedEnv": {
+        "S3_BASE_URL": "https://localhost",
+        "S3_NFR": "03",
+        "S3_INSECURE_TLS": true,
+        "S3_SESSION_COOKIE": "__Host-se214_session",
+        "S3_WARMUP_DURATION": "2m",
+        "S3_MEASURE_DURATION": "10m",
+        "S3_RATE": 100,
+        "S3_PREALLOCATED_VUS": 100,
+        "S3_MAX_VUS": 300
+      },
+      "k6InspectScenarios": {
+        "warmup": {
+          "executor": "constant-arrival-rate",
+          "startTime": null,
+          "gracefulStop": "0s",
+          "tags": {
+            "phase": "warmup"
+          },
+          "rate": 100,
+          "timeUnit": "1s",
+          "duration": "2m0s",
+          "preAllocatedVUs": 100,
+          "maxVUs": 300
+        },
+        "measure": {
+          "executor": "constant-arrival-rate",
+          "startTime": "2m0s",
+          "gracefulStop": "30s",
+          "tags": {
+            "phase": "measure"
+          },
+          "rate": 100,
+          "timeUnit": "1s",
+          "duration": "10m0s",
+          "preAllocatedVUs": 100,
+          "maxVUs": 300
+        }
+      },
+      "k6InspectThresholds": {
+        "checks{scenario:measure}": [
+          "rate==1"
+        ],
+        "dropped_iterations{scenario:measure}": [
+          "count==0"
+        ],
+        "http_req_duration{scenario:measure}": [
+          "p(95)<=600"
+        ]
+      },
+      "startedAtUtc": "2026-12-19T08:42:37.8065061Z",
+      "finishedAtUtc": "2026-12-19T08:54:38.8954943Z",
+      "exitCode": 0,
+      "summaryFile": "nfr-03-summary.json",
+      "summarySha256": "5259d6b8925651548a18d5c934a76a6b2c550b908cb7a023f5cf306c7a3fe32c",
+      "rawObservation": {
+        "warmupFirstTimestamp": "2026-12-19T15:42:38.6142375+07:00",
+        "warmupLastTimestamp": "2026-12-19T15:44:38.411899+07:00",
+        "measureFirstTimestamp": "2026-12-19T15:44:38.4411878+07:00",
+        "measureLastTimestamp": "2026-12-19T15:54:38.4402138+07:00",
+        "observedVusMax": 100,
+        "measureRequestCount": 60000,
+        "failedRequestCount": 0
+      }
+    }
+  ],
+  "evidenceFiles": {
+    "dataset-va-index-s3-15.md": "e12d52558cec3705881655a6c532ba5a3ba2fd5f9fe1bf5c26cf846699d940fd",
+    "nfr-01-br-probe.json": "92417e47481caf63e1cb5bc5b1e02e3a74317fb5fabd16b2a58cd8e25af0e685",
+    "nfr-01-br-probe.md": "0a2a9089a1d3244f7f8dc01536c916387eccff6c1cede57d80dbeb9f1bc13251",
+    "nfr-01-summary.json": "fc5e0f0267390db5241682b225da9529abcec683977341210531258f2d09e62c",
+    "nfr-02-image-checks.json": "7b7f8b6160f2984343244d69526ee5d9ef509c3c590e4e580e21887cfcd9ba56",
+    "nfr-02-summary-batch1.json": "ebfe136d9a7388825290880e3936887a77e361a469df5d196f3746d70cd9a794",
+    "nfr-02-summary-batch1.md": "c0a59078be1a3e3288d03451401e6972f7163c06d77e90eaadff7dc7d1135c49",
+    "nfr-02-summary-batch2.json": "4754f68d0c7c8a024a2301cf17a35eb84c8373bfdcff48af3e3b460adf824f95",
+    "nfr-02-summary-batch2.md": "d0c40cdd14fb62da33bc7710da48402a8c864d60f60b96fbd44746c11256b067",
+    "nfr-03-dynamic-probe.json": "9b4b3f2329d11db0a09bffff459d608acdf0545b85eac491c7286abf33884e1e",
+    "nfr-03-dynamic-probe.md": "51bfb1eea434c222e62e650d97af40845cf1e28acaf955258291adb6688efa44",
+    "nfr-03-summary.json": "5259d6b8925651548a18d5c934a76a6b2c550b908cb7a023f5cf306c7a3fe32c"
+  },
+  "comparisonLimits": {
+    "round1S314Commit": "3574ab22564209aa351f2f87eb56a0e962ca8f0b",
+    "round1HasCommittedRunManifest": false,
+    "note": "Đợt đo S3-14 (3574ab2) không lưu tệp run manifest k6 riêng; các tham số đợt 1 (200 VUs / 100 req/s, 2m + 10m) được đối chiếu qua báo cáo ket-qua-nfr-sprint-3.md, mặc định của kich-ban-nfr-sprint-3.js và vus_max/count trong bang-chung-nfr-s3-14/nfr-{01,03}-summary.json."
+  }
+}

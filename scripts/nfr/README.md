@@ -1,6 +1,6 @@
 # Bộ Seed Dữ Liệu Chuẩn NFR & Script Đo k6 / Lighthouse — Sprint 3 (`S3-13`)
 
-Thư mục này chứa toàn bộ kịch bản dựng dữ liệu chuẩn NFR (**10.000 tin đăng, 1.000 tài khoản**) và kịch bản đo **NFR-01** (Tìm kiếm), **NFR-02** (Chi tiết tin ≥ 8 ảnh), **NFR-03** (Gợi ý). Đợt đo tiền Release Candidate `S3-14` dùng `main` với `Flyway V1..V16`.
+Thư mục này chứa toàn bộ kịch bản dựng dữ liệu chuẩn NFR (**10.000 tin đăng, 1.000 tài khoản**) và kịch bản đo **NFR-01** (Tìm kiếm), **NFR-02** (Chi tiết tin ≥ 8 ảnh), **NFR-03** (Gợi ý). Đợt đo tiền Release Candidate `S3-14` dùng `main` với `Flyway V1..V16`. [Đợt đo lại sau tối ưu S3-15](../../docs/kiem-thu/ket-qua-nfr-s3-15-do-lai.md) dùng `main@9830bfe` với `Flyway V1..V18`.
 
 > **Nguyên tắc nghiệm thu (`kiem-thu-NFR.md`):**
 > - Chỉ chạy trên CSDL PostgreSQL cô lập có tên bắt đầu bằng `s3_nfr_*`; tuyệt đối không chạy lên DB ứng dụng chung.
@@ -71,7 +71,7 @@ Lệnh tạo container `se214-nfr-postgres` ở cổng `55433` với DB `s3_nfr_
 
 ### Bước 4 — Khởi chạy Backend (trỏ DB `s3_nfr_load`), Frontend & Caddy HTTPS
 
-1. Khởi chạy **Backend** với `DB_URL=jdbc:postgresql://127.0.0.1:55433/s3_nfr_load`, `DB_USERNAME=se214_nfr`, `DB_PASSWORD` theo cấu hình DB cô lập ở Bước 1, `APP_REPOSITORY_TYPE=postgres` và `FLYWAY_ENABLED=false` vì Flyway đã chạy ở Bước 1. Khi chạy Spring Boot JAR trên Windows với `postgres:17`, truyền `-Duser.timezone=UTC` trước `-jar`. Trong Windows PowerShell 5.1, phải đặt toàn bộ tham số trong dấu nháy đơn (`'-Duser.timezone=UTC'`) để PowerShell truyền nguyên tham số cho Java thay vì tách tại dấu chấm. Đặt `COOKIE_SECURE=true`, `SESSION_COOKIE_NAME=__Host-se214_session` và `CSRF_COOKIE_NAME=__Host-se214_csrf` trong môi trường tiến trình Backend để ghi đè cấu hình HTTP cục bộ trong `backend/.env` và khớp Caddy HTTPS. Trước khi đo tải NFR-03, xác nhận `JobTinhDiemGoiYNenService` đã xử lý xong hàng đợi khởi tạo `se214.goi_y_tai_khoan_can_tinh`.
+1. Khởi chạy **Backend** với `DB_URL=jdbc:postgresql://127.0.0.1:55433/s3_nfr_load`, `DB_USERNAME=se214_nfr`, `DB_PASSWORD` theo cấu hình DB cô lập ở Bước 1, `APP_REPOSITORY_TYPE=postgres` và `FLYWAY_ENABLED=false` vì Flyway đã chạy ở Bước 1. Khi chạy Spring Boot JAR trên Windows với `postgres:17`, truyền `-Duser.timezone=UTC` trước `-jar`. Trong Windows PowerShell 5.1, phải đặt toàn bộ tham số trong dấu nháy đơn (`'-Duser.timezone=UTC'`) để PowerShell truyền nguyên tham số cho Java thay vì tách tại dấu chấm. Đặt `COOKIE_SECURE=true`, `SESSION_COOKIE_NAME=__Host-se214_session`, `CSRF_COOKIE_NAME=__Host-se214_csrf` và `FRONTEND_ORIGIN=https://localhost` trong môi trường tiến trình Backend để ghi đè cấu hình HTTP cục bộ trong `backend/.env` và khớp Caddy HTTPS. Nếu `backend/.env` đặt `FRONTEND_ORIGIN=http://localhost:5173` mà không ghi đè, `CsrfAndOriginProtectionFilter` sẽ từ chối `POST /api/listings/{id}/views` từ `https://localhost` với HTTP 403 khi chạy `probe-nfr-03-dynamic.ps1`. Trước khi đo tải NFR-03, xác nhận `JobTinhDiemGoiYNenService` đã xử lý xong hàng đợi khởi tạo `se214.goi_y_tai_khoan_can_tinh`.
 2. Trong thư mục `frontend`, chạy `npm run build` rồi `npm run preview -- --port 5173 --host 127.0.0.1` để dùng bản production cho Lighthouse NFR-02.
 3. Trong thư mục `proxy`, chạy `caddy run --config Caddyfile` để phục vụ tại `https://localhost`.
 
@@ -174,7 +174,7 @@ docker rm -f se214-nfr-postgres
 
 ## 5. Mẫu ghi nhận thông số môi trường (đính kèm báo cáo NFR)
 
-Thông số thực tế, Run-ID, commit tiền RC và kết quả chính thức S3-14 có trong [Báo cáo kết quả đo NFR Sprint 3](../../docs/kiem-thu/ket-qua-nfr-sprint-3.md).
+Thông số thực tế, Run-ID, commit tiền RC và kết quả chính thức S3-14 có trong [Báo cáo kết quả đo NFR Sprint 3](../../docs/kiem-thu/ket-qua-nfr-sprint-3.md). Xem [Báo cáo đo lại S3-15](../../docs/kiem-thu/ket-qua-nfr-s3-15-do-lai.md) để đối chiếu kết quả trước và sau tối ưu trên `main@9830bfe` (`V1..V18`).
 
 | Hạng mục | Giá trị thực tế khi chạy |
 |---|---|
@@ -182,7 +182,7 @@ Thông số thực tế, Run-ID, commit tiền RC và kết quả chính thức 
 | Commit Git (`git rev-parse HEAD`) | *(ghi commit RC)* |
 | Dataset version & Seed | `s3-nfr-dataset-v1.0` (`scripts/nfr/seed-nfr-sprint-3.sql`) |
 | OS / CPU / RAM máy chạy | *(ghi thông số máy)* |
-| PostgreSQL / Flyway | `PostgreSQL 17 (Docker)` / *(ghi dải migration của commit đo, S3-14 dùng `V1..V16`)* |
+| PostgreSQL / Flyway | `PostgreSQL 17 (Docker)` / *(ghi dải migration của commit đo, S3-14 dùng `V1..V16`, S3-15 dùng `V1..V18`)* |
 | Backend / Frontend / Proxy | `Java --release 21 + Spring Boot 4.1.2` / `Vite prod build` / `Caddy 2.11.9`. Ghi thêm phiên bản JDK chạy JAR. |
 | Công cụ đo | `k6 v2.4.0` / `Lighthouse 13.8.0` + `Google Chrome` |
 | Trạng thái Provider ngoài | Auth: phiên thử DB cô lập (`NFR-03`) · Storage: Supabase Storage prefix `nfr-s3/` (`NFR-02`) · Payment: `[MÔ PHỎNG]` |

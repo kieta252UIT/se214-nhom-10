@@ -145,6 +145,8 @@ Profile giám sát lấy mẫu mỗi 60 giây, timeout 10 giây và gồm một 
 
 ## 8. Bàn giao S3-15 và đo lại Task 4
 
+> **Cập nhật ngày 19/12/2026.** Xem [Báo cáo đo lại S3-15 và so sánh trước/sau tối ưu](ket-qua-nfr-s3-15-do-lai.md) trên `main@9830bfe`. Nội dung bàn giao dưới đây được giữ nguyên theo đợt đo S3-14.
+
 | Ưu tiên | Hạng mục bàn giao cho Khoa Phạm | Vị trí và căn cứ |
 |---|---|---|
 | **P0** | Giới hạn tập ứng viên cho job, ghi batch theo lô và kiểm tra vòng đời lease đến khi ghi xong. Đo lại cả thời gian xả backlog và thời gian cập nhật sau tương tác. | `JobTinhDiemGoiYNenService.java` (`JOB_TINH_DIEM_GOI_Y`, `dungHeartbeat`), `PostgreSqlDiemGoiYRepository.java` (`saveAll`), `se214.goi_y_tai_khoan_can_tinh`, `se214.diem_goi_y`, `se214.job_lease`. Khởi tạo 31 phút 04 giây, 3.783.024 lệnh ghi, 738 MB. |
