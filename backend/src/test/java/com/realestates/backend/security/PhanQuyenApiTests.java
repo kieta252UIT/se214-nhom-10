@@ -61,7 +61,10 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
         DS_DOI_SOAT("GET /api/admin/reconciliations", QUAN_TRI_VIEN),
         CHAY_DOI_SOAT("POST /api/admin/reconciliations/run", QUAN_TRI_VIEN),
         CHI_TIET_DOI_SOAT("GET /api/admin/reconciliations/{reconciliationId}", QUAN_TRI_VIEN),
-        XUAT_DOI_SOAT("GET /api/admin/reconciliations/{reconciliationId}/export", QUAN_TRI_VIEN);
+        XUAT_DOI_SOAT("GET /api/admin/reconciliations/{reconciliationId}/export", QUAN_TRI_VIEN),
+        THONG_KE_DOANH_THU("GET /api/admin/statistics/revenue", QUAN_TRI_VIEN),
+        THONG_KE_TIN("GET /api/admin/statistics/listings", QUAN_TRI_VIEN),
+        GIAM_SAT("GET /api/admin/monitoring/overview", QUAN_TRI_VIEN);
 
         final String mapping;
         final String url;
@@ -107,7 +110,10 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
             return;
         }
         MockHttpServletRequestBuilder request = switch (api) {
-            case HANG_CHO_TIN, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA, DS_KHIEU_NAI, DS_DOI_SOAT -> voiPhien(get(api.url), raw);
+            case HANG_CHO_TIN, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA, DS_KHIEU_NAI, DS_DOI_SOAT, GIAM_SAT ->
+                    voiPhien(get(api.url), raw);
+            case THONG_KE_DOANH_THU, THONG_KE_TIN ->
+                    voiPhien(get(api.url).param("tuNgay", "2026-12-01").param("denNgay", "2026-12-19"), raw);
             case CHAY_DOI_SOAT -> {
                 String homQua = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).minusDays(1).toString();
                 yield ghiJson(post(api.url), raw, Map.of("tuNgay", homQua, "denNgay", homQua));
