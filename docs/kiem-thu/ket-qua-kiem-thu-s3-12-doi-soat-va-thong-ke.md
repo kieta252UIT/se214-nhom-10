@@ -11,7 +11,7 @@ Ngày 19/12/2026 · Nhánh `Khoa-Nguyen/spr3-14/12` (tách sạch từ `origin/m
 | Bộ kiểm thử | Môi trường | Kết quả | Ghi chú |
 |---|---|---|---|
 | `DoiSoatApiTests`, `ThongKeGiamSatApiTests` + `test-compile` | Cục bộ (Windows, JDK 21) | **11/11 Đạt**, biên dịch sạch toàn bộ lớp test | Chạy trực tiếp bằng `mvnw.cmd` |
-| Toàn bộ `./mvnw --batch-mode verify` (gồm `PostgreSqlDoiSoatTests`, `PostgreSqlThongKeTests`, `PostgreSqlS312OracleHttpTests`) | CI GitHub Actions (`Test & Build`, PostgreSQL 17) | **Đạt (`3/3 success`)** trên commit `2e27de48` (`2026-12-19T11:43:27Z`) | `Test & Build` (PostgreSQL 17) và 2 lượt `Gitleaks Secret Scan` đều đạt (`success`). Máy local không bật Docker Desktop nên bộ `PostgreSql*` được xác minh qua CI PostgreSQL 17 |
+| Toàn bộ `./mvnw --batch-mode verify` (gồm `PostgreSqlDoiSoatTests`, `PostgreSqlThongKeTests`, `PostgreSqlS312OracleHttpTests`) | CI GitHub Actions (`Test & Build`, PostgreSQL 17) | **Đạt (`success`)** trên `2e27de48` và `faf68b0` (run `50485808962`) | `Test & Build` (PostgreSQL 17) và `Gitleaks Secret Scan` đều đạt (`success`). Máy local không bật Docker Desktop nên bộ `PostgreSql*` được xác minh qua CI PostgreSQL 17 |
 
 ## 3. Ma trận bao phủ TSP-S3 (`TS3-027`..`TS3-036`)
 
@@ -26,7 +26,7 @@ Ngày 19/12/2026 · Nhánh `Khoa-Nguyen/spr3-14/12` (tách sạch từ `origin/m
 | `TS3-033` | `tongTienNapViVnd` tách riêng khỏi doanh thu gói; biên cuối tháng `23:59:59+07:00` vs `00:00:00+07:00`; ví và sổ không đổi | `PostgreSqlThongKeTests`, `PostgreSqlS312OracleHttpTests` |
 | `TS3-034` | Mua gói tháng T1, bồi hoàn tháng T2 → kỳ T2 trừ bồi hoàn, `truyVetBoiHoanLienQuanGoi` có `lanMuaGocId` và `khacKyMuaVaBoiHoan=true`, khớp SQL Oracle | `PostgreSqlThongKeTests`, `PostgreSqlS312OracleHttpTests` |
 | `TS3-035` | Kiểm tra HTTP trên đủ 7 endpoint `/api/admin/statistics/*`, `/api/admin/monitoring/overview`, `/api/admin/reconciliations*`: Khách gọi `GET` → `401`, Khách gọi `POST` thiếu CSRF → `403 CSRF_KHONG_HOP_LE`; `NGUOI_DUNG` và `KIEM_DUYET_VIEN` → `403 KHONG_DU_QUYEN` | `PostgreSqlS312OracleHttpTests` |
-| `TS3-036` | `GET /api/admin/statistics/listings` khớp SQL Oracle cho `soTinMoi`, `soQuyetDinhPheDuyet`, `soQuyetDinhTuChoi`, `soTinViPhamDuyNhat` (`DISTINCT tin_id`) và đủ 4 trạng thái `baoCaoTheoTrangThai`; `GET /api/admin/monitoring/overview` đối chiếu `soJobThatBai24h`, `trangThaiDichVu` (`suy_giam`), `phienDoiSoatGanNhat.id` với SQL Oracle trước và sau khi chèn (và dọn trong `finally`) 1 phiên `tu_dong_02h` `that_bai` trong 24 giờ | `PostgreSqlThongKeTests`, `PostgreSqlS312OracleHttpTests` |
+| `TS3-036` | `GET /api/admin/statistics/listings` khớp SQL Oracle cho `soTinMoi`, `soQuyetDinhPheDuyet`, `soQuyetDinhTuChoi`, `soTinViPhamDuyNhat` (lọc đúng kỳ trên `su_kien_vi_pham`, vốn có `UNIQUE(tin_id)` theo BR-05) và đủ 4 trạng thái `baoCaoTheoTrangThai`; `GET /api/admin/monitoring/overview` đối chiếu `soJobThatBai24h`, `trangThaiDichVu` (`suy_giam`), `phienDoiSoatGanNhat.id` với SQL Oracle trước và sau khi chèn (và dọn trong `finally`) 1 phiên `tu_dong_02h` `that_bai` trong 24 giờ | `PostgreSqlThongKeTests`, `PostgreSqlS312OracleHttpTests` |
 
 ## 4. Lệnh chạy lại trên PostgreSQL thật (khi bật Docker Desktop)
 

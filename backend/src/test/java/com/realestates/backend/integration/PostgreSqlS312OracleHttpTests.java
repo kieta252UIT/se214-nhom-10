@@ -136,8 +136,10 @@ class PostgreSqlS312OracleHttpTests {
         int soButToanTruoc = soButToan(vi);
 
         try {
+            String khoaDs = "s312-ds-" + UUID.randomUUID();
+            String khoaThieu = "s312-ds-thieu-" + UUID.randomUUID();
             String body = "{\"tuNgay\":\"2025-05-10\",\"denNgay\":\"2025-05-10\",\"ghiChu\":\"S3-12 đối soát\"}";
-            JsonNode phien1 = docJson(postAdmin(admin, "/api/admin/reconciliations/run", "s312-ds-1", body)
+            JsonNode phien1 = docJson(postAdmin(admin, "/api/admin/reconciliations/run", khoaDs, body)
                     .andExpect(status().isCreated())
                     .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")));
             UUID phien1Id = UUID.fromString(phien1.get("id").asString());
@@ -168,10 +170,10 @@ class PostgreSqlS312OracleHttpTests {
             );
 
             // Replay cùng khóa trả 200 cùng ID; khác nội dung trả 409; xuất JSON/CSV có dòng dữ liệu và nhãn [MÔ PHỎNG].
-            JsonNode replay = docJson(postAdmin(admin, "/api/admin/reconciliations/run", "s312-ds-1", body)
+            JsonNode replay = docJson(postAdmin(admin, "/api/admin/reconciliations/run", khoaDs, body)
                     .andExpect(status().isOk()));
             assertThat(replay.get("id").asString()).isEqualTo(phien1Id.toString());
-            postAdmin(admin, "/api/admin/reconciliations/run", "s312-ds-1",
+            postAdmin(admin, "/api/admin/reconciliations/run", khoaDs,
                     "{\"tuNgay\":\"2025-05-09\",\"denNgay\":\"2025-05-10\"}")
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.maLoi").value("XUNG_DOT_MA_Y_DINH"));
@@ -190,7 +192,7 @@ class PostgreSqlS312OracleHttpTests {
 
             // TS3-030: Thiếu nguồn cổng bắt buộc co_sai_lech kèm lý do.
             cong.datTrangThaiNguonDoiSoat(TrangThaiNguonDoiSoat.THIEU_NGUON, "[MÔ PHỎNG] Cổng mất sao kê");
-            JsonNode phienThieu = docJson(postAdmin(admin, "/api/admin/reconciliations/run", "s312-ds-thieu", body)
+            JsonNode phienThieu = docJson(postAdmin(admin, "/api/admin/reconciliations/run", khoaThieu, body)
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.trangThai").value("co_sai_lech"))
                     .andExpect(jsonPath("$.trangThaiNguonCong").value("THIEU_NGUON"))
@@ -304,8 +306,9 @@ class PostgreSqlS312OracleHttpTests {
                 "SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE hanh_dong = 'phe_duyet' AND " + ngayVn("thoi_diem"), tu, den));
         assertThat(tkTin.get("soQuyetDinhTuChoi").asLong()).isEqualTo(dem(
                 "SELECT count(*) FROM se214.nhat_ky_kiem_toan WHERE hanh_dong = 'tu_choi' AND " + ngayVn("thoi_diem"), tu, den));
+        // su_kien_vi_pham đã có ràng buộc UNIQUE(tin_id) theo BR-05; kiểm tra đếm đúng tin vi phạm trong kỳ (loại trừ tin2 ngoài kỳ).
         assertThat(tkTin.get("soTinViPhamDuyNhat").asLong()).isEqualTo(1L).isEqualTo(dem(
-                "SELECT count(DISTINCT tin_id) FROM se214.su_kien_vi_pham WHERE " + ngayVn("thoi_diem"), tu, den));
+                "SELECT count(*) FROM se214.su_kien_vi_pham WHERE " + ngayVn("thoi_diem"), tu, den));
         JsonNode baoCaoNode = tkTin.get("baoCaoTheoTrangThai");
         for (String trangThai : List.of("cho_xu_ly", "da_xac_nhan", "da_bac_bo", "da_dong")) {
             assertThat(baoCaoNode.get(trangThai).asLong()).isEqualTo(dem(
