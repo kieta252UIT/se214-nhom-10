@@ -2,18 +2,18 @@
 
 ## Kiểm tra lại sau review PR #82 ngày 19/12/2026
 
-Đã ghép `main@9830bfe` (bao gồm #80 và #85). Các số liệu dưới đây là kết quả cục bộ trên Windows, PostgreSQL 17.12, Flyway V18, JDK 21 và Maven 3.9.16. Mỗi lượt dùng DB thử riêng trên máy, không dùng Docker hoặc dịch vụ thanh toán thật.
+Mã kiểm thử `7b76b54` trên nền `main@9830bfe` (bao gồm #80 và #85). Chạy cục bộ trên Windows, JDK 21, Maven 3.9.16 và Flyway V18. Backend và Playwright dùng hai container PostgreSQL 17.12 riêng (`postgres:17-alpine`) và cổng thanh toán mô phỏng.
 
 | Phạm vi | Kết quả |
 |---|---|
-| Backend `verify` tại `2ec046b`, locale `C.UTF-8` | 1.278/1.278 đạt, 0 lỗi, 0 bỏ qua |
-| `PostgreSqlMuaGoiDongThoiVaLoiTests` | 13/13 đạt khi chạy riêng, gồm 4 ca điều chỉnh xen webhook và 4 ca xen mua gói |
+| Backend `verify` tại `7b76b54` | 1.278/1.278 đạt, 0 lỗi, 0 bỏ qua |
+| `PostgreSqlMuaGoiDongThoiVaLoiTests` | 13/13 đạt trong lượt `verify`, gồm 4 ca điều chỉnh xen webhook và 4 ca xen mua gói |
 | Frontend | 49/49 đạt, build thành công, Vite cảnh báo có chunk lớn hơn 500 kB |
-| Playwright tại `2ec046b` | 2/2 đạt, chạy riêng ngoài `verify` |
+| Playwright tại `7b76b54` | 2/2 đạt, chạy riêng ngoài `verify` |
 
-**Khác biệt theo locale của PostgreSQL.** Lượt đầu tại `f57ad5c` với locale `C` đạt 1.277/1.278. Ca `chiAdminXemTimVaQuyetDinh` nhận `tongSo = 0` thay vì 1. Truy vấn tìm kiếm so sánh `lower(p.ly_do)` với `lower(?)`. Kiểm tra trực tiếp `SELECT lower('LỖI GÓI') = 'lỗi gói'` trả về false trên `C` và true trên `C.UTF-8` (provider `builtin`). Đã chạy lại với DB mới hỗ trợ chuyển chữ hoa tiếng Việt, giữ nguyên điều kiện kiểm thử. Môi trường dùng `C` vẫn có rủi ro tìm thiếu phiếu.
+**Ghi chú từ lần chạy trước về locale PostgreSQL.** Lượt đầu tại `f57ad5c` với locale `C` đạt 1.277/1.278. Ca `chiAdminXemTimVaQuyetDinh` nhận `tongSo = 0` thay vì 1. Truy vấn tìm kiếm so sánh `lower(p.ly_do)` với `lower(?)`. Kiểm tra trực tiếp `SELECT lower('LỖI GÓI') = 'lỗi gói'` trả về false trên `C` và true trên `C.UTF-8` (provider `builtin`). Đã chạy lại với DB mới hỗ trợ chuyển chữ hoa tiếng Việt, giữ nguyên điều kiện kiểm thử. Môi trường dùng `C` vẫn có rủi ro tìm thiếu phiếu.
 
-Trong lúc Flyway tạo lại schema, tác vụ nền vẫn ghi log thiếu bảng `se214.yeu_cau_nap_vi`. Chưa kiểm tra nâng cấp khi hệ thống đang phục vụ. Sau `f57ad5c`, commit `2ec046b` chỉ chỉnh hai tệp E2E để kiểm tra vùng nhìn thấy và tách log. Đã chạy lại cả hai kích thước với bản này.
+Trong lúc Flyway tạo lại schema, tác vụ nền vẫn ghi log thiếu bảng `se214.yeu_cau_nap_vi`. Chưa kiểm tra nâng cấp khi hệ thống đang phục vụ.
 
 ### TS3-025 — Điều chỉnh trừ xen webhook
 
@@ -21,10 +21,16 @@ Ví có 500.000 đồng. Hai yêu cầu cùng ví gồm điều chỉnh trừ 55
 
 | Thứ tự giữ khóa | Kết quả thực tế | Số dư sau phát lại | Kết luận |
 |---|---|---:|---|
-| Trừ trước, nạp sau | HTTP 409 `SO_DU_KHONG_DU`, không có bút toán hoặc audit điều chỉnh. Webhook cộng đúng một lần. | 600.000 đồng | Đạt |
+| Trừ trước, nạp sau | HTTP 409 `SO_DU_KHONG_DU`, không có bút toán hoặc audit điều chỉnh. Webhook cộng đúng một lần, ví lên 600.000 đồng. Trừ lại cùng khóa trả 201, phát lại trả 200. | 50.000 đồng | Đạt |
 | Nạp trước, trừ sau | HTTP 201, audit ghi 600.000 → 50.000 đồng. Gửi lại điều chỉnh cùng khóa trả 200 và cùng JSON. | 50.000 đồng | Đạt |
 
-Cả hai ca đều gửi lại webhook, nhận `DA_GHI_NHAN_BO_QUA_LAP`, có đúng một bút toán nạp thành công và tổng sổ khớp số dư. Ở ca 409 chỉ gửi lại webhook. Thử trừ sau khi tiền đã vào ví là một tình huống khác.
+Cả hai ca đều gửi lại webhook, nhận `DA_GHI_NHAN_BO_QUA_LAP`, có đúng một bút toán nạp thành công và tổng sổ khớp số dư. Với ca 409, kiểm tra tại ba thời điểm trên cùng ví, cùng Admin và cùng `Idempotency-Key` là `ts3-025-dieu-chinh`.
+
+| Thời điểm | Kết quả thực tế |
+|---|---|
+| Sau 409, nạp và gửi lặp webhook | 600.000 đồng, một bút toán nạp, chưa có bút toán hoặc audit điều chỉnh. |
+| Thử lại lệnh trừ 550.000 đồng sau khi đã đủ tiền | HTTP 201, phản hồi ghi số dư 600.000 → 50.000 đồng. Ví và sổ khớp. |
+| Phát lại lệnh trừ đã thành công | HTTP 200, JSON giống lần 201. Ví vẫn 50.000 đồng, đúng một bút toán điều chỉnh thành công và một audit ghi 600.000 → 50.000 đồng. |
 
 ### TS3-017 và TS3-022 — Giao diện
 
@@ -37,7 +43,9 @@ Trong cả hai lượt, Admin dùng máy tính. Khi thiếu lý do, trình duy�
 
 ### Tái lập từ thư mục gốc
 
-[Kịch bản Playwright](../../backend/src/test/e2e/s309.py) chạy qua [lớp tạo dữ liệu và khởi động Spring Boot](../../backend/src/test/java/com/realestates/backend/integration/S309ComplaintE2E.java). Cần Python có lệnh `python`, cổng `127.0.0.1:48691` trống và DB PostgreSQL **chỉ dùng cho kiểm thử** có tên kết thúc bằng `_test`. Để tái lập lượt hồi quy cuối trên PostgreSQL 17, dùng DB tạo từ `template0` với `LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8'`. Đặt `DB_TEST_URL`, `DB_TEST_USERNAME`, `DB_TEST_PASSWORD` trước khi chạy. Bộ test có thể tạo lại schema. Không chạy song song trên cùng DB.
+Lớp `S309ComplaintE2E` yêu cầu bản build `frontend/dist` và biến môi trường `RUN_S309_E2E=true`. Khi gọi trực tiếp bằng `-Dtest=S309ComplaintE2E` mà không đặt biến, JUnit đã bỏ qua lớp theo thiết kế (1 skipped). Khi bật biến, cả hai lượt trình duyệt đạt. Hai lần kiểm tra này độc lập với số liệu `verify`.
+
+[Kịch bản Playwright](../../backend/src/test/e2e/s309.py) chạy qua [lớp tạo dữ liệu và khởi động Spring Boot](../../backend/src/test/java/com/realestates/backend/integration/S309ComplaintE2E.java). Cần Python có lệnh `python`, cổng `127.0.0.1:48691` trống và DB PostgreSQL **chỉ dùng cho kiểm thử** có tên kết thúc bằng `_test`. Dùng ảnh Docker `postgres:17-alpine` và kiểm tra hỗ trợ chuyển chữ thường tiếng Việt. Đặt `DB_TEST_URL`, `DB_TEST_USERNAME`, `DB_TEST_PASSWORD` trước khi chạy. Bộ test có thể tạo lại schema. Không chạy song song trên cùng DB.
 
 ```powershell
 python -m pip install playwright==1.58.0
@@ -50,7 +58,12 @@ Set-Location ../backend
 $env:ALLOW_TEST_SCHEMA_RESET = 'true'
 $env:JAVA_TOOL_OPTIONS = '-XX:TieredStopAtLevel=1'
 .\mvnw.cmd "-Dtest=PostgreSqlMuaGoiDongThoiVaLoiTests" test
-.\mvnw.cmd "-Dtest=S309ComplaintE2E" test
+$env:RUN_S309_E2E = 'true'
+try {
+    .\mvnw.cmd "-Dtest=S309ComplaintE2E" test
+} finally {
+    Remove-Item Env:RUN_S309_E2E
+}
 .\mvnw.cmd --batch-mode verify
 ```
 
