@@ -281,7 +281,10 @@ class Nfr04IT {
                 Result result = calls.get(i).get(15, TimeUnit.SECONDS);
                 System.out.printf("NFR04 interrupted %s HTTP=%d %s%n", writes.get(i).name(),
                         result.status(), result.body().path("maLoi").asString());
-                assertThat(result.status()).isIn(500, 503);
+                String flow = writes.get(i).name();
+                assertThat(result.status()).as("%s HTTP status during outage", flow).isEqualTo(503);
+                assertThat(result.body().path("maLoi").asString()).as("%s error code", flow)
+                        .isEqualTo("TAM_GIAN_DOAN");
             }
             long restart = System.nanoTime();
             docker("start", container);
