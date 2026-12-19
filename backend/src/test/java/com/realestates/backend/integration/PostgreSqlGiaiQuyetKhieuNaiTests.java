@@ -27,6 +27,8 @@ import com.realestates.backend.config.AuthSessionCookieConfig;
 import com.realestates.backend.database.TestDatabaseSettings;
 import com.realestates.backend.listing.infrastructure.InMemoryAnhStorageAdapter;
 import com.realestates.backend.report.application.AnhBangChungStorage;
+import com.realestates.backend.wallet.domain.GiaoDichVi;
+import com.realestates.backend.wallet.domain.ViDienTu;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlDieuChinhViRepository;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlGiaoDichViRepository;
 import com.realestates.backend.wallet.infrastructure.PostgreSqlViDienTuRepository;
@@ -37,6 +39,8 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -89,12 +93,17 @@ class PostgreSqlGiaiQuyetKhieuNaiTests {
 
     private MockMvc api(PostgreSqlKhieuNaiRepository repo, PostgreSqlDieuChinhViRepository bu,
             PostgreSqlQuanTriTaiKhoanRepository audit) {
+        return api(repo, bu, audit, new PostgreSqlViDienTuRepository(runtime),
+                new PostgreSqlGiaoDichViRepository(runtime));
+    }
+
+    private MockMvc api(PostgreSqlKhieuNaiRepository repo, PostgreSqlDieuChinhViRepository bu,
+            PostgreSqlQuanTriTaiKhoanRepository audit, PostgreSqlViDienTuRepository wallet,
+            PostgreSqlGiaoDichViRepository so) {
         var tk = new PostgreSqlTaiKhoanRepository(runtime);
         var auth = new CurrentPermissionAndCsrfService(tk, new PostgreSqlPhienXacThucRepository(runtime),
                 session, List.of("https://localhost"), null,
                 new TransactionTemplate(new DataSourceTransactionManager(runtime.getDataSource())));
-        var wallet = new PostgreSqlViDienTuRepository(runtime);
-        var so = new PostgreSqlGiaoDichViRepository(runtime);
         var doc = new KhieuNaiService(auth, repo, bu);
         var xuLy = new GiaiQuyetKhieuNaiService(auth, repo, doc, tk, wallet, so, bu, audit, json);
         var dieuChinh = new DieuChinhViService(auth, audit, wallet, so, bu);
@@ -257,32 +266,68 @@ class PostgreSqlGiaiQuyetKhieuNaiTests {
                 .isEqualTo(Long.MAX_VALUE);
     }
 
-    @Test
-    void ts021LoiSauAuditHoacSauCapNhatPhieuRollbackTatCa() throws Exception {
-        String k = key();
-        for (boolean loiAudit : List.of(true, false)) {
-            var nhatKy = new PostgreSqlQuanTriTaiKhoanRepository(runtime) {
-                @Override
-                public void ghiNhatKyTaiKhoanTrongGiaoDich(UUID actor, UUID target, String action, String data,
-                        String lyDo, Instant luc) {
-                    super.ghiNhatKyTaiKhoanTrongGiaoDich(actor, target, action, data, lyDo, luc);
-                    if (loiAudit) throw new IllegalStateException("lỗi ghi audit");
-                }
-            };
-            var phieuLoi = new PostgreSqlKhieuNaiRepository(runtime) {
-                @Override
-                public void ghiQuyetDinh(Phieu phieu, QuyetDinh q) {
-                    super.ghiQuyetDinh(phieu, q);
-                    throw new IllegalStateException("lỗi ghi phiếu");
-                }
-            };
-            MockMvc loi = api(phieuLoi, new PostgreSqlDieuChinhViRepository(runtime), nhatKy);
-            assertThatThrownBy(() -> duyet(loi, a, p, k, 120000))
-                    .hasRootCauseMessage(loiAudit ? "lỗi ghi audit" : "lỗi ghi phiếu");
-            kiemSo(0, 0, 0);
-            assertThat(trangThai(p)).isEqualTo("cho_giai_quyet");
+    private enum BuocGhi {
+        VI, SO_GIAO_DICH, LIEN_KET_BOI_HOAN, AUDIT, PHIEU;
+
+        void gayLoiSau(BuocGhi buoc) {
+            if (this == buoc) {
+                throw new IllegalStateException("TS3-021 sau " + buoc);
+            }
         }
-        thanhCong(duyet(mvc, a, p, k, 120000));
+    }
+
+    @ParameterizedTest
+    @EnumSource(BuocGhi.class)
+    void ts021RollbackTungBuocVaThuLaiCungKhoa(BuocGhi diemLoi) throws Exception {
+        var viLoi = new PostgreSqlViDienTuRepository(runtime) {
+            @Override
+            public ViDienTu save(ViDienTu vi) {
+                var daGhi = super.save(vi);
+                diemLoi.gayLoiSau(BuocGhi.VI);
+                return daGhi;
+            }
+        };
+        var soLoi = new PostgreSqlGiaoDichViRepository(runtime) {
+            @Override
+            public GiaoDichVi save(GiaoDichVi giaoDich) {
+                var daGhi = super.save(giaoDich);
+                diemLoi.gayLoiSau(BuocGhi.SO_GIAO_DICH);
+                return daGhi;
+            }
+        };
+        var buLoi = new PostgreSqlDieuChinhViRepository(runtime) {
+            @Override
+            public void luuBoiHoan(UUID phieuId, UUID adminId, GiaoDichVi hoan) {
+                super.luuBoiHoan(phieuId, adminId, hoan);
+                diemLoi.gayLoiSau(BuocGhi.LIEN_KET_BOI_HOAN);
+            }
+        };
+        var nhatKy = new PostgreSqlQuanTriTaiKhoanRepository(runtime) {
+            @Override
+            public void ghiNhatKyTaiKhoanTrongGiaoDich(UUID actor, UUID target, String action, String data,
+                    String lyDo, Instant luc) {
+                super.ghiNhatKyTaiKhoanTrongGiaoDich(actor, target, action, data, lyDo, luc);
+                diemLoi.gayLoiSau(BuocGhi.AUDIT);
+            }
+        };
+        var phieuLoi = new PostgreSqlKhieuNaiRepository(runtime) {
+            @Override
+            public void ghiQuyetDinh(Phieu phieu, QuyetDinh q) {
+                super.ghiQuyetDinh(phieu, q);
+                diemLoi.gayLoiSau(BuocGhi.PHIEU);
+            }
+        };
+        String k = key();
+        MockMvc loi = api(phieuLoi, buLoi, nhatKy, viLoi, soLoi);
+        assertThatThrownBy(() -> duyet(loi, a, p, k, 120000))
+                .hasRootCauseMessage("TS3-021 sau " + diemLoi);
+        kiemSo(0, 0, 0);
+        assertThat(trangThai(p)).isEqualTo("cho_giai_quyet");
+
+        var ketQua = thanhCong(duyet(mvc, a, p, k, 120000));
+        assertThat(trangThai(p)).isEqualTo("da_chap_thuan");
+        kiemSo(120000, 1, 1);
+        assertThat(thanhCong(duyet(mvc, a, p, k, 120000))).isEqualTo(ketQua);
         kiemSo(120000, 1, 1);
     }
 
