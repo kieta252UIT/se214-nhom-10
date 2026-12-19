@@ -8,6 +8,8 @@ import com.realestates.backend.database.TestDatabaseSettings;
 import com.realestates.backend.listing.infrastructure.InMemoryAnhStorageAdapter;
 import com.realestates.backend.report.application.AnhBangChungStorage;
 import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -58,16 +60,16 @@ class S309ComplaintE2E {
                 VALUES (?,?,'mua_goi','thanh_cong','tru',179000,179000,0,?,'bam','{}'::jsonb)
                 """, UUID.randomUUID(), vi, UUID.randomUUID().toString());
 
+        Path log = Path.of("target", "s309-" + viewport + ".log");
         var process = new ProcessBuilder("python", "-X", "utf8", "src/test/e2e/s309.py", viewport)
-                .redirectOutput(ProcessBuilder.Redirect.INHERIT)
-                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         try {
             try (var input = new PrintWriter(process.getOutputStream())) {
                 input.println(user);
                 input.println(admin);
             }
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
-            assertThat(process.exitValue()).isZero();
+            assertThat(process.exitValue()).as("Playwright %s: %s", viewport, Files.readString(log)).isZero();
         } finally {
             if (process.isAlive()) process.destroyForcibly();
         }

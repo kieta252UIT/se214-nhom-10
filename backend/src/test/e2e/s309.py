@@ -41,6 +41,7 @@ def check_image(page):
     image = page.locator('img[src*="complaint-images"]').first
     expect(image).to_be_visible()
     image.scroll_into_view_if_needed()
+    expect(image).to_be_in_viewport()
     assert image.evaluate("async img => {await img.decode(); return img.naturalWidth}") > 0
 
 
