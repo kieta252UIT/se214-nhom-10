@@ -10,13 +10,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Thống kê trên PostgreSQL (V1, V3, V4, V14, V15). Chỉ SELECT trên các bảng se214_runtime đã có quyền đọc
  * (backend/scripts/database/cap-quyen-runtime.sql), không khóa dòng nên không chặn luồng ghi ví.
+ * Các truy vấn của một báo cáo chạy trong một transaction chỉ đọc REPEATABLE READ (cùng một snapshot), như
+ * PostgreSqlDoiSoatRepository.docNhatQuan.
  */
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
@@ -25,13 +31,34 @@ public class PostgreSqlThongKeRepository implements ThongKeRepository {
     private static final String MUI_GIO = "Asia/Ho_Chi_Minh";
 
     private final JdbcTemplate jdbcTemplate;
+    private final TransactionTemplate docNhatQuan;
+    private final Runnable sauLanDocDau;
 
+    @Autowired
     public PostgreSqlThongKeRepository(JdbcTemplate jdbcTemplate) {
+        this(jdbcTemplate, () -> { });
+    }
+
+    /** {@code sauLanDocDau} chạy giữa truy vấn đầu và các truy vấn sau của cùng snapshot; chỉ dùng để kiểm thử tranh chấp. */
+    public PostgreSqlThongKeRepository(JdbcTemplate jdbcTemplate, Runnable sauLanDocDau) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
+        this.sauLanDocDau = Objects.requireNonNull(sauLanDocDau);
+        this.docNhatQuan = new TransactionTemplate(
+                new DataSourceTransactionManager(Objects.requireNonNull(jdbcTemplate.getDataSource())));
+        docNhatQuan.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        docNhatQuan.setReadOnly(true);
     }
 
     @Override
-    public List<TongNgay> tongTienTheoNgay(Instant tuLuc, Instant denLuc) {
+    public DuLieuDoanhThu docDoanhThu(Instant tuLuc, Instant denLuc) {
+        return docNhatQuan.execute(status -> {
+            List<TongNgay> tong = tongTienTheoNgay(tuLuc, denLuc);
+            sauLanDocDau.run();
+            return new DuLieuDoanhThu(tong, boiHoanLienQuanGoi(tuLuc, denLuc));
+        });
+    }
+
+    private List<TongNgay> tongTienTheoNgay(Instant tuLuc, Instant denLuc) {
         // Mua gói chỉ tính bút toán có lan_mua_goi (lần mua đã cấp thời lượng); nạp ví là bút toán nap_tien thành công.
         return jdbcTemplate.query("""
                 SELECT ngay, SUM(mua) AS mua, SUM(nap) AS nap
@@ -55,8 +82,7 @@ public class PostgreSqlThongKeRepository implements ThongKeRepository {
                 ts(tuLuc), ts(denLuc), ts(tuLuc), ts(denLuc));
     }
 
-    @Override
-    public List<BoiHoanGoi> boiHoanLienQuanGoi(Instant tuLuc, Instant denLuc) {
+    private List<BoiHoanGoi> boiHoanLienQuanGoi(Instant tuLuc, Instant denLuc) {
         return jdbcTemplate.query("""
                 SELECT g.id AS bu_id, l.id AS lan_mua_id, goc.id AS goc_id,
                        goc.thoi_diem_ghi_nhan AS mua_luc, g.thoi_diem_ghi_nhan AS bu_luc, g.so_tien
@@ -82,6 +108,10 @@ public class PostgreSqlThongKeRepository implements ThongKeRepository {
 
     @Override
     public TongTin tongTinVaViPham(Instant tuLuc, Instant denLuc) {
+        return docNhatQuan.execute(status -> docTongTin(tuLuc, denLuc));
+    }
+
+    private TongTin docTongTin(Instant tuLuc, Instant denLuc) {
         Timestamp tu = ts(tuLuc), den = ts(denLuc);
         long[] so = jdbcTemplate.queryForObject("""
                 SELECT
@@ -93,6 +123,7 @@ public class PostgreSqlThongKeRepository implements ThongKeRepository {
                     (SELECT count(DISTINCT tin_id) FROM se214.su_kien_vi_pham WHERE thoi_diem >= ? AND thoi_diem < ?)
                 """, (rs, i) -> new long[]{rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)},
                 tu, den, tu, den, tu, den, tu, den);
+        sauLanDocDau.run();
         Map<String, Long> baoCao = new LinkedHashMap<>();
         jdbcTemplate.query("""
                 SELECT trang_thai, count(*) FROM se214.bao_cao_vi_pham

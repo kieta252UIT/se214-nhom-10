@@ -229,6 +229,43 @@ class ThongKeGiamSatApiTests {
     }
 
     @Test
+    @DisplayName("Review #84 (4): năm có dấu/hơn 4 chữ số trả 400 trước khi đọc kho; khách vẫn 401")
+    void namMoRongTra400() throws Exception {
+        Cookie admin = phien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        for (String url : List.of("/api/admin/statistics/revenue", "/api/admin/statistics/listings")) {
+            mockMvc.perform(get(url + "?tuNgay=%2B999999999-12-31&denNgay=%2B999999999-12-31").cookie(admin))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.maLoi").value("DU_LIEU_KHONG_HOP_LE"))
+                    .andExpect(jsonPath("$.truongLoi[0].truong").value("tuNgay"));
+            mockMvc.perform(get(url + "?tuNgay=%2B999999999-12-31&denNgay=%2B999999999-12-31"))
+                    .andExpect(status().isUnauthorized());
+            lay(admin, url, "tuNgay", "2026-12-01", "denNgay", "12026-12-01")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.truongLoi[0].truong").value("denNgay"));
+        }
+        assertThat(kho.soLanDoc).isZero();
+    }
+
+    @Test
+    @DisplayName("Review #84 (3): ngưỡng 5% so bằng tỷ lệ chưa làm tròn, cần tối thiểu 20 yêu cầu")
+    void nguongLoiKhongLamTron() {
+        String raw = rawCookie(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        record Ca(int loi, int tong, String trangThai, double hienThi) {
+        }
+        for (Ca ca : List.of(new Ca(51, 1021, "hoat_dong", 5.0), new Ca(51, 1020, "suy_giam", 5.0),
+                new Ca(1, 19, "hoat_dong", 5.26))) {
+            BoDoApiGanDay boDo = new BoDoApiGanDay(Clock.systemUTC());
+            for (int i = 0; i < ca.tong(); i++) {
+                boDo.ghiNhan(BoDoApiGanDay.NhomApi.KHAC, i < ca.loi() ? 500 : 200, 1);
+            }
+            var r = new GiamSatService(quyen(), kho, doiSoat, jobLease, boDo, Clock.fixed(NOW, ZoneOffset.UTC))
+                    .layTongQuan(raw);
+            assertThat(r.trangThaiDichVu()).as(ca.loi() + "/" + ca.tong()).isEqualTo(ca.trangThai());
+            assertThat(r.tyLeLoiApiPhanTram()).as(ca.loi() + "/" + ca.tong()).isEqualTo(ca.hienThi());
+        }
+    }
+
+    @Test
     @DisplayName("TS3-035 (HTTP): khách 401, người dùng và KDV 403 KHONG_DU_QUYEN dù tham số sai")
     void phanQuyen() throws Exception {
         for (String url : List.of("/api/admin/statistics/revenue", "/api/admin/statistics/listings",
@@ -371,20 +408,18 @@ class ThongKeGiamSatApiTests {
         List<BoiHoanGoi> boiHoan = List.of();
         TongTin tongTin = new TongTin(0, 0, 0, 0, Map.of());
         long soJobDoiSoatThatBai;
+        int soLanDoc;
         final List<Instant> kyTin = new ArrayList<>();
 
         @Override
-        public List<TongNgay> tongTienTheoNgay(Instant tuLuc, Instant denLuc) {
-            return tongNgay;
-        }
-
-        @Override
-        public List<BoiHoanGoi> boiHoanLienQuanGoi(Instant tuLuc, Instant denLuc) {
-            return boiHoan;
+        public DuLieuDoanhThu docDoanhThu(Instant tuLuc, Instant denLuc) {
+            soLanDoc++;
+            return new DuLieuDoanhThu(tongNgay, boiHoan);
         }
 
         @Override
         public TongTin tongTinVaViPham(Instant tuLuc, Instant denLuc) {
+            soLanDoc++;
             kyTin.add(tuLuc);
             kyTin.add(denLuc);
             return tongTin;

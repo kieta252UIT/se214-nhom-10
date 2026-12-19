@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -67,6 +68,31 @@ class BoDoApiGanDayTests {
         assertThat(moi.tongYeuCau()).isEqualTo(1);
         assertThat(moi.soLoi()).isZero();
         assertThat(moi.p95TimKiemMs()).isEqualTo(7.0);
+    }
+
+    @Test
+    @DisplayName("Review #84 (2): P95 gộp phút có trọng số theo số yêu cầu thật, không theo số mẫu giữ lại")
+    void p95CoTrongSoGiuaCacPhut() {
+        for (NhomApi nhom : List.of(NhomApi.TIM_KIEM, NhomApi.GOI_Y)) {
+            DongHo dongHo = new DongHo(Instant.parse("2026-12-19T03:00:00Z"));
+            BoDoApiGanDay boDo = new BoDoApiGanDay(dongHo);
+            for (int i = 0; i < 6000; i++) {
+                boDo.ghiNhan(nhom, 200, 10 * MS);
+            }
+            dongHo.tien(Duration.ofMinutes(1));
+            for (int i = 0; i < 200; i++) {
+                boDo.ghiNhan(nhom, 200, 1000 * MS);
+            }
+            // Hạng 5.890/6.200 rơi vào 6.000 yêu cầu 10 ms dù phút đầu chỉ giữ 2.000 mẫu.
+            assertThat(p95(boDo.docSoLieu(), nhom)).as(nhom.name()).isEqualTo(10.0);
+
+            dongHo.tien(Duration.ofMinutes(59)); // phút đầu hết hạn, phút sau còn
+            assertThat(p95(boDo.docSoLieu(), nhom)).as(nhom.name()).isEqualTo(1000.0);
+        }
+    }
+
+    private static Double p95(BoDoApiGanDay.SoLieu s, NhomApi nhom) {
+        return nhom == NhomApi.TIM_KIEM ? s.p95TimKiemMs() : s.p95GoiYMs();
     }
 
     private static final class DongHo extends Clock {

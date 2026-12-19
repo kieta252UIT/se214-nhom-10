@@ -19,7 +19,8 @@ import org.springframework.stereotype.Component;
  *   gợi ý ({@code GET /api/recommendations}).</li>
  * </ul>
  * Lưu theo từng phút trong bộ nhớ, mất khi khởi động lại; mỗi phút giữ tối đa {@link #MAU_TOI_DA_MOI_PHUT} mẫu thời gian
- * mỗi nhóm (lấy mẫu ngẫu nhiên đều khi vượt), còn số đếm luôn đủ.
+ * mỗi nhóm (lấy mẫu ngẫu nhiên đều khi vượt), còn số đếm luôn đủ. Khi gộp các phút, mỗi mẫu được tính trọng số
+ * (số yêu cầu của phút / số mẫu giữ lại), nên P95 là chính xác khi phút chưa phải lấy mẫu và là ước lượng khi đã lấy mẫu.
  */
 @Component
 public class BoDoApiGanDay {
@@ -113,27 +114,58 @@ public class BoDoApiGanDay {
     public synchronized SoLieu docSoLieu() {
         long hienTai = phutHienTai();
         long tong = 0, loi = 0;
-        List<long[]> timKiem = new ArrayList<>(), goiY = new ArrayList<>();
+        List<MauPhut> timKiem = new ArrayList<>(), goiY = new ArrayList<>();
         for (Phut p : vong) {
             // Phút hiện tại đang chạy dở được tính, nên cửa sổ là SO_PHUT - 1 phút trọn cộng phút hiện tại.
             if (p.phut > hienTai - SO_PHUT && p.phut <= hienTai) {
                 tong += p.tong;
                 loi += p.loi;
-                timKiem.add(Arrays.copyOf(p.timKiem.nanos, p.timKiem.soMau));
-                goiY.add(Arrays.copyOf(p.goiY.nanos, p.goiY.soMau));
+                timKiem.add(MauPhut.cua(p.timKiem));
+                goiY.add(MauPhut.cua(p.goiY));
             }
         }
         return new SoLieu(tong, loi, p95Ms(timKiem), p95Ms(goiY));
     }
 
-    /** Phân vị 95 theo hạng gần nhất (nearest-rank), đổi sang ms, làm tròn 1 chữ số thập phân. */
-    static Double p95Ms(List<long[]> cacPhut) {
-        long[] tatCa = cacPhut.stream().flatMapToLong(Arrays::stream).sorted().toArray();
-        if (tatCa.length == 0) {
+    /** Mẫu giữ lại của một phút và số yêu cầu thật mà chúng đại diện. */
+    record MauPhut(long[] nanos, long soYeuCau) {
+        static MauPhut cua(MauThoiGian m) {
+            return new MauPhut(Arrays.copyOf(m.nanos, m.soMau), m.daThay);
+        }
+    }
+
+    /**
+     * Phân vị 95 theo hạng gần nhất (nearest-rank) trên tổng số yêu cầu thật: mỗi mẫu của một phút mang trọng số
+     * {@code soYeuCau / số mẫu}. Đổi sang ms, làm tròn 1 chữ số thập phân; không có mẫu thì null.
+     */
+    static Double p95Ms(List<MauPhut> cacPhut) {
+        long tongYeuCau = 0;
+        List<double[]> mau = new ArrayList<>(); // {nanos, trọng số}
+        for (MauPhut p : cacPhut) {
+            if (p.nanos().length == 0 || p.soYeuCau() == 0) {
+                continue;
+            }
+            double trongSo = (double) p.soYeuCau() / p.nanos().length;
+            for (long n : p.nanos()) {
+                mau.add(new double[]{n, trongSo});
+            }
+            tongYeuCau += p.soYeuCau();
+        }
+        if (mau.isEmpty()) {
             return null;
         }
-        int hang = (int) Math.ceil(0.95 * tatCa.length);
-        return Math.round(tatCa[hang - 1] / 100_000.0) / 10.0;
+        mau.sort((a, b) -> Double.compare(a[0], b[0]));
+        long hang = (95 * tongYeuCau + 99) / 100; // ceil(0.95 × tổng) bằng số nguyên
+        double congDon = 0;
+        double ketQua = mau.get(mau.size() - 1)[0];
+        for (double[] m : mau) {
+            congDon += m[1];
+            if (congDon >= hang - 1e-9) {
+                ketQua = m[0];
+                break;
+            }
+        }
+        return Math.round(ketQua / 100_000.0) / 10.0;
     }
 
     private long phutHienTai() {

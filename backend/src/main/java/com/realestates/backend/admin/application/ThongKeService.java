@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 /**
@@ -39,6 +40,7 @@ public class ThongKeService {
 
     public static final ZoneId MUI_GIO = ZoneId.of("Asia/Ho_Chi_Minh");
     static final int SO_NGAY_TOI_DA = 366;
+    private static final Pattern DINH_DANG_NGAY = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
 
     private final CurrentPermissionAndCsrfService permissionAndCsrfService;
     private final ThongKeRepository thongKeRepository;
@@ -55,8 +57,9 @@ public class ThongKeService {
         Ky ky = docKy(rawTuNgay, rawDenNgay);
         boolean theoThang = docNhomTheo(rawNhomTheo);
 
-        List<TongNgay> tongNgay = thongKeRepository.tongTienTheoNgay(ky.tuLuc(), ky.denLuc());
-        List<BoiHoanGoi> boiHoan = thongKeRepository.boiHoanLienQuanGoi(ky.tuLuc(), ky.denLuc());
+        ThongKeRepository.DuLieuDoanhThu duLieu = thongKeRepository.docDoanhThu(ky.tuLuc(), ky.denLuc());
+        List<TongNgay> tongNgay = duLieu.tongTheoNgay();
+        List<BoiHoanGoi> boiHoan = duLieu.boiHoanLienQuanGoi();
 
         Map<String, long[]> chuoi = new LinkedHashMap<>(); // ky -> {mua, boiHoan, nap}
         for (LocalDate ngay = ky.tuNgay(); !ngay.isAfter(ky.denNgay());
@@ -132,6 +135,10 @@ public class ThongKeService {
     private static LocalDate docNgay(String truong, String raw) {
         if (raw == null || raw.isBlank()) {
             throw QuanTriDauVao.loi(truong, truong + " là bắt buộc (yyyy-MM-dd).");
+        }
+        // LocalDate.parse nhận cả năm có dấu/hơn 4 chữ số (+999999999-12-31) làm tràn miền khi cộng ngày: chỉ nhận yyyy-MM-dd.
+        if (!DINH_DANG_NGAY.matcher(raw.trim()).matches()) {
+            throw QuanTriDauVao.loi(truong, truong + " phải theo định dạng yyyy-MM-dd.");
         }
         try {
             return LocalDate.parse(raw.trim());

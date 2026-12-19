@@ -72,8 +72,9 @@ public class GiamSatService {
         Instant motNgayTruoc = now.minus(Duration.ofHours(24));
 
         BoDoApiGanDay.SoLieu api = boDoApi.docSoLieu();
-        double tyLeLoi = api.tongYeuCau() == 0 ? 0.0
-                : Math.round(api.soLoi() * 10_000.0 / api.tongYeuCau()) / 100.0;
+        // So ngưỡng bằng tỷ lệ chưa làm tròn; chỉ làm tròn 2 chữ số khi trả về.
+        double tyLeLoiTho = api.tongYeuCau() == 0 ? 0.0 : api.soLoi() * 100.0 / api.tongYeuCau();
+        double tyLeLoi = Math.round(tyLeLoiTho * 100.0) / 100.0;
 
         String jobGoiY = JobTinhDiemGoiYNenService.TEN_JOB;
         Long tuoiDiem = jobLeaseRepository.findLastProcessedAt(jobGoiY)
@@ -91,8 +92,13 @@ public class GiamSatService {
                 .orElse(null);
 
         boolean suyGiam = soJobThatBai > 0
-                || (api.tongYeuCau() >= SO_YEU_CAU_TOI_THIEU && tyLeLoi >= NGUONG_LOI_PHAN_TRAM);
+                || (api.tongYeuCau() >= SO_YEU_CAU_TOI_THIEU && laTuNguongLoi(api.soLoi(), api.tongYeuCau()));
         return new GiamSatHeThongResponse(suyGiam ? SUY_GIAM : HOAT_DONG, tyLeLoi, api.p95TimKiemMs(), api.p95GoiYMs(),
                 tuoiDiem, soJobThatBai, phien, now);
+    }
+
+    /** soLoi / tong >= NGUONG_LOI_PHAN_TRAM %, so bằng số nguyên để không lệch do làm tròn hay dấu phẩy động. */
+    static boolean laTuNguongLoi(long soLoi, long tong) {
+        return tong > 0 && soLoi * 100.0 >= NGUONG_LOI_PHAN_TRAM * tong;
     }
 }

@@ -17,13 +17,8 @@ import org.springframework.stereotype.Repository;
 public class InMemoryThongKeRepository implements ThongKeRepository {
 
     @Override
-    public List<TongNgay> tongTienTheoNgay(Instant tuLuc, Instant denLuc) {
-        return List.of();
-    }
-
-    @Override
-    public List<BoiHoanGoi> boiHoanLienQuanGoi(Instant tuLuc, Instant denLuc) {
-        return List.of();
+    public DuLieuDoanhThu docDoanhThu(Instant tuLuc, Instant denLuc) {
+        return new DuLieuDoanhThu(List.of(), List.of());
     }
 
     @Override

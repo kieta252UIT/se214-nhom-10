@@ -38,6 +38,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -147,6 +148,63 @@ class PostgreSqlThongKeTests {
                 .extracting(TruyVetBoiHoanKhacKyDto::khacKyMuaVaBoiHoan).isEqualTo(false);
         assertThat(soDu(vi)).isEqualTo(soDuTruoc);
         assertThat(soButToan(vi)).isEqualTo(soButToanTruoc);
+    }
+
+    @Test
+    @DisplayName("Review #84 (1): mua và bù commit giữa hai truy vấn không lọt vào lần đọc đang chạy; lần sau thấy đủ 179k/79k/100k")
+    void docDoanhThuTrongMotSnapshot() {
+        TaiKhoan chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG).taiKhoan();
+        TaiKhoan quanTri = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN).taiKhoan();
+        UUID vi = taoVi(chu.getId());
+        ghi(vi, "khoi_tao_thu_nghiem", "cong", 300000, vn("2033-07-20T08:00:00"), null, "thanh_cong");
+        dongBoSoDu(vi);
+        UUID[] mua = new UUID[1];
+        AtomicInteger soLanChen = new AtomicInteger();
+        // Chạy trên kết nối khác (jdbcTemplate quản trị, tự commit) khi lần đọc dưới se214_runtime vừa xong truy vấn đầu.
+        ThongKeService chen = new ThongKeService(permissionAndCsrfService, new PostgreSqlThongKeRepository(
+                new JdbcTemplate(QuanTriRuntimeRole.dataSource(dataSource)), () -> {
+                    if (soLanChen.getAndIncrement() > 0) {
+                        return;
+                    }
+                    mua[0] = ghi(vi, "mua_goi", "tru", 179000, vn("2033-08-10T09:00:00"), null, "thanh_cong");
+                    ghiLanMuaGoi(chu.getId(), mua[0]);
+                    lienKet(ghi(vi, "dieu_chinh", "cong", 79000, vn("2033-08-12T10:00:00"), mua[0], "thanh_cong"),
+                            vi, quanTri.getId(), "dieu_chinh", true, mua[0], null);
+                    dongBoSoDu(vi);
+                }));
+
+        ThongKeDoanhThuResponse dangChay = chen.layDoanhThu(admin, "2033-08-01", "2033-08-31", "thang");
+        assertThat(soLanChen.get()).isEqualTo(1);
+        assertThat(new long[]{dangChay.tongTienMuaGoiThanhCongVnd(), dangChay.tongBoiHoanLienQuanGoiVnd(),
+                dangChay.doanhThuSauBoiHoanVnd(), dangChay.tongTienNapViVnd()}).containsOnly(0L);
+        assertThat(dangChay.truyVetBoiHoanLienQuanGoi()).isEmpty();
+
+        ThongKeDoanhThuResponse lanSau = chen.layDoanhThu(admin, "2033-08-01", "2033-08-31", "thang");
+        assertThat(lanSau.tongTienMuaGoiThanhCongVnd()).isEqualTo(179000L);
+        assertThat(lanSau.tongBoiHoanLienQuanGoiVnd()).isEqualTo(79000L);
+        assertThat(lanSau.doanhThuSauBoiHoanVnd()).isEqualTo(100000L);
+        assertThat(lanSau.truyVetBoiHoanLienQuanGoi()).singleElement()
+                .extracting(TruyVetBoiHoanKhacKyDto::giaoDichMuaGocId).isEqualTo(mua[0]);
+    }
+
+    @Test
+    @DisplayName("Review #84 (1): báo cáo gửi giữa hai truy vấn thống kê tin không lọt vào lần đọc đang chạy")
+    void docTinTrongMotSnapshot() {
+        TaiKhoan chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG).taiKhoan();
+        UUID[] tin = taoTin(chu.getId(), vn("2033-09-02T08:00:00"));
+        AtomicInteger soLanChen = new AtomicInteger();
+        ThongKeService chen = new ThongKeService(permissionAndCsrfService, new PostgreSqlThongKeRepository(
+                new JdbcTemplate(QuanTriRuntimeRole.dataSource(dataSource)), () -> {
+                    if (soLanChen.getAndIncrement() == 0) {
+                        baoCao(chu.getId(), tin, vn("2033-09-03T08:00:00"));
+                    }
+                }));
+
+        ThongKeTinVaViPhamResponse dangChay = chen.layTinVaViPham(admin, "2033-09-01", "2033-09-30");
+        assertThat(dangChay.soTinMoi()).isEqualTo(1);
+        assertThat(dangChay.baoCaoTheoTrangThai().get("cho_xu_ly")).isZero();
+        assertThat(chen.layTinVaViPham(admin, "2033-09-01", "2033-09-30").baoCaoTheoTrangThai().get("cho_xu_ly"))
+                .isEqualTo(1L);
     }
 
     @Test

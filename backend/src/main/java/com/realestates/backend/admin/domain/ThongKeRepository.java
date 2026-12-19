@@ -43,11 +43,20 @@ public interface ThongKeRepository {
     ) {
     }
 
-    List<TongNgay> tongTienTheoNgay(Instant tuLuc, Instant denLuc);
+    /**
+     * Số liệu doanh thu của một kỳ: tổng theo ngày (chỉ ngày có phát sinh) và các khoản bù liên quan gói theo thời điểm
+     * ghi nhận rồi id.
+     */
+    record DuLieuDoanhThu(List<TongNgay> tongTheoNgay, List<BoiHoanGoi> boiHoanLienQuanGoi) {
+    }
 
-    /** Khoản bù liên quan gói ghi nhận trong kỳ, theo thời điểm ghi nhận rồi id. */
-    List<BoiHoanGoi> boiHoanLienQuanGoi(Instant tuLuc, Instant denLuc);
+    /**
+     * Đọc tổng mua/nạp và khoản bù liên quan gói trong cùng một ảnh chụp nhất quán của sổ, để báo cáo không bao giờ có
+     * khoản bù mà thiếu lần mua đã commit trước nó.
+     */
+    DuLieuDoanhThu docDoanhThu(Instant tuLuc, Instant denLuc);
 
+    /** Mọi số đếm tin/kiểm duyệt/báo cáo đọc trong cùng một ảnh chụp nhất quán. */
     TongTin tongTinVaViPham(Instant tuLuc, Instant denLuc);
 
     /** Số phiên đối soát tự động 02:00 thất bại từ {@code tuLuc}. */
