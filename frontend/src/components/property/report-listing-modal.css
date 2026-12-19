@@ -3,6 +3,8 @@
 }
 
 .report-dialog {
+  /* App.css đặt margin 0 cho mọi phần tử, làm mất căn giữa mặc định của dialog. */
+  margin: auto;
   width: min(33rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   padding: 1.5rem;
