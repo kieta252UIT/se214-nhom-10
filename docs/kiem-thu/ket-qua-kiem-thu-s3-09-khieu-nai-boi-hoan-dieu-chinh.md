@@ -1,8 +1,10 @@
 # S3-09 — Kết quả kiểm thử chức năng và biên
 
+> **Cập nhật 19/12/2026.** Xem [kết quả bổ sung TS3-017, TS3-021, TS3-022 và TS3-025](ket-qua-kiem-thu-s3-09-dong-thoi-retry.md) trên nền PR #80. Các trạng thái và giới hạn bên dưới phản ánh những lần chạy trước.
+
 **Commit đã chạy** `83005fd52225936472f774b81190be7ffabe29ea` trên nhánh `test/s3-09-chuc-nang-bien`, sau `2770acb`, nền `main` tại `1e9f271f`. **Ngày chạy** 18/12/2026.
 
-**Kết luận** Đạt các kiểm tra backend đã chạy. Chưa đủ bằng chứng đóng S3-09. Cần kiểm tra lại sau khi tích hợp S3-08 vào main, bổ sung các điểm lỗi còn thiếu, luồng nạp đồng thời và kiểm tra giao diện.
+**Kết luận tại thời điểm chạy** Đạt các kiểm tra backend đã chạy. Chưa đủ bằng chứng đóng S3-09. Cần kiểm tra lại sau khi tích hợp S3-08 vào main, bổ sung các điểm lỗi còn thiếu, luồng nạp đồng thời và kiểm tra giao diện.
 
 ## Môi trường và kết quả cục bộ
 
