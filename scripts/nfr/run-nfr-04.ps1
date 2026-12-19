@@ -1,4 +1,6 @@
 # Execute in a child PowerShell process. All credentials belong to this disposable DB.
+param([ValidateSet('stop','kill')][string]$Mode = 'stop')
+$env:NFR04_MODE = $Mode
 $ErrorActionPreference = 'Stop'
 $backend = Resolve-Path (Join-Path $PSScriptRoot '../../backend')
 $env:DB_TEST_USERNAME = 'se214_test'
@@ -29,4 +31,8 @@ try {
 } finally {
     Pop-Location
     docker rm -f -v $env:NFR04_CONTAINER | Out-Null
+    $store = Join-Path $backend "target/nfr04-$($env:NFR04_CONTAINER).json"
+    if (Test-Path -LiteralPath $store -PathType Leaf) {
+        Remove-Item -LiteralPath $store -ErrorAction Stop
+    }
 }

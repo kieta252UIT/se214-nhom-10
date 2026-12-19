@@ -165,7 +165,11 @@ class Nfr04IT {
         List<Write> writes = List.of(credit, purchase, publish, complain);
         var fixture = new Fixture(depositCode, buyerWallet, listing, seller.taiKhoan().getId(), photo, transaction, evidence);
         verifyState(fixture, "before", false);
+        var committed = committedRows(fixture);
         interrupt(writes);
+        assertThat(committedRows(fixture)).as("Committed rows after recovery").isEqualTo(committed);
+        System.out.printf("NFR04 committed unchanged: deposit=%s buyerListing=%s originalPurchase=%s%n",
+                fixture.deposit(), fixture.listing(), fixture.transaction());
         verifyState(fixture, "recovered", false);
         var retry = batch(writes, "retry");
         verifyState(fixture, "retry", true);
@@ -202,6 +206,28 @@ class Nfr04IT {
             }
             return results;
         }
+    }
+
+    // Compare the full rows before retry, while no successful write has changed them.
+    private Map<String, Object> committedRows(Fixture f) {
+        return db.queryForMap("""
+                SELECT to_jsonb(d)::text AS deposit, to_jsonb(t)::text AS listing,
+                       to_jsonb(v)::text AS buyer_wallet, to_jsonb(b)::text AS buyer_seed,
+                       to_jsonb(g)::text AS original_payment, to_jsonb(l)::text AS purchase,
+                       to_jsonb(p)::text AS package, to_jsonb(c)::text AS claimant_listing,
+                       to_jsonb(w)::text AS claimant_wallet, to_jsonb(s)::text AS claimant_seed
+                FROM se214.yeu_cau_nap_vi d
+                JOIN se214.tin_bat_dong_san t ON t.id=?
+                JOIN se214.vi_dien_tu v ON v.id=?
+                JOIN se214.giao_dich_vi b ON b.vi_id=v.id AND b.loai='khoi_tao_thu_nghiem'
+                JOIN se214.giao_dich_vi g ON g.id=? AND g.trang_thai='thanh_cong'
+                JOIN se214.lan_mua_goi l ON l.giao_dich_vi_id=g.id
+                JOIN se214.goi_day_tin p ON p.id=l.goi_id
+                JOIN se214.tin_bat_dong_san c ON c.id=p.tin_id
+                JOIN se214.vi_dien_tu w ON w.id=g.vi_id
+                JOIN se214.giao_dich_vi s ON s.vi_id=w.id AND s.loai='khoi_tao_thu_nghiem'
+                WHERE d.ma_yeu_cau_nap=?
+                """, f.listing(), f.wallet(), f.transaction(), f.deposit());
     }
 
     private void interrupt(List<Write> writes) throws Exception {
@@ -241,7 +267,15 @@ class Nfr04IT {
             assertThat(waiting).isEqualTo(4);
             System.out.println("NFR04 waiting=" + waiting);
             long start = System.nanoTime();
-            docker("stop", "-t", "15", container);
+            boolean crash = "kill".equals(System.getenv("NFR04_MODE"));
+            if (crash) {
+                docker("kill", "--signal=SIGKILL", container);
+            } else {
+                docker("stop", "-t", "15", container);
+            }
+            String exit = docker("inspect", "-f", "{{.State.ExitCode}}", container);
+            System.out.printf("NFR04 mode=%s exit=%s%n", crash ? "kill" : "stop", exit);
+            assertThat(exit).isEqualTo(crash ? "137" : "0");
             assertThat(docker("inspect", "-f", "{{.State.Running}}", container)).isEqualTo("false");
             for (int i = 0; i < writes.size(); i++) {
                 Result result = calls.get(i).get(15, TimeUnit.SECONDS);
@@ -260,6 +294,13 @@ class Nfr04IT {
                 Thread.sleep(200);
             }
             long ready = System.nanoTime();
+            if (crash) {
+                String logs = docker("logs", "--tail", "15", container);
+                assertThat(logs).containsSubsequence("automatic recovery in progress", "redo starts at",
+                        "redo done at", "database system is ready to accept connections");
+                logs.lines().filter(line -> line.contains("automatic recovery") || line.contains("redo "))
+                        .forEach(line -> System.out.println("NFR04 WAL " + line));
+            }
             System.out.printf("NFR04 stop_to_ready_ms=%d start_to_ready_ms=%d%n",
                     (ready - start) / 1000000, (ready - restart) / 1000000);
         }
@@ -283,6 +324,10 @@ class Nfr04IT {
         int complaints = count("SELECT count(*) FROM se214.khieu_nai_giao_dich WHERE giao_dich_goc_id=?", f.transaction());
         System.out.printf("NFR04 %s credit=%d buyer=%d deposits=%d purchases=%d listings=%d complaints=%d%n",
                 phase, credit, balance, deposits, purchases, listingsCount, complaints);
+        int quota = count("SELECT coalesce(sum(so_tin_moi),0) FROM se214.han_muc_thang WHERE tai_khoan_id=?",
+                f.seller());
+        System.out.printf("NFR04 %s quota=%d%n", phase, quota);
+        assertThat(quota).as("BR-09 %s", phase).isEqualTo(n);
         assertThat(credit).isEqualTo(n * 100000);
         assertThat(balance).isEqualTo(500000 - n * 179000);
         assertThat(List.of(deposits, purchases, listingsCount, complaints)).containsOnly(n);
