@@ -538,6 +538,54 @@ class GuiBaoCaoViPhamApiTests {
     }
 
     @Test
+    @DisplayName("KV-BC-02 (c): Báo cáo đúng t0 - 24h00m00s vẫn tính trong cửa sổ đóng -> yêu cầu mới bị chặn 429")
+    void kiemTraBienDung24GioTrongCuaSoDong() throws Exception {
+        Fixture chu = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture r1 = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        Fixture r2 = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);
+        TinDaTao tin = taoTinCongKhai(chu, "dang-tin-bien-24h");
+
+        // R1: 4 báo cáo tại T0-1h..T0-4h và 1 báo cáo đúng biên T0-24h00m00s -> đủ 5 trong cửa sổ đóng
+        for (int i = 1; i <= 4; i++) {
+            baoCaoRepository.luuBaoCaoChoTest(
+                    tin.tinId(), r1.taiKhoanId(), tin.phienBanDaDuyetId(), "R1-" + i, "cho_xu_ly",
+                    T0.minusSeconds(i * 3600L)
+            );
+        }
+        baoCaoRepository.luuBaoCaoChoTest(
+                tin.tinId(), r1.taiKhoanId(), tin.phienBanDaDuyetId(), "R1-bien-24h", "cho_xu_ly",
+                T0.minusSeconds(24 * 3600L)
+        );
+        mockMvc.perform(yeuCauBaoCao(r1.rawSessionCookie(), tin.tinId(), "bc-r1-bien-24h-chan",
+                        Map.of("lyDo", "Báo cáo đúng biên 24h")))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.maLoi").value("VUOT_HAN_MUC_BAO_CAO"));
+        long soBaoCaoR1 = baoCaoRepository.layBaoCaoTheoTinChoTest(tin.tinId()).stream()
+                .filter(b -> b.nguoiGuiId().equals(r1.taiKhoanId()))
+                .count();
+        assertThat(soBaoCaoR1).isEqualTo(5);
+
+        // Đối chứng R2: báo cáo cũ nhất tại T0-24h00m01s -> ngoài cửa sổ đóng, chỉ còn 4 -> gửi mới 201
+        for (int i = 1; i <= 4; i++) {
+            baoCaoRepository.luuBaoCaoChoTest(
+                    tin.tinId(), r2.taiKhoanId(), tin.phienBanDaDuyetId(), "R2-" + i, "cho_xu_ly",
+                    T0.minusSeconds(i * 3600L)
+            );
+        }
+        baoCaoRepository.luuBaoCaoChoTest(
+                tin.tinId(), r2.taiKhoanId(), tin.phienBanDaDuyetId(), "R2-ngoai-24h", "cho_xu_ly",
+                T0.minusSeconds(24 * 3600L + 1)
+        );
+        mockMvc.perform(yeuCauBaoCao(r2.rawSessionCookie(), tin.tinId(), "bc-r2-bien-24h-1s-ok",
+                        Map.of("lyDo", "Báo cáo ngoài biên 24h 1s")))
+                .andExpect(status().isCreated());
+        long soBaoCaoR2 = baoCaoRepository.layBaoCaoTheoTinChoTest(tin.tinId()).stream()
+                .filter(b -> b.nguoiGuiId().equals(r2.taiKhoanId()))
+                .count();
+        assertThat(soBaoCaoR2).isEqualTo(6);
+    }
+
+    @Test
     @DisplayName("KV-BC-07 & KV-BC-08: Chặn tin chuyển chờ duyệt (409), tin xóa/gỡ/từ chối/chủ khóa (404 không lộ nội dung)")
     void kiemTraTrangThaiTinMucTieu() throws Exception {
         Fixture chu = taoNguoiDung(VaiTroTaiKhoan.NGUOI_DUNG, TrangThaiTaiKhoan.HOAT_DONG, true);

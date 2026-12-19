@@ -507,6 +507,56 @@ class PostgreSqlGuiBaoCaoTests {
     }
 
     @Test
+    @DisplayName("PostgreSQL thật (KV-BC-02 c): gui_luc đúng T0 - 24h vẫn được đếm, T0 - 24h - 1s thì không")
+    void kiemTraBienDung24GioTrongCuaSoDong() {
+        TaiKhoanSession chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        TaiKhoanSession kdv = taoTaiKhoanVaPhien(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        TaiKhoanSession nguoiGuiA = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        TaiKhoanSession nguoiGuiB = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
+        TinDaTao tin = taoTinDaDuyet(chu, kdv, "pg-bc-bien-24h-dong");
+
+        String insert = """
+                INSERT INTO se214.bao_cao_vi_pham
+                    (id, tin_id, nguoi_gui_id, phien_ban_tham_chieu_id, ly_do, gui_luc)
+                VALUES (?, ?, ?, ?, 'Báo cáo đã nhận', ?)
+                """;
+        for (int i = 1; i <= 4; i++) {
+            Instant guiLuc = T0.minus(Duration.ofHours(i));
+            jdbcTemplate.update(insert, UUID.randomUUID(), tin.tinId(), nguoiGuiA.taiKhoan().getId(),
+                    tin.phienBanId(), Timestamp.from(guiLuc));
+            jdbcTemplate.update(insert, UUID.randomUUID(), tin.tinId(), nguoiGuiB.taiKhoan().getId(),
+                    tin.phienBanId(), Timestamp.from(guiLuc));
+        }
+        jdbcTemplate.update(insert, UUID.randomUUID(), tin.tinId(), nguoiGuiA.taiKhoan().getId(),
+                tin.phienBanId(), Timestamp.from(T0.minus(Duration.ofHours(24))));
+        jdbcTemplate.update(insert, UUID.randomUUID(), tin.tinId(), nguoiGuiB.taiKhoan().getId(),
+                tin.phienBanId(), Timestamp.from(T0.minus(Duration.ofHours(24)).minusSeconds(1)));
+
+        GuiBaoCaoViPhamService service = new GuiBaoCaoViPhamService(
+                permissionAndCsrfService, baoCaoViPhamRepository, Clock.fixed(T0, ZoneOffset.UTC));
+
+        // Nhánh A: đúng biên T0 - 24h00m00s vẫn tính -> đủ 5 -> bị chặn
+        assertThatThrownBy(() -> service.guiBaoCao(
+                nguoiGuiA.rawCookie(), tin.tinId(), "pg-bien-24h-chan",
+                Map.of("lyDo", "Báo cáo vượt hạn mức tại đúng biên 24h")))
+                .isInstanceOf(ReportRateLimitExceededException.class);
+        Integer countA = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM se214.bao_cao_vi_pham WHERE tin_id = ? AND nguoi_gui_id = ?",
+                Integer.class, tin.tinId(), nguoiGuiA.taiKhoan().getId());
+        assertThat(countA).isEqualTo(5);
+
+        // Nhánh B đối chứng: T0 - 24h00m01s nằm ngoài cửa sổ -> còn 4 -> gửi mới thành công
+        BaoCaoGhiKetQua ketQuaB = service.guiBaoCao(
+                nguoiGuiB.rawCookie(), tin.tinId(), "pg-bien-24h-1s-ok",
+                Map.of("lyDo", "Báo cáo hợp lệ ngoài biên 24h"));
+        assertThat(ketQuaB.guiLuc()).isEqualTo(T0);
+        Integer countB = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM se214.bao_cao_vi_pham WHERE tin_id = ? AND nguoi_gui_id = ?",
+                Integer.class, tin.tinId(), nguoiGuiB.taiKhoan().getId());
+        assertThat(countB).isEqualTo(6);
+    }
+
+    @Test
     @DisplayName("PostgreSQL thật (KV-CT-03 & KV-BC-10): Cùng Idempotency-Key gửi đồng thời chỉ tạo 1 báo cáo và phát lại kể cả sau khi tin xóa")
     void cungIdempotencyKeyDongThoiVaReplaySauKhiXoaTin() throws Exception {
         TaiKhoanSession chu = taoTaiKhoanVaPhien(VaiTroTaiKhoan.NGUOI_DUNG);
