@@ -5,7 +5,8 @@
                        LCP null + NO_LCP, va bao cao JSON bi ghi do (khong lam dung vong lap/mat bang tong hop).
       - DK-01..DK-07 : Bao ve container Docker bang nhan NFR, POSTGRES_DB va anh xa cong 5432/tcp
                        (chan sai cong cho ca container dang chay lan vua khoi dong lai, khong goi Flyway).
-      - CFG-01       : Xac nhan giu nguyen -DockerContainer, -Database, -PgUser tuy chinh trong lenh docker exec/cp.
+      - CFG-01..CFG-02 : Xac nhan giu nguyen -DockerContainer, -Database, -PgUser tuy chinh trong lenh docker exec/cp.
+      - EV-01..EV-05 : Doi chieu anh Lighthouse, cau hinh k6 va SHA-256 cua bang chung S3-15.
       - SQL-01..SQL-07 (tuy chon -IncludePostgresTests) : Kiem thu am tinh/duong tinh verify-nfr-dataset.sql
                        trong transaction ROLLBACK tren PostgreSQL 17.
 
@@ -433,9 +434,105 @@ exit /b 0
         }
     }
 
+    Write-Host ''
+    Write-Host '=== 4. KIEM THU BANG CHUNG S3-15 ==='
+
+    $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $evidenceDir = Join-Path $repoRoot 'docs/kiem-thu/bang-chung-nfr-s3-15'
+    $manifestName = 's3-15-run-manifest.json'
+    $manifestPath = Join-Path $evidenceDir $manifestName
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
+    Invoke-TestCase 'EV-01: Doi chieu 10 luot Lighthouse va trang thai tung anh -> 4/5 + 5/5' {
+        $result = Test-Nfr02ImageEvidence -EvidenceDir $evidenceDir
+        Assert-True $result.passed ($result.errors -join ', ')
+        Assert-Equal 2 $result.batches.Count 'Phai co du hai lo'
+        foreach ($i in 0,1) {
+            $batch = $result.batches[$i]
+            Assert-Equal 5 $batch.totalRuns 'Moi lo phai co 5 luot'
+            Assert-Equal (4 + $i) $batch.validImageRuns 'So luot du 8 anh HTTP 200'
+            Assert-Equal (4 + $i) $batch.acceptedPassingRuns 'So luot dat ca chi so va anh'
+            Assert-Equal ($i -eq 1) $batch.batchPassedAllFive 'Chi lo 2 dat 5/5'
+        }
+        Assert-Equal 10 $result.totalRuns 'Tong so luot doi chieu'
+        Assert-Equal 9 $result.totalAcceptedPassingRuns 'Phai dat 9/10 luot'
+    }
+
+    Invoke-TestCase 'EV-02: FCP/LCP dat nhung 1 anh HTTP 503 -> lo 2 chi dat 4/5' {
+        $dir = Join-Path $tempRoot 'ev-02'
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        foreach ($name in 'nfr-02-image-checks.json','nfr-02-summary-batch1.json','nfr-02-summary-batch2.json') {
+            Copy-Item -LiteralPath (Join-Path $evidenceDir $name) -Destination $dir
+        }
+        $path = Join-Path $dir 'nfr-02-image-checks.json'
+        $checks = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        $summary = Get-Content -LiteralPath (Join-Path $dir $checks.batches[1].summaryFile) -Raw -Encoding UTF8 | ConvertFrom-Json
+        $row = $summary.runs[0]
+        Assert-True ($row.FcpPass -and $row.LcpPass) 'Luot goc phai dat FCP va LCP'
+        $run = $checks.batches[1].runs[0]
+        Assert-Equal $row.Run $run.run 'Phai sua dung luot'
+        Assert-Equal 200 $run.images[0].statusCode 'Anh goc phai la HTTP 200'
+        $run.images[0].statusCode = 503
+        [System.IO.File]::WriteAllText($path, ($checks | ConvertTo-Json -Depth 10), $utf8NoBom)
+
+        $result = Test-Nfr02ImageEvidence -ImageChecksPath $path
+        Assert-Equal $false $result.passed 'Phai phat hien bang chung sai'
+        Assert-True (($result.errors -join ' ') -match 'image counts') 'Phai phat hien so anh HTTP 200 sai'
+        Assert-Equal 4 $result.batches[1].validImageRuns 'Chi 4 luot du anh'
+        Assert-Equal 4 $result.batches[1].acceptedPassingRuns 'Lo 2 chi dat 4/5'
+        Assert-Equal $false $result.batches[1].batchPassedAllFive 'Lo 2 khong con dat 5/5'
+        Assert-Equal 8 $result.totalAcceptedPassingRuns 'Chi loai them mot luot'
+    }
+
+    Invoke-TestCase 'EV-03: Xac minh manifest, SHA-256 voi LF/CRLF, 200 VUs / 100 req/s va 2m + 10m' {
+        $result = Test-NfrRunManifest -ManifestPath $manifestPath -EvidenceDir $evidenceDir -RepoRoot $repoRoot
+        Assert-True $result.passed ($result.errors -join ', ')
+
+        $dir = Join-Path $tempRoot 'ev-03'
+        Copy-Item -LiteralPath $evidenceDir -Destination $dir -Recurse
+        foreach ($name in 'nfr-01-summary.json','nfr-02-summary-batch1.json') {
+            $path = Join-Path $dir $name
+            $text = [System.IO.File]::ReadAllText($path, $utf8NoBom)
+            $changed = if ($text.Contains("`r`n")) {
+                $text.Replace("`r`n", "`n")
+            } else {
+                $text.Replace("`n", "`r`n")
+            }
+            Assert-True ($changed -cne $text) "Phai doi kieu xuong dong cua $name"
+            [System.IO.File]::WriteAllText($path, $changed, $utf8NoBom)
+        }
+        $result = Test-NfrRunManifest -ManifestPath (Join-Path $dir $manifestName) -EvidenceDir $dir -RepoRoot $repoRoot
+        Assert-True $result.passed ($result.errors -join ', ')
+        $images = Test-Nfr02ImageEvidence -EvidenceDir $dir
+        Assert-True $images.passed ($images.errors -join ', ')
+    }
+
+    Invoke-TestCase 'EV-04: Thay summary NFR-01 bang NFR-03 -> sai SHA-256 va metrics' {
+        $dir = Join-Path $tempRoot 'ev-04'
+        Copy-Item -LiteralPath $evidenceDir -Destination $dir -Recurse
+        Copy-Item -LiteralPath (Join-Path $dir 'nfr-03-summary.json') -Destination (Join-Path $dir 'nfr-01-summary.json') -Force
+        $result = Test-NfrRunManifest -ManifestPath (Join-Path $dir $manifestName) -EvidenceDir $dir -RepoRoot $repoRoot
+        Assert-Equal $false $result.passed 'Khong chap nhan summary bi thay'
+        $messages = $result.errors -join ' '
+        Assert-True ($messages -match 'NFR-01 summary .*SHA-256') 'Phai bao sai SHA-256 NFR-01'
+        Assert-True ($messages -match 'NFR-01 .*metric mismatch') 'Phai bao sai metric NFR-01'
+    }
+
+    Invoke-TestCase 'EV-05: Doi NFR-01 measure tu 200 xuong 100 VUs -> sai cau hinh' {
+        $path = Join-Path $tempRoot 'ev-05.json'
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $measure = $manifest.k6Runs[0].k6InspectScenarios.measure
+        Assert-Equal 200 $measure.vus 'Cau hinh goc phai la 200 VUs'
+        $measure.vus = 100
+        [System.IO.File]::WriteAllText($path, ($manifest | ConvertTo-Json -Depth 10), $utf8NoBom)
+        $result = Test-NfrRunManifest -ManifestPath $path -EvidenceDir $evidenceDir -RepoRoot $repoRoot
+        Assert-Equal $false $result.passed 'Khong chap nhan 100 VUs'
+        Assert-True (($result.errors -join ' ') -match 'NFR-01 config mismatch') 'Phai bao sai cau hinh NFR-01'
+    }
+
     if ($IncludePostgresTests) {
         Write-Host ''
-        Write-Host "=== 4. KIEM THU VERIFY-NFR-DATASET.SQL TREN POSTGRESQL 17 (Container=$DockerContainer, User=$PgUser, DB=$Database) ==="
+        Write-Host "=== 5. KIEM THU VERIFY-NFR-DATASET.SQL TREN POSTGRESQL 17 (Container=$DockerContainer, User=$PgUser, DB=$Database) ==="
 
         $verifySql = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'verify-nfr-dataset.sql') -Raw -Encoding UTF8
         # Trich rieng khoi DO $$ ... END $$; tu verify-nfr-dataset.sql de chay trong transaction ROLLBACK
