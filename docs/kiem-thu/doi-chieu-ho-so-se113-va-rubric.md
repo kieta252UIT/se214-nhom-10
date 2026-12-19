@@ -1,11 +1,11 @@
 # S3-17 — Đối chiếu hồ sơ SE113 với Rubric môn học và danh mục mục còn mở
 
 - **Ngày đối chiếu:** 19/12/2026
-- **Mốc mã nguồn đối chiếu:** `main` tại `26aca06` (`Merge pull request #81 from kieta252UIT/test/s3-06-webhook-nap-vi`)
+- **Mốc mã nguồn đối chiếu:** `main` tại `9d8341f` (`Merge pull request #86 from kieta252UIT/Khoa-Nguyen/spr3-14/12`)
 - **Người thực hiện:** Khoa Nguyễn (`Khoa-Nguyen/spr3-17/12`)
-- **Nguồn chuẩn đối chiếu:** `ke-hoach-kiem-thu-SE113.md` (13/11/2026), `Test-Plan-Sprint-1-theo-mau-18-muc.md` (mẫu 18 mục UIT), `tieu-chi-nghiem-thu.md`, `kiem-thu-NFR.md`, `backlog-sprint-3.md` và toàn bộ bằng chứng hiện có trên `main@26aca06`.
+- **Nguồn chuẩn đối chiếu:** `ke-hoach-kiem-thu-SE113.md` (13/11/2026), `Test-Plan-Sprint-1-theo-mau-18-muc.md` (mẫu 18 mục UIT), `tieu-chi-nghiem-thu.md`, `kiem-thu-NFR.md`, `backlog-sprint-3.md` và toàn bộ bằng chứng hiện có trên `main@9d8341f`.
 
-> **Nguyên tắc ghi nhận:** Hồ sơ chỉ xác nhận các hạng mục đã có bằng chứng thực tế tại `main@26aca06`. Các hạng mục chưa có **Rubric chính thức của giảng viên** được đánh dấu rõ là **`Chưa xác nhận`**; tuyệt đối không tự đặt ngưỡng phần trăm coverage, số ca tối thiểu, công cụ bắt buộc hay ngày nộp chính thức.
+> **Nguyên tắc ghi nhận:** Hồ sơ chỉ xác nhận các hạng mục đã có bằng chứng thực tế tại `main@9d8341f`. Các hạng mục chưa có **Rubric chính thức của giảng viên** được đánh dấu rõ là **`Chưa xác nhận`**; tuyệt đối không tự đặt ngưỡng phần trăm coverage, số ca tối thiểu, công cụ bắt buộc hay ngày nộp chính thức.
 
 ---
 
@@ -22,17 +22,17 @@
 
 ## 2. Đối chiếu danh mục đầu ra `KT-01`..`KT-13` (theo `ke-hoach-kiem-thu-SE113.md`)
 
-| Mã | Đầu ra SE113 | Bằng chứng hiện có trên `main@26aca06` | Trạng thái trên `main@26aca06` | Phần còn mở / chưa đủ điều kiện |
+| Mã | Đầu ra SE113 | Bằng chứng hiện có trên `main@9d8341f` | Trạng thái trên `main@9d8341f` | Phần còn mở / chưa đủ điều kiện |
 |---|---|---|---|---|
 | **KT-01** | Đối chiếu yêu cầu chính và mẫu 18 mục | Tài liệu đối chiếu này; `ke-hoach-kiem-thu-SE113.md` (bộ tài liệu ngoài repo) | **Đạt một phần (chờ Rubric)** | Chưa có Rubric chính thức và hạn nộp riêng của SE113 |
 | **KT-02** | Kế hoạch kiểm thử tổng và các sprint | [TP-S3](test-plan-sprint-3.md); `TP-S1` / bản 18 mục (bộ tài liệu dự án) | **Đạt một phần** | Chưa hợp nhất bản Test Plan 18 mục cuối cùng xuyên suốt S1–S3 có mục *Record of change* và *Signature page* thật |
 | **KT-03** | Đặc tả và bộ dữ liệu S1 | `test-specification-sprint-1.md` (72 `TS1` + 23 `AC` trong bộ tài liệu); [báo cáo Flyway S1](../database/kiem-tra-flyway-sprint-1.md) | **Đạt một phần** | Chưa có bảng kết quả chạy hồi quy cuối cùng cho toàn bộ 72 `TS1` trên Release Candidate |
 | **KT-04** | Thiết kế kiểm thử hộp đen (biên, phân lớp, bảng quyết định, chuyển trạng thái) | [Bảng quyết định & phân lớp biên S3](bang-quyet-dinh-phan-lop-bien-va-du-lieu-thu-s3.md); [dữ liệu cạnh tranh S2](du-lieu-ky-vong-bao-cao-vi-pham-canh-tranh-s2.md) | **Đạt phần thiết kế (chờ Rubric)** | Kỹ thuật hộp đen bắt buộc theo thang điểm môn còn **Chưa xác nhận** do thiếu Rubric |
 | **KT-05** | Kiểm thử đơn vị và kiểm thử mã | Bộ JUnit 5 trong `backend/src/test` + JaCoCo trong `pom.xml`; [S3-06](ket-qua-kiem-thu-s3-06-webhook-nap-vi.md) (89/89) | **Đạt (chờ ngưỡng Rubric nếu có)** | Không tự đặt ngưỡng `% coverage` khi chưa có Rubric |
-| **KT-06** | Tích hợp PostgreSQL thật, API, đồng thời và tự động hóa | [Flyway S1](../database/kiem-tra-flyway-sprint-1.md); [S2-12/17](ket-qua-kiem-thu-s2-12-va-s2-17.md); [P5](ket-qua-p5-no-sprint-2.md); [S3-06](ket-qua-kiem-thu-s3-06-webhook-nap-vi.md); [S3-09 đợt 17–18/12](ket-qua-kiem-thu-s3-09-khieu-nai-boi-hoan-dieu-chinh.md) | **Đạt một phần** | Trên `main@26aca06` chưa hợp nhất các PR mở: **PR #82** (bổ sung `S3-09` `TS3-021`/`TS3-025`/`LO-04`), **PR #83** (`NFR-04`), **PR #86** (`S3-12` đối soát & SQL Oracle thống kê) |
+| **KT-06** | Tích hợp PostgreSQL thật, API, đồng thời và tự động hóa | [Flyway S1](../database/kiem-tra-flyway-sprint-1.md); [S2-12/17](ket-qua-kiem-thu-s2-12-va-s2-17.md); [P5](ket-qua-p5-no-sprint-2.md); [S3-06](ket-qua-kiem-thu-s3-06-webhook-nap-vi.md); [S3-09 đồng thời 17/12](ket-qua-kiem-thu-s3-09-dong-thoi-retry.md); [S3-09 chức năng/biên 18/12](ket-qua-kiem-thu-s3-09-khieu-nai-boi-hoan-dieu-chinh.md); [S3-12](ket-qua-kiem-thu-s3-12-doi-soat-va-thong-ke.md) | **Đạt một phần** | Trên `main@9d8341f` chưa hợp nhất các PR mở: **PR #82** (bổ sung `S3-09` `TS3-021`/`TS3-025`/`LO-04`), **PR #83** (`NFR-04`) |
 | **KT-07** | UI, trình duyệt (Desktop/Mobile) và bảo mật | Phần API phân quyền/CSRF có trong bộ backend test; [S2-18](../ban-giao/p8/01_Tai-lieu/06_Kiem-thu/s2-18-ho-so-se113.md) | **Chưa đủ điều kiện** | Chưa hoàn tất `S3-16`: thiếu bằng chứng UI Desktop + Mobile (`390×844`) cho toàn bộ luồng người dùng (`WalletPage`, `TS3-017` mobile), thiếu retest P4 (`Z04/E02/F01/F02`) trên hai engine trình duyệt và thiếu bằng chứng Supabase Auth/Storage thật (`P2`, `P3`, `N16`) |
 | **KT-08** | Đặc tả, dữ liệu và kết quả Sprint 2 | [S2-18](../ban-giao/p8/01_Tai-lieu/06_Kiem-thu/s2-18-ho-so-se113.md); [S2-13/14](../ban-giao/p8/01_Tai-lieu/06_Kiem-thu/ket-qua-kiem-thu-s2-13-va-s2-14.md); [S2-12/17](ket-qua-kiem-thu-s2-12-va-s2-17.md); [P5](ket-qua-p5-no-sprint-2.md) | **Đạt một phần** | Còn nợ `P2`, `P3`, `P4`, `P6`, `N03`, `N16` đã liệt kê tại `s2-18-ho-so-se113.md` |
-| **KT-09** | Đặc tả, dữ liệu và kết quả Sprint 3 | [TP-S3](test-plan-sprint-3.md); [TSP-S3](test-specification-sprint-3.md); [S3-06](ket-qua-kiem-thu-s3-06-webhook-nap-vi.md); [S3-09 (17–18/12)](ket-qua-kiem-thu-s3-09-dong-thoi-retry.md) | **Đạt một phần** | Cột `Trạng thái` của `TS3-001..TS3-036` trong `test-specification-sprint-3.md` vẫn đang để `Chưa thực hiện`; chờ hợp nhất PR #82, #86 và chạy hồi quy trên RC |
+| **KT-09** | Đặc tả, dữ liệu và kết quả Sprint 3 | [TP-S3](test-plan-sprint-3.md); [TSP-S3](test-specification-sprint-3.md); [S3-06](ket-qua-kiem-thu-s3-06-webhook-nap-vi.md); [S3-09 đồng thời 17/12](ket-qua-kiem-thu-s3-09-dong-thoi-retry.md); [S3-09 chức năng/biên 18/12](ket-qua-kiem-thu-s3-09-khieu-nai-boi-hoan-dieu-chinh.md); [S3-12](ket-qua-kiem-thu-s3-12-doi-soat-va-thong-ke.md) | **Đạt một phần** | Cột `Trạng thái` của `TS3-001..TS3-036` trong `test-specification-sprint-3.md` vẫn đang để `Chưa thực hiện`; chờ hợp nhất PR #82 và chạy hồi quy trên RC |
 | **KT-10** | Nhật ký lỗi (Defect Log) và kiểm lại (Retest) | Lỗi và giới hạn đang nằm rải rác trong từng báo cáo (`s2-18`, `ket-qua-nfr-sprint-3`, `s3-09`) | **Chưa đủ điều kiện** | Chưa có tệp **Defect Log** hợp nhất S1–S3 với mã lỗi thống nhất, mức độ ưu tiên, SHA sửa và xác nhận Retest độc lập trên RC |
 | **KT-11** | Báo cáo tổng kết từng sprint và kết luận AC | [S2-18](../ban-giao/p8/01_Tai-lieu/06_Kiem-thu/s2-18-ho-so-se113.md), [S2-19](../ban-giao/p8/01_Tai-lieu/06_Kiem-thu/s2-19-bien-ban-ban-giao.md) | **Chưa đủ điều kiện (S3)** | Chưa có báo cáo kết luận `AC-01..AC-15` cuối Sprint 3 trên bản Release Candidate (`S3-19`) |
 | **KT-12** | Hiệu năng và phục hồi (`NFR-01`..`NFR-05`) | [Kết quả NFR đợt 1 tiền RC](ket-qua-nfr-sprint-3.md) + [bằng chứng S3-14](bang-chung-nfr-s3-14/) | **Chưa đủ điều kiện** | Đợt 1 tiền RC: `NFR-01` **Không đạt** (P95 529,89 ms > 400 ms), `NFR-02` **Chưa đủ 5 lượt hợp lệ** (4/5 đạt 8/8 ảnh), `NFR-03` **Không đạt** (P95 14,88 s > 600 ms); chưa có kết quả đo lại sau tối ưu `S3-15` (PR #76) trên RC. `NFR-04` đang ở PR #83 chưa merge. `NFR-05` **Chưa đủ điều kiện** (thiếu cửa sổ giám sát 30 ngày) |
@@ -60,7 +60,6 @@
 2. **Các PR kiểm thử Sprint 3 cần hợp nhất vào `main` trước khi chốt RC:**
    - **PR #82** (`test/s3-09-bo-sung-dong-thoi` — bổ sung `TS3-021`, `TS3-025`, `LO-04`, UI `TS3-017`/`TS3-022`).
    - **PR #83** (`test/s3-14-nfr-04` — kịch bản dừng/khôi phục PostgreSQL `Nfr04IT`).
-   - **PR #86** (`Khoa-Nguyen/spr3-14/12` — `S3-12` kiểm thử đối soát & thống kê bằng SQL Oracle độc lập).
 3. **Đo lại NFR sau tối ưu `S3-15` trên Release Candidate:** Cần số liệu đo lại cho `NFR-01` (P95 ≤ 400 ms), `NFR-02` (đủ ≥ 5 lượt hợp lệ 8/8 ảnh), `NFR-03` (P95 ≤ 600 ms, `dropped_iterations == 0`) và chạy lại `NFR-04` trên nền đã có sửa `503 TAM_GIAN_DOAN` (PR #85).
 4. **Giới hạn khách quan của `NFR-05` và provider mô phỏng:**
    - `NFR-05` yêu cầu cửa sổ giám sát ngoài 30 ngày (vượt lịch dự án) → ghi rõ **Chưa đủ điều kiện**, không tạo số liệu bù.
