@@ -1,6 +1,6 @@
 # S3-09 — Kết quả kiểm thử chức năng và biên
 
-> **Cập nhật 19/12/2026.** Xem [kết quả bổ sung TS3-017, TS3-021, TS3-022 và TS3-025](ket-qua-kiem-thu-s3-09-dong-thoi-retry.md) trên nền PR #80. Các trạng thái và giới hạn bên dưới phản ánh những lần chạy trước.
+> **Cập nhật 19/12/2026.** Xem [kết quả bổ sung TS3-017, TS3-021, TS3-022 và TS3-025](ket-qua-kiem-thu-s3-09-dong-thoi-retry.md) sau khi ghép main@9830bfe. Báo cáo gồm hai kích thước màn hình, ca trừ xen nạp và kết quả tìm kiếm tiếng Việt theo locale PostgreSQL. Các trạng thái và giới hạn bên dưới phản ánh những lần chạy trước.
 
 **Commit đã chạy** `83005fd52225936472f774b81190be7ffabe29ea` trên nhánh `test/s3-09-chuc-nang-bien`, sau `2770acb`, nền `main` tại `1e9f271f`. **Ngày chạy** 18/12/2026.
 

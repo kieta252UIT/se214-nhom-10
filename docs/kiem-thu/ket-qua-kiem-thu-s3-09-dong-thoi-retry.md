@@ -1,6 +1,62 @@
 # S3-09 — Kết quả kiểm thử đồng thời và rollback/retry
 
-## Bổ sung ngày 19/12/2026
+## Kiểm tra lại sau review PR #82 ngày 19/12/2026
+
+Đã ghép `main@9830bfe` (bao gồm #80 và #85). Các số liệu dưới đây là kết quả cục bộ trên Windows, PostgreSQL 17.12, Flyway V18, JDK 21 và Maven 3.9.16. Mỗi lượt dùng DB thử riêng trên máy, không dùng Docker hoặc dịch vụ thanh toán thật.
+
+| Phạm vi | Kết quả |
+|---|---|
+| Backend `verify` tại `2ec046b`, locale `C.UTF-8` | 1.278/1.278 đạt, 0 lỗi, 0 bỏ qua |
+| `PostgreSqlMuaGoiDongThoiVaLoiTests` | 13/13 đạt khi chạy riêng, gồm 4 ca điều chỉnh xen webhook và 4 ca xen mua gói |
+| Frontend | 49/49 đạt, build thành công, Vite cảnh báo có chunk lớn hơn 500 kB |
+| Playwright tại `2ec046b` | 2/2 đạt, chạy riêng ngoài `verify` |
+
+**Khác biệt theo locale của PostgreSQL.** Lượt đầu tại `f57ad5c` với locale `C` đạt 1.277/1.278. Ca `chiAdminXemTimVaQuyetDinh` nhận `tongSo = 0` thay vì 1. Truy vấn tìm kiếm so sánh `lower(p.ly_do)` với `lower(?)`. Kiểm tra trực tiếp `SELECT lower('LỖI GÓI') = 'lỗi gói'` trả về false trên `C` và true trên `C.UTF-8` (provider `builtin`). Đã chạy lại với DB mới hỗ trợ chuyển chữ hoa tiếng Việt, giữ nguyên điều kiện kiểm thử. Môi trường dùng `C` vẫn có rủi ro tìm thiếu phiếu.
+
+Trong lúc Flyway tạo lại schema, tác vụ nền vẫn ghi log thiếu bảng `se214.yeu_cau_nap_vi`. Chưa kiểm tra nâng cấp khi hệ thống đang phục vụ. Sau `f57ad5c`, commit `2ec046b` chỉ chỉnh hai tệp E2E để kiểm tra vùng nhìn thấy và tách log. Đã chạy lại cả hai kích thước với bản này.
+
+### TS3-025 — Điều chỉnh trừ xen webhook
+
+Ví có 500.000 đồng. Hai yêu cầu cùng ví gồm điều chỉnh trừ 550.000 đồng và webhook nạp 100.000 đồng từ cổng mô phỏng. Dùng `pg_blocking_pids()` để xác nhận yêu cầu thứ hai đang chờ khóa của yêu cầu thứ nhất. Mỗi thứ tự dùng một ví mới.
+
+| Thứ tự giữ khóa | Kết quả thực tế | Số dư sau phát lại | Kết luận |
+|---|---|---:|---|
+| Trừ trước, nạp sau | HTTP 409 `SO_DU_KHONG_DU`, không có bút toán hoặc audit điều chỉnh. Webhook cộng đúng một lần. | 600.000 đồng | Đạt |
+| Nạp trước, trừ sau | HTTP 201, audit ghi 600.000 → 50.000 đồng. Gửi lại điều chỉnh cùng khóa trả 200 và cùng JSON. | 50.000 đồng | Đạt |
+
+Cả hai ca đều gửi lại webhook, nhận `DA_GHI_NHAN_BO_QUA_LAP`, có đúng một bút toán nạp thành công và tổng sổ khớp số dư. Ở ca 409 chỉ gửi lại webhook. Thử trừ sau khi tiền đã vào ví là một tình huống khác.
+
+### TS3-017 và TS3-022 — Giao diện
+
+| Trình duyệt Chromium 145.0.7632.6 | Gửi và xem ảnh (TS3-017) | Từ chối và xem lại (TS3-022) |
+|---|---|---|
+| Máy tính 1366 × 900 | Đạt. Xem trước PNG, tạo phiếu 201, Admin xem được ảnh. | Đạt. Thiếu lý do bị chặn, nhập đủ trả 200. Chủ phiếu tải lại và xem được lý do cùng ảnh. |
+| Điện thoại mô phỏng 390 × 844, bật cảm ứng | Đạt. Xem trước PNG, tạo phiếu 201, Admin xem được ảnh. | Đạt. Thiếu lý do bị chặn, nhập đủ trả 200. Chủ phiếu tải lại và xem được lý do cùng ảnh. |
+
+Trong cả hai lượt, Admin dùng máy tính. Khi thiếu lý do, trình duyệt hiện lỗi và chưa gửi quyết định. Mỗi lượt chỉ có một quyết định, PostgreSQL ghi đúng một phiếu `da_tu_choi` và số dư giữ nguyên 0 đồng. Ảnh phải nằm trong vùng nhìn thấy sau khi cuộn và giải mã được. Dùng phiên thử tạo sẵn và kho ảnh bộ nhớ, chưa kiểm tra thiết bị thật, đăng nhập hoặc Supabase thật.
+
+### Tái lập từ thư mục gốc
+
+[Kịch bản Playwright](../../backend/src/test/e2e/s309.py) chạy qua [lớp tạo dữ liệu và khởi động Spring Boot](../../backend/src/test/java/com/realestates/backend/integration/S309ComplaintE2E.java). Cần Python có lệnh `python`, cổng `127.0.0.1:48691` trống và DB PostgreSQL **chỉ dùng cho kiểm thử** có tên kết thúc bằng `_test`. Để tái lập lượt hồi quy cuối trên PostgreSQL 17, dùng DB tạo từ `template0` với `LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8'`. Đặt `DB_TEST_URL`, `DB_TEST_USERNAME`, `DB_TEST_PASSWORD` trước khi chạy. Bộ test có thể tạo lại schema. Không chạy song song trên cùng DB.
+
+```powershell
+python -m pip install playwright==1.58.0
+python -m playwright install chromium
+Set-Location frontend
+npm.cmd ci
+npm.cmd test
+npm.cmd run build
+Set-Location ../backend
+$env:ALLOW_TEST_SCHEMA_RESET = 'true'
+$env:JAVA_TOOL_OPTIONS = '-XX:TieredStopAtLevel=1'
+.\mvnw.cmd "-Dtest=PostgreSqlMuaGoiDongThoiVaLoiTests" test
+.\mvnw.cmd "-Dtest=S309ComplaintE2E" test
+.\mvnw.cmd --batch-mode verify
+```
+
+Xem log giao diện tại `backend/target/s309-desktop.log` và `backend/target/s309-mobile.log`. Kết quả này chưa phải nghiệm thu RC.
+
+## Lượt lịch sử trước review ngày 19/12/2026
 
 **Mã kiểm thử** `6bc37a4620bb05c6d4e711b860563ddd418c878d`, nhánh `test/s3-09-bo-sung-dong-thoi`. Nền [PR #80](https://github.com/kieta252UIT/se214-nhom-10/pull/80) tại `f812afe` chứa `main@0d9c146` và các PR #77, #78, #79. Phần nạp phụ thuộc API và migration V18 của #80.
 
