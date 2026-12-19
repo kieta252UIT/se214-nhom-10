@@ -1,6 +1,6 @@
 # Nhật ký quyết định kỹ thuật Sprint 3
 
-- **Ngày chốt:** 15/12/2026. Cập nhật 14:30 và 15:10 theo review PR #58 (Khánh).
+- **Ngày chốt:** 15/12/2026. Cập nhật 14:30 và 15:10 theo review PR #58 (Khánh). Bổ sung D16–D17 ngày 19/12/2026.
 - **Người chốt:** Khoa Phạm
 - **Phạm vi:** các điểm lệch giữa bộ tài liệu SE214 ngoài repo (`SE214_Documents`, bản 27–30/11), backlog Sprint 3 và repo `main` (`5cf6d45`), cùng PR #56/#57 (S3-03, S3-08) đang mở.
 
@@ -26,6 +26,8 @@ Mọi thành viên đọc bảng tóm tắt và mục **Việc cần làm** củ
 | D13 | Loại bút toán `giao_dich_vi.loai` | Bồi hoàn ghi **`hoan_tien`**, điều chỉnh ghi **`dieu_chinh_admin`**. Không ghi mới `boi_hoan`/`dieu_chinh` vào `giao_dich_vi.loai`. Cột `boi_hoan_dieu_chinh_vi.loai` (`boi_hoan`/`dieu_chinh`) là loại xử lý của bảng liên kết, không phải loại bút toán. | S3-07, S3-08, S3-10, S3-11 |
 | D14 | Idempotency | **`ma_y_dinh` + `UNIQUE` trên từng bảng tài chính**, giống cách V4 (QD-S2-03) và PR #56/#57: `yeu_cau_nap_vi (vi_id, ma_y_dinh)`, `khieu_nai_giao_dich (nguoi_gui_id, ma_y_dinh)`, quyết định khiếu nại theo `ma_y_dinh_quyet_dinh` + dữ liệu băm của quyết định, `anh_khieu_nai (nguoi_tai_id, ma_y_dinh)`, điều chỉnh ví theo **(Admin, `ma_y_dinh`)**, `phien_doi_soat (nguoi_chay_id, ma_y_dinh)`. **Không dùng `yeu_cau_ghi`** cho luồng Sprint 3, nên không cần nới CHECK của `yeu_cau_ghi`. | S3-03, S3-05, S3-07, S3-08, S3-10 |
 | D15 | Mức thiệt hại và bù vượt | Khi chưa có `/verified-loss`, **mức thiệt hại tối đa = số tiền của giao dịch gốc** (khớp TS3-018, TS3-026, PR #57). `QuyetDinhKhieuNaiRequest` chỉ có `quyetDinh`, `soTienBuVnd`, `lyDo`; `thietHaiXacMinhToiDaVnd` chỉ có trong response `ChiTietKhieuNaiResponse`. Bù vượt phần chưa bù thì trả **`409 VUOT_THIET_HAI_CHUA_BU`**, không tự cắt số tiền. | S3-07, S3-08, S3-09 |
+| D16 | Biên 24 giờ gửi báo cáo vi phạm (TS2-02, [Nợ S2 - P6]) | **Cửa sổ đóng `[t − 24h, t]`**: báo cáo đúng 24h00m00s trước vẫn tính, 24h00m01s không tính. Giữ nguyên mã; sửa câu kỳ vọng của TS2-02 và KV-BC-02 (c). | S2-12, hồi quy S2 |
+| D17 | Báo giá lại khi giá gói đổi (TS2-12, [Nợ S2 - P6]) | **Không áp dụng trong phạm vi đồ án**: giá gói cố định `49.000`/`179.000` theo `AC-11.6`. Bỏ biến thể "giá đổi" khỏi TS2-12. Muốn đổi giá phải mở yêu cầu mới. | S2-16, hồi quy S2 |
 
 Chi tiết thứ tự khóa: [s3-03-thu-tu-khoa.md](s3-03-thu-tu-khoa.md).
 
@@ -122,6 +124,30 @@ Hai kiểu viết là **có chủ đích**, không phải lỗi. Mỗi kiểu đ
   - **Tạo yêu cầu nạp (UC-10):** nếu yêu cầu cũ còn `cho_thanh_toan`, còn hạn mà chưa có URL thanh toán thì gọi lại cổng (lũy đẳng) để phục hồi link.
 - **D15:** `phanChuaBu = mucThietHaiToiDa − tongDaBu`, tính khi đang giữ khóa `[1]` chủ ví; `tongDaBu` gồm mọi bút toán bù liên kết cùng giao dịch gốc (bồi hoàn và điều chỉnh cộng bù). Chỉ chấp nhận `1 ≤ soTienBuVnd ≤ phanChuaBu`.
 
+### D16–D17. Hai điểm lệch của [Nợ S2 - P6]
+
+- **Ngày chốt:** 19/12/2026 · **Người chốt:** Khoa Phạm (phương án A: giữ nguyên mã production, cập nhật đặc tả/tài liệu và bổ sung 2 ca test biên đúng `24h00m00s`).
+- **D16 (TS2-02 — biên 24 giờ):** Mã, SQL, Bảng 4.3 của ma trận Sprint 2 và unit test đều dùng cửa sổ đóng `[t − 24h, t]`; chỉ câu trong TSP-S2 ngoài repo viết ngược. Bổ sung 2 ca test biên `24h00m00s` (API in-memory và PostgreSQL thật) để lấp chỗ trống.
+- **D17 (TS2-12 — báo giá lại khi giá gói đổi):** Nguyên văn tiêu chí nghiệm thu (`tieu-chi-nghiem-thu.md:75-76`):
+  - **AC-11.5:** "Hai lần mua đồng thời không âm ví/không tạo hai gói chưa kết thúc; cùng ý định mua chỉ trừ một lần; mua mới có xác nhận cộng dồn mới tăng thêm."
+  - **AC-11.6:** "Gói còn 7 ngày mua 30 ngày cộng thành thời lượng tương ứng; giá 49.000/179.000 không bị áp bội 10.000."
+  - Không có yêu cầu đổi giá hay báo giá lại; hệ thống gắn cứng giá gói ở 5 vị trí và schema `MuaGoi` chỉ có `maGoi`, `maYDinh`, `dongYCongDon`.
+
+| Chủ đề | Nguồn dẫn chứng trên `origin/main` | Nội dung |
+|---|---|---|
+| D16 | `backend/src/main/java/com/realestates/backend/report/domain/QuyTacGuiBaoCaoViPham.java:54` | `!guiLuc.isBefore(mocBatDau) && !guiLuc.isAfter(mocHienTai)` |
+| D16 | `backend/src/main/java/com/realestates/backend/report/infrastructure/PostgreSqlBaoCaoViPhamRepository.java:66-72` | `AND gui_luc >= ? AND gui_luc <= ?` |
+| D16 | `docs/ma-tran-quyen-replay-va-thu-tu-khoa-sprint-2.md:224` | Bảng 4.3 (UC-09): đếm trong `[mocHienTai - 24h, mocHienTai]` |
+| D16 | `backend/src/test/java/com/realestates/backend/unit/GuiBaoCaoViPhamUnitTest.java:95-96` | Đúng `t0 − 24h00m00s` → `isTrue()` |
+| D16 | `backend/src/test/java/com/realestates/backend/report/GuiBaoCaoViPhamApiTests.java:524-537` | Trước đây chỉ kiểm `24h00m01s`; nay thêm ca biên đúng `24h00m00s` |
+| D16 | `backend/src/test/java/com/realestates/backend/integration/PostgreSqlGuiBaoCaoTests.java:445-507` | `demLaiBien24GioSauKhiChoKhoaTin` gửi tại `T0 + 1s`; nay thêm ca biên đúng `T0 − 24h` |
+| D17 | `backend/src/main/java/com/realestates/backend/wallet/domain/LoaiGoiDayTin.java:7-8` | Enum giá cố định `49000` và `179000` |
+| D17 | `backend/src/main/resources/db/migration/V4__vi_dien_tu_so_giao_dich_va_lan_mua_goi.sql:101, 105-106` | `CHECK (gia_da_mua IN (49000, 179000))` |
+| D17 | `backend/src/main/java/com/realestates/backend/wallet/infrastructure/PostgreSqlDoiSoatRepository.java:131-132` | SQL đối soát suy thời lượng từ giá `49000`/`179000` |
+| D17 | `frontend/src/pages/user/MyPropertiesPage.tsx:472-480` | Giá hiển thị gắn cứng `49000`/`179000` |
+| D17 | `frontend/src/pages/user/WalletPage.tsx:562-570` | Giá hiển thị gắn cứng `49000`/`179000` |
+| D17 | `docs/ban-giao/p8/03_Hop-dong-va-SQL/openapi-sprint-2.yaml:1353-1371` | Schema `MuaGoi` chỉ có `maGoi`, `maYDinh`, `dongYCongDon` |
+
 ## Tài liệu trong repo đã sửa cùng đợt
 
 | File | Sửa |
@@ -132,6 +158,8 @@ Hai kiểu viết là **có chủ đích**, không phải lỗi. Mỗi kiểu đ
 | `docs/kiem-thu/test-plan-sprint-3.md` | `V1..V11`/`V12+` → `V1..V13`/`V14+`; thứ tự khóa theo D5 |
 | `scripts/nfr/README.md`, `scripts/nfr/seed-nfr-sprint-3.sql` | Chú thích phiên bản Flyway `V1..V13` / `V14+` |
 | `docs/ma-tran-quyen-replay-va-thu-tu-khoa-sprint-2.md` | Thêm trạng thái `cho_tai` của `anh_bang_chung` (`V13`) |
+| `docs/kiem-thu/du-lieu-ky-vong-bao-cao-vi-pham-canh-tranh-s2.md` | Đợt 19/12/2026: cập nhật KV-BC-02 (c) và mục 9 điểm 1 theo D16 (cửa sổ đóng `[t0 − 24 giờ, t0]`) |
+| `docs/ban-giao/p8/01_Tai-lieu/06_Kiem-thu/s2-18-ho-so-se113.md` | Đợt 19/12/2026: cập nhật trạng thái P6 theo D16, D17 và dẫn chiếu PR bổ sung 2 ca test biên 24h00m00s |
 
 Chưa sửa: tên người phụ trách trong `s3-01-hop-dong-openapi-va-dto.md` (dòng 15, 24–29) và `test-plan-sprint-3.md` (dòng 54). Cập nhật khi chốt hồ sơ SE113.
 

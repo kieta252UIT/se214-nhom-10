@@ -117,7 +117,7 @@ Mỗi tin vi phạm đã xác nhận có trạng thái bi_go_vi_pham và đúng 
 - **Truy vết:** AC-06.1; BR-04.
 - **Dữ liệu:** L-PUB; R1 có 5 báo cáo cho_xu_ly: bốn báo cáo tại t0 − 1 giờ đến t0 − 4 giờ, và báo cáo cũ nhất tại (a) t0 − 23 giờ 59 phút 59 giây; (b) t0 − 24 giờ 00 phút 01 giây; (c) t0 − 24 giờ 00 phút 00 giây.
 - **Thao tác:** Tại t0, R1 gửi ý định mới.
-- **Kỳ vọng:** (a) Bị chặn do đủ 5 báo cáo trong cửa sổ. (b) Được nhận do chỉ có 4 báo cáo trong cửa sổ. (c) Blocked chờ quyết định, xem mục 9.
+- **Kỳ vọng:** (a) Bị chặn do đủ 5 báo cáo trong cửa sổ. (b) Được nhận do chỉ có 4 báo cáo trong cửa sổ. (c) Bị chặn do đủ 5 báo cáo trong cửa sổ: báo cáo đúng t0 − 24 giờ 00 phút 00 giây vẫn được đếm vì cửa sổ là khoảng đóng [t0 − 24 giờ, t0] (quyết định D16).
 
 ### KV-BC-03 — Phạm vi đếm theo người gửi và theo tin
 
@@ -360,9 +360,9 @@ Mọi biến thể của mỗi ca phải đạt ở mức DB/API thì phần ti�
 
 ## 9. Điểm chưa có oracle
 
-Các điểm dưới đây không được tự quyết. Ca hoặc biến thể liên quan ghi Blocked chờ quyết định, hoặc chỉ kiểm phần đã nêu rõ.
+Các điểm dưới đây không được tự quyết, trừ điểm đã ghi Đã quyết. Ca hoặc biến thể liên quan ghi Blocked chờ quyết định, hoặc chỉ kiểm phần đã nêu rõ.
 
-1. Ranh giới đúng 24 giờ 00 phút 00 giây của cửa sổ trượt (KV-BC-02 biến thể c): BR-04 chỉ ghi "24 giờ trượt", chưa nói báo cáo đúng 24 giờ trước có còn được đếm.
+1. **Đã quyết (D16, 19/12/2026):** ranh giới đúng 24 giờ 00 phút 00 giây của cửa sổ trượt (KV-BC-02 biến thể c) vẫn được đếm; cửa sổ là khoảng đóng [t0 − 24 giờ, t0], theo Bảng 4.3 của ma trận Sprint 2.
 2. Báo cáo đã xử lý hoặc đã đóng có còn được đếm vào giới hạn năm báo cáo hay không: BR-04 không phân biệt trạng thái. Mọi báo cáo seed trong tài liệu này đều cho_xu_ly nên không bị ảnh hưởng.
 3. Trạng thái trung gian của các báo cáo cho_xu_ly khác trên cùng tin ngay sau khi một báo cáo được xác nhận vi phạm: KV-VP-03 chỉ kiểm sau khi từng báo cáo đã được xử lý.
 4. Kết quả cụ thể của bên bị chặn trong KV-CT-10 và của người gửi dùng trùng mã ý định trong KV-BC-10 biến thể (e): chỉ kiểm các điều kiện đã nêu trong ca.
