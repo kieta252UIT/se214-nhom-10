@@ -517,8 +517,13 @@ class PostgreSqlS312OracleHttpTests {
             db.update("UPDATE se214.giao_dich_vi SET giao_dich_goc_id = NULL WHERE vi_id = ?", vi);
             db.update("DELETE FROM se214.giao_dich_vi WHERE vi_id = ?", vi);
             db.update("DELETE FROM se214.vi_dien_tu WHERE id = ?", vi);
-            db.update("DELETE FROM se214.phien_ban_tin WHERE tin_id IN (SELECT id FROM se214.tin_bat_dong_san WHERE chu_id = ?)", chuId);
-            db.update("DELETE FROM se214.tin_bat_dong_san WHERE chu_id = ?", chuId);
+            db.update("""
+                    WITH xoa_ban AS (
+                        DELETE FROM se214.phien_ban_tin
+                        WHERE tin_id IN (SELECT id FROM se214.tin_bat_dong_san WHERE chu_id = ?)
+                    )
+                    DELETE FROM se214.tin_bat_dong_san WHERE chu_id = ?
+                    """, chuId, chuId);
         });
     }
 
@@ -528,8 +533,10 @@ class PostgreSqlS312OracleHttpTests {
                 db.update("DELETE FROM se214.su_kien_vi_pham WHERE tin_id = ?", tinId);
                 db.update("DELETE FROM se214.bao_cao_vi_pham WHERE tin_id = ?", tinId);
                 db.update("DELETE FROM se214.nhat_ky_kiem_toan WHERE tin_id = ?", tinId);
-                db.update("DELETE FROM se214.phien_ban_tin WHERE tin_id = ?", tinId);
-                db.update("DELETE FROM se214.tin_bat_dong_san WHERE id = ?", tinId);
+                db.update("""
+                        WITH xoa_ban AS (DELETE FROM se214.phien_ban_tin WHERE tin_id = ?)
+                        DELETE FROM se214.tin_bat_dong_san WHERE id = ?
+                        """, tinId, tinId);
             }
         });
     }
