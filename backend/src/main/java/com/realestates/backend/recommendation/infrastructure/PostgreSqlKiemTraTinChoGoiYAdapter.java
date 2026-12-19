@@ -13,15 +13,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Component
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
-public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort {
+public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort, DocGoiYRutGon {
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -92,18 +96,59 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
     @Override
     public List<ThongTinTinGoiY> layDanhSachTinCongKhaiHopLe(TieuChiGoiY tieuChi, Instant now) {
-        return truyVanDanhSachTinCongKhai(tieuChi, now, tieuChi != null);
+        return truyVanDanhSachTinCongKhai(tieuChi, now, tieuChi != null, null);
     }
 
     @Override
     public List<ThongTinTinGoiY> layDanhSachUngVienBR01KemCoTaiTro(TieuChiGoiY tieuChi, Instant now) {
-        return truyVanDanhSachTinCongKhai(tieuChi, now, false);
+        return truyVanDanhSachTinCongKhai(tieuChi, now, false, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<TinDaChon> docTinDaChon(TieuChiGoiY tieuChi, Instant now, UUID taiKhoanTinhDiem,
+                                       Function<List<UngVien>, List<ThuHang>> chon) {
+        // uq_goi_chua_ket_thuc đảm bảo tối đa một gói hoạt động mỗi tin.
+        List<Object> params = new ArrayList<>();
+        params.add(Timestamp.from(now));
+        String cotDiem = "NULL::numeric AS diem, NULL::integer AS phien_ban_cong_thuc";
+        String joinDiem = "";
+        if (taiKhoanTinhDiem != null) {
+            cotDiem = "d.diem, d.phien_ban_cong_thuc";
+            joinDiem = "LEFT JOIN se214.diem_goi_y d ON d.tai_khoan_id = ? AND d.tin_id = t.id AND g.tin_id IS NULL";
+            params.add(taiKhoanTinhDiem);
+        }
+        StringBuilder sql = new StringBuilder("""
+                SELECT t.id, t.ngay_dang, pb.vi_do, pb.kinh_do, g.tin_id IS NOT NULL, %s
+                FROM se214.tin_bat_dong_san t
+                JOIN se214.phien_ban_tin pb ON pb.id = t.phien_ban_da_duyet_id
+                JOIN se214.tai_khoan tk ON tk.id = t.chu_id
+                LEFT JOIN se214.goi_day_tin g ON g.tin_id = t.id
+                    AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > ?
+                %s
+                WHERE t.trang_thai = 'da_duyet' AND tk.trang_thai = 'hoat_dong'
+                """.formatted(cotDiem, joinDiem));
+        buildFilterSql(sql, params, tieuChi);
+        List<UngVien> ungVien = jdbcTemplate.query(sql.toString(), (rs, i) -> new UngVien(
+                rs.getObject(1, UUID.class), rs.getTimestamp(2).toInstant(),
+                new ViTriToaDo(rs.getBigDecimal(3), rs.getBigDecimal(4)),
+                rs.getBoolean(5), rs.getBigDecimal(6), rs.getInt(7)), params.toArray());
+
+        List<ThuHang> hang = chon.apply(ungVien);
+        if (hang.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> ids = hang.stream().map(ThuHang::tinId).toList();
+        Map<UUID, ThongTinTinGoiY> chiTiet = truyVanDanhSachTinCongKhai(tieuChi, now, false, ids)
+                .stream().collect(Collectors.toMap(ThongTinTinGoiY::tinId, Function.identity()));
+        return hang.stream().map(h -> new TinDaChon(chiTiet.get(h.tinId()), h)).toList();
     }
 
     private List<ThongTinTinGoiY> truyVanDanhSachTinCongKhai(
             TieuChiGoiY tieuChi,
             Instant now,
-            boolean loaiBoTinTaiTro
+            boolean loaiBoTinTaiTro,
+            List<UUID> ids
     ) {
         StringBuilder sql = new StringBuilder("""
                 SELECT t.id AS tin_id,
@@ -151,7 +196,12 @@ public class PostgreSqlKiemTraTinChoGoiYAdapter implements KiemTraTinChoGoiYPort
 
         buildFilterSql(sql, params, tieuChi);
 
-        sql.append(" ORDER BY t.ngay_dang DESC");
+        if (ids == null) {
+            sql.append(" ORDER BY t.ngay_dang DESC");
+        } else {
+            sql.append(" AND t.id IN (").append(String.join(",", java.util.Collections.nCopies(ids.size(), "?"))).append(")");
+            params.addAll(ids);
+        }
         List<ThongTinTinGoiY> danhSach = jdbcTemplate.query(sql.toString(), ROW_MAPPER, params.toArray());
         return locTheoGiaNeuCo(danhSach, tieuChi);
     }

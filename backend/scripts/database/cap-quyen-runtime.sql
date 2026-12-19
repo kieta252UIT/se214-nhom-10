@@ -118,6 +118,15 @@ BEGIN
 END
 $sprint2$;
 
+-- yeu_cau_nap_vi da duoc cap o khoi tai chinh Sprint 3 phia tren; V18 chi them su_kien_thanh_toan.
+DO $nap_vi$
+BEGIN
+    IF to_regclass('se214.su_kien_thanh_toan') IS NOT NULL THEN
+        GRANT SELECT, INSERT ON se214.su_kien_thanh_toan TO se214_runtime;
+    END IF;
+END
+$nap_vi$;
+
 -- UUID do backend cap: khong can cap USAGE sequence. Khong cap quyen lich su
 -- Flyway, TRUNCATE, CREATE, DELETE tin/tai khoan, hoac UPDATE/DELETE audit.
 COMMIT;

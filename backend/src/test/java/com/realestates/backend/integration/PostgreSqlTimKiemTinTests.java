@@ -15,6 +15,7 @@ import com.realestates.backend.search.TimKiemPgTestSupport;
 import com.realestates.backend.search.TimKiemPgTestSupport.NoiDung;
 import com.realestates.backend.search.TimKiemPgTestSupport.TinTao;
 import com.realestates.backend.search.application.TimKiemTinService;
+import com.realestates.backend.search.domain.ChuanHoaTimKiem;
 import com.realestates.backend.search.domain.TimKiemRepository;
 import com.realestates.backend.search.dto.KetQuaTimKiem;
 import com.realestates.backend.search.dto.TinTomTat;
@@ -300,6 +301,41 @@ class PostgreSqlTimKiemTinTests {
 
         assertThat(jdbcTemplate.queryForObject(dem, String.class)).isEqualTo(truoc);
         assertThat(ids(tim().tuNhien().noiDung())).containsExactly(hien.tinId());
+    }
+
+    @Test
+    @DisplayName("Đối chiếu trang và tổng với cách xếp hạng toàn tập khi hòa điểm, có tài trợ và trang rỗng")
+    void doiChieuTrangVoiXepHangToanTap() {
+        for (int i = 0; i < 5; i++) {
+            ht.taoTinDaDuyet(mau().voiTieuDe("Hoa hồng"), GOC);
+        }
+        TinTao taiTro = ht.taoTinDaDuyet(mau().voiTieuDe("Hoa hồng"), GOC.plusSeconds(60));
+        ht.taoGoiDangHoatDong(taiTro.tinId());
+        TinTao hetHan = ht.taoTinDaDuyet(mau().voiTieuDe("Nhà phố hoa"),
+                GOC.plusSeconds(120));
+        ht.taoGoi(hetHan.tinId(), "dang_hoat_dong", Instant.now().minusSeconds(60), "0 seconds");
+        ht.taoTinDaDuyet(mau().voiTieuDe("Không khớp"), GOC);
+        for (String sapXep : List.of("mac_dinh", "moi_nhat")) {
+            List<UUID> cu = jdbcTemplate.query("""
+                    SELECT t.id FROM se214.tin_bat_dong_san t
+                    JOIN se214.tai_khoan chu ON chu.id = t.chu_id
+                    JOIN se214.phien_ban_tin p ON p.id = t.phien_ban_da_duyet_id AND p.tin_id = t.id
+                    WHERE t.trang_thai = 'da_duyet' AND chu.trang_thai = 'hoat_dong'
+                      AND strpos(p.khu_vuc_chuan, ?) > 0 AND p.vector_tim_kiem @@ plainto_tsquery('simple', 'hoa')
+                      AND NOT EXISTS (SELECT 1 FROM se214.goi_day_tin g WHERE g.tin_id = t.id
+                                      AND g.trang_thai = 'dang_hoat_dong' AND g.het_han_luc > statement_timestamp())
+                    ORDER BY CASE WHEN ? = 'mac_dinh' THEN ts_rank(p.vector_tim_kiem, plainto_tsquery('simple', 'hoa')) END DESC,
+                             t.ngay_dang DESC, t.id ASC
+                    """, (rs, i) -> rs.getObject(1, UUID.class), ChuanHoaTimKiem.chuanHoaKhuVuc(kv), sapXep);
+            assertThat(cu).hasSize(6);
+            for (int trang = 0; trang <= 3; trang++) {
+                var kq = tim("tuKhoa", "hoa", "sapXep", sapXep, "trang", Integer.toString(trang), "kichThuoc", "2");
+                assertThat(kq.tuNhien().tongSo()).isEqualTo(cu.size());
+                assertThat(ids(kq.tuNhien().noiDung())).containsExactlyElementsOf(cu.stream().skip(2L * trang).limit(2).toList());
+                assertThat(ids(kq.taiTro())).containsExactly(taiTro.tinId());
+                assertThat(kq.taiTro().getFirst().anhDaiDien().id()).isEqualTo(taiTro.anhId());
+            }
+        }
     }
 
     @Test

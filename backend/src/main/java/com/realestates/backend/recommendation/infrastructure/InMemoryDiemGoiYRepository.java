@@ -61,8 +61,9 @@ public class InMemoryDiemGoiYRepository implements DiemGoiYRepository {
         if (diemGoiY == null) {
             return;
         }
-        store.computeIfAbsent(diemGoiY.taiKhoanId(), k -> new ConcurrentHashMap<>())
-                .put(diemGoiY.tinId(), diemGoiY);
+        InMemoryJobLeaseRepository.ghiKhiChot(() ->
+                store.computeIfAbsent(diemGoiY.taiKhoanId(), k -> new ConcurrentHashMap<>())
+                        .put(diemGoiY.tinId(), diemGoiY));
     }
 
     @Override
@@ -70,15 +71,13 @@ public class InMemoryDiemGoiYRepository implements DiemGoiYRepository {
         if (danhSachDiem == null) {
             return;
         }
-        for (DiemGoiY diem : danhSachDiem) {
-            save(diem);
-        }
+        InMemoryJobLeaseRepository.ghiKhiChot(() -> danhSachDiem.forEach(this::save));
     }
 
     @Override
     public void deleteByTaiKhoanId(UUID taiKhoanId) {
         if (taiKhoanId != null) {
-            store.remove(taiKhoanId);
+            InMemoryJobLeaseRepository.ghiKhiChot(() -> store.remove(taiKhoanId));
         }
     }
 
@@ -111,13 +110,11 @@ public class InMemoryDiemGoiYRepository implements DiemGoiYRepository {
         if (daXuLyTheoPhienBan == null || daXuLyTheoPhienBan.isEmpty()) {
             return;
         }
-        for (java.util.Map.Entry<UUID, Long> entry : daXuLyTheoPhienBan.entrySet()) {
-            if (entry.getKey() != null && entry.getValue() != null) {
-                if (dirtyVersions.remove(entry.getKey(), entry.getValue())) {
-                    dirtyAccounts.remove(entry.getKey());
-                }
+        InMemoryJobLeaseRepository.ghiKhiChot(() -> daXuLyTheoPhienBan.forEach((id, phienBan) -> {
+            if (id != null && phienBan != null && dirtyVersions.remove(id, phienBan)) {
+                dirtyAccounts.remove(id);
             }
-        }
+        }));
     }
 
     @Override

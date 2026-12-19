@@ -96,6 +96,7 @@ public final class MaTranQuyenSprint1 {
                  XEM_THONG_BAO_CUA_TOI,
                  XEM_VI_VA_SO_GIAO_DICH,
                  KHIEU_NAI_GIAO_DICH,
+                 TAO_YEU_CAU_NAP_VI,
                  XEM_BAO_GIA_GOI_DAY_TIN,
                  KICH_HOAT_GOI_DAY_TIN -> vaiTro == VaiTroTaiKhoan.NGUOI_DUNG;
             case XEM_HANG_CHO_VA_DUYET_TIN,
@@ -107,7 +108,8 @@ public final class MaTranQuyenSprint1 {
                  MO_KHOA_TAI_KHOAN_CO_CAN_CU,
                  GIAI_QUYET_KHIEU_NAI,
                  DIEU_CHINH_VI_QUAN_TRI,
-                 DOI_SOAT_GIAO_DICH_QUAN_TRI -> vaiTro == VaiTroTaiKhoan.QUAN_TRI_VIEN;
+                 DOI_SOAT_GIAO_DICH_QUAN_TRI,
+                 XEM_THONG_KE_VA_GIAM_SAT_QUAN_TRI -> vaiTro == VaiTroTaiKhoan.QUAN_TRI_VIEN;
         };
     }
 

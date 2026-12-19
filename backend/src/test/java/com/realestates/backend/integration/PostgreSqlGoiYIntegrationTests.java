@@ -29,11 +29,16 @@ import com.realestates.backend.recommendation.application.ThuatToanTinhDiemGoiY;
 import com.realestates.backend.recommendation.application.TuongTacApplicationService;
 import com.realestates.backend.recommendation.controller.GoiYController;
 import com.realestates.backend.recommendation.controller.LuotXemTinController;
+import com.realestates.backend.recommendation.domain.DiemGoiY;
 import com.realestates.backend.recommendation.domain.DiemGoiYRepository;
 import com.realestates.backend.recommendation.domain.JobLeaseRepository;
 import com.realestates.backend.recommendation.domain.LichSuXem;
 import com.realestates.backend.recommendation.domain.LichSuXemRepository;
 import com.realestates.backend.recommendation.domain.TieuChiGoiY;
+import com.realestates.backend.recommendation.dto.GoiYQueryRequest;
+import com.realestates.backend.recommendation.dto.GoiYResponse;
+import com.realestates.backend.recommendation.dto.TinGoiYItemDto;
+import com.realestates.backend.recommendation.infrastructure.InMemoryKiemTraTinChoGoiYAdapter;
 import com.realestates.backend.recommendation.infrastructure.KiemTraTinChoGoiYPort.ThongTinTinGoiY;
 import com.realestates.backend.recommendation.infrastructure.PostgreSqlKiemTraTinChoGoiYAdapter;
 import jakarta.servlet.http.Cookie;
@@ -41,6 +46,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -50,10 +56,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Bean;
@@ -301,16 +311,7 @@ class PostgreSqlGoiYIntegrationTests {
         var runtimeUser = session(VaiTroTaiKhoan.NGUOI_DUNG);
 
         // Đảm bảo role se214_runtime tồn tại và được cấp quyền đầy đủ trước khi chạy API bằng runtime role
-        Boolean roleExists = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'se214_runtime')", Boolean.class);
-        if (!Boolean.TRUE.equals(roleExists)) {
-            jdbc.execute("CREATE ROLE se214_runtime NOLOGIN");
-        }
-        String grantsSql = java.nio.file.Files.readString(java.nio.file.Path.of("scripts/database/cap-quyen-runtime.sql"))
-                .lines()
-                .filter(line -> !line.trim().startsWith("\\"))
-                .collect(java.util.stream.Collectors.joining("\n"));
-        jdbc.execute(grantsSql);
+        capQuyenRuntime();
 
         try (var conn = jdbc.getDataSource().getConnection()) {
             var runtimeDs = new org.springframework.jdbc.datasource.SingleConnectionDataSource(conn, true);
@@ -550,6 +551,271 @@ class PostgreSqlGoiYIntegrationTests {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.goiYTuNhien[0].tinId").value(y.toString()))
                     .andExpect(jsonPath("$.goiYTuNhien[0].diemGoiY").value(n == 0 ? 83.335 : 80.0));
+        }
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("Đọc rút gọn khớp toàn bộ DTO của đường đọc đầy đủ ở C1–C4, cả khi thiếu điểm và hòa tại limit")
+    void docRutGonKhopDuongCu() {
+        var user = session(VaiTroTaiKhoan.NGUOI_DUNG);
+        UUID id = user.taiKhoan().getId();
+        UUID owner = account("rank-owner");
+        UUID reviewer = account("rank-reviewer");
+        UUID chuTinGan = account("rank-near");
+        String kv = "rank-" + UUID.randomUUID();
+        UUID am = new UUID(Long.MIN_VALUE, UUID.randomUUID().getLeastSignificantBits());
+        UUID duong = new UUID(1, UUID.randomUUID().getLeastSignificantBits());
+        UUID gan = UUID.randomUUID();
+        UUID anh = UUID.randomUUID();
+        UUID phienBan = UUID.randomUUID();
+        insertListing(am, phienBan, owner, reviewer, kv, BigDecimal.TEN, T0.minusSeconds(42));
+        insertListing(duong, UUID.randomUUID(), owner, reviewer, kv, BigDecimal.TEN, T0.minusSeconds(42));
+        insertListing(gan, UUID.randomUUID(), chuTinGan, reviewer, kv, BigDecimal.TEN, T0.minusSeconds(86400 * 31));
+        jdbc.update("UPDATE se214.phien_ban_tin SET vi_do = 10.7769, kinh_do = 106.7009 WHERE tin_id = ?", gan);
+        jdbc.update("""
+                INSERT INTO se214.anh_tin (id, chu_id, phien_ban_tin_id, khoa_tep_goc, khoa_anh_hien_thi,
+                                           mime_type, kich_thuoc_byte, thu_tu, trang_thai)
+                VALUES (?, ?, ?, ?, ?, 'image/jpeg', 500, 1, 'da_gan')
+                """, anh, owner, phienBan, anh.toString(), anh + ".jpg");
+        for (int i = 0; i < 7; i++) {
+            UUID tin = UUID.randomUUID();
+            insertListing(tin, UUID.randomUUID(), owner, reviewer, kv, BigDecimal.TEN, T0.minusSeconds(i));
+            jdbc.update("""
+                    INSERT INTO se214.goi_day_tin (id, tin_id, trang_thai, thoi_luong_con_lai, het_han_luc)
+                    VALUES (?, ?, 'dang_hoat_dong', interval '0 seconds', ?)
+                    """, UUID.randomUUID(), tin, Timestamp.from(T0.plusSeconds(60)));
+            diemGoiYRepository.save(new DiemGoiY(id, tin, BigDecimal.ONE, T0, 1));
+        }
+        String job = JobTinhDiemGoiYNenService.TEN_JOB;
+        jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+        String token = jobLeaseRepository.acquireLeaseToken(job, "rank", java.time.Duration.ofMinutes(2), T0)
+                .orElseThrow();
+        assertThat(jobLeaseRepository.updateLastProcessedAtWithToken(job, token, T0.minusSeconds(1))).isTrue();
+
+        var khongGps = new GoiYQueryRequest(null, null, "can_ho", "ban", null, null, kv, 1);
+        var coGps = new GoiYQueryRequest(new BigDecimal("10.7"), new BigDecimal("106.7"),
+                null, null, null, null, kv, 20);
+        for (String cookie : new String[] {null, user.rawCookie()}) {
+            assertThat(doiChieu(cookie, khongGps).goiYTuNhien()).extracting(TinGoiYItemDto::tinId).containsExactly(gan);
+            assertThat(doiChieu(cookie, coGps).goiYTuNhien()).extracting(TinGoiYItemDto::tinId)
+                    .containsExactly(am, duong, gan);
+        }
+
+        // Tin gần nhất chưa có điểm. Hai tin cùng điểm, tọa độ và ngày đăng phải so UUID có dấu như Java.
+        diemGoiYRepository.saveAll(List.of(new DiemGoiY(id, duong, new BigDecimal("99.9999"), T0),
+                new DiemGoiY(id, am, new BigDecimal("99.9999"), T0)));
+        var top = doiChieu(user.rawCookie(), khongGps);
+        assertThat(top.nguCanh()).isEqualTo(GoiYApplicationService.NGU_CANH_C3_NGUOI_DUNG_KHONG_GPS);
+        assertThat(top.goiYTuNhien().getFirst().tinId()).isEqualTo(am);
+        assertThat(top.goiYTuNhien().getFirst().anhDaiDienId()).isEqualTo(anh);
+        assertThat(top.duocTaiTro()).hasSize(5);
+        assertThat(doiChieu(user.rawCookie(), coGps).nguCanh()).isEqualTo(GoiYApplicationService.NGU_CANH_C4_NGUOI_DUNG_CO_GPS);
+
+        diemGoiYRepository.save(new DiemGoiY(id, duong, BigDecimal.ONE, T0, 1));
+        assertThat(doiChieu(user.rawCookie(), khongGps).goiYTuNhien().getFirst().tinId()).isEqualTo(gan);
+        jdbc.update("UPDATE se214.tin_bat_dong_san SET trang_thai = 'bi_go_vi_pham' WHERE id = ?", duong);
+        assertThat(doiChieu(user.rawCookie(), khongGps).goiYTuNhien().getFirst().tinId()).isEqualTo(am);
+        assertThat(jobLeaseRepository.recordFailure(job, token, T0)).isTrue();
+        assertThat(doiChieu(user.rawCookie(), khongGps).goiYTuNhien().getFirst().tinId()).isEqualTo(gan);
+        jdbc.update("UPDATE se214.tai_khoan SET trang_thai = 'bi_khoa' WHERE id = ?", owner);
+        var sauKhoa = doiChieu(user.rawCookie(), coGps);
+        assertThat(sauKhoa.duocTaiTro()).isEmpty();
+        assertThat(sauKhoa.goiYTuNhien()).extracting(TinGoiYItemDto::tinId).containsExactly(gan);
+    }
+
+    private GoiYResponse doiChieu(String cookie, GoiYQueryRequest query) {
+        // Đường cũ đọc đầy đủ ứng viên từ PostgreSQL và đọc riêng điểm. Cùng đồng hồ và seed lấy mẫu.
+        var dayDu = new InMemoryKiemTraTinChoGoiYAdapter();
+        var loc = new TieuChiGoiY(query.loaiBds(), query.loaiGiaoDich(), query.giaMin(), query.giaMax(), query.khuVuc());
+        adapter.layDanhSachUngVienBR01KemCoTaiTro(loc, T0).forEach(dayDu::mockThemTin);
+        Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
+        var cu = new GoiYApplicationService(permissionAndCsrfService, dayDu, diemGoiYRepository, jobLeaseRepository,
+                new ThuatToanTinhDiemGoiY(), clock, new Random(42));
+        var moi = new GoiYApplicationService(permissionAndCsrfService, adapter, diemGoiYRepository, jobLeaseRepository,
+                new ThuatToanTinhDiemGoiY(), clock, new Random(42));
+        GoiYResponse ketQua = moi.layGoiY(cookie, query);
+        assertThat(ketQua).isEqualTo(cu.layGoiY(cookie, query));
+        return ketQua;
+    }
+
+    private void capQuyenRuntime() throws java.io.IOException {
+        Boolean roleExists = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'se214_runtime')", Boolean.class);
+        if (!Boolean.TRUE.equals(roleExists)) {
+            jdbc.execute("CREATE ROLE se214_runtime NOLOGIN");
+        }
+        String grantsSql = java.nio.file.Files.readString(java.nio.file.Path.of("scripts/database/cap-quyen-runtime.sql"))
+                .lines()
+                .filter(line -> !line.trim().startsWith("\\"))
+                .collect(java.util.stream.Collectors.joining("\n"));
+        jdbc.execute(grantsSql);
+    }
+
+    @Test
+    @DisplayName("se214_runtime ghi nhiều lô, giữ giá trị cuối của khóa trùng và chốt checkpoint")
+    void ghiLoVoiQuyenRuntime() throws java.io.IOException {
+        capQuyenRuntime();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            UUID tin = UUID.randomUUID();
+            insertListing(tin, UUID.randomUUID(), account("batch-owner"), account("batch-reviewer"),
+                    "batch", BigDecimal.TEN, T0);
+            List<UUID> ids = jdbc.query("""
+                    INSERT INTO se214.tai_khoan (id, supabase_auth_user_id, email, email_da_xac_minh)
+                    SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid()::text || '@example.test', true
+                    FROM generate_series(1, 1001)
+                    RETURNING id
+                    """, (rs, i) -> rs.getObject(1, UUID.class));
+            var lo = new java.util.ArrayList<DiemGoiY>();
+            lo.add(new DiemGoiY(ids.getFirst(), tin, BigDecimal.ZERO, T0, 1));
+            ids.forEach(id -> lo.add(new DiemGoiY(id, tin, BigDecimal.TEN, T0)));
+            lo.add(new DiemGoiY(ids.get(1), tin, BigDecimal.ONE, T0.plusSeconds(1)));
+
+            jdbc.execute("SET LOCAL ROLE se214_runtime");
+            String job = "test-batch-" + tin;
+            String token = jobLeaseRepository.acquireLeaseToken(job, "batch", java.time.Duration.ofMinutes(2), T0)
+                    .orElseThrow();
+            assertThat(jobLeaseRepository.executeWithRenewableLease(job, token, Clock.fixed(T0, ZoneOffset.UTC),
+                    () -> {
+                        diemGoiYRepository.saveAll(lo);
+                        return true;
+                    },
+                    () -> jobLeaseRepository.updateLastProcessedAtWithToken(job, token, T0)))
+                    .isTrue();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM se214.diem_goi_y WHERE tin_id = ?", Integer.class, tin))
+                    .isEqualTo(1001);
+            assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(ids.getFirst(), tin).orElseThrow())
+                    .isEqualTo(new DiemGoiY(ids.getFirst(), tin, BigDecimal.TEN, T0));
+            assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(ids.get(1), tin).orElseThrow())
+                    .isEqualTo(lo.getLast());
+            assertThat(jobLeaseRepository.findLastProcessedAt(job)).contains(T0);
+        });
+    }
+
+    @Test
+    @DisplayName("Worker khác chiếm lease sau khi ghi lô và xóa dấu chờ thì rollback, không retry hay bật fallback")
+    void matLeaseGiuaGhiVaChot() throws java.io.IOException {
+        capQuyenRuntime();
+        String job = JobTinhDiemGoiYNenService.TEN_JOB;
+        UUID id = account("lease-user");
+        UUID tin = UUID.randomUUID();
+        var diemCu = new DiemGoiY(id, tin, BigDecimal.TEN, T0.minusSeconds(60), 1);
+        Duration ttl = Duration.ofMinutes(2);
+        Instant tiepQuan = T0.plus(ttl).plusSeconds(1);
+        try {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+            insertListing(tin, UUID.randomUUID(), id, id, "lease", BigDecimal.TEN, T0.minusSeconds(60));
+            diemGoiYRepository.save(diemCu);
+            diemGoiYRepository.danhDauCanTinhLai(id, T0.minusSeconds(1));
+            var phienBan = diemGoiYRepository.findTaiKhoanCanTinhLai().get(id);
+            assertThat(phienBan).isNotNull();
+
+            // Chỉ bọc callback ghi của job. Giao dịch và kiểm tra token vẫn qua bean PostgreSQL thật.
+            var leaseA = Mockito.mock(JobLeaseRepository.class, AdditionalAnswers.delegatesTo(jobLeaseRepository));
+            var ketQuaGhi = new AtomicReference<Boolean>();
+            Mockito.doAnswer(call -> {
+                String token = call.getArgument(1);
+                BooleanSupplier ghi = call.getArgument(3);
+                boolean ok = jobLeaseRepository.executeWithRenewableLease(job, token, call.getArgument(2), () -> {
+                    jdbc.execute("SET LOCAL ROLE se214_runtime");
+                    assertThat(ghi.getAsBoolean()).isTrue();
+                    assertThat(diemGoiYRepository.findByTaiKhoanIdAndTinId(id, tin).orElseThrow().capNhatLuc())
+                            .isEqualTo(T0);
+                    assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).doesNotContainKey(id);
+                    // Đồng hồ A vẫn ở T0 để phép kiểm tra cuối phải phát hiện token đã đổi.
+                    trenKetNoiKhac(() -> assertThat(jobLeaseRepository.acquireLeaseToken(
+                            job, "worker-b", ttl, tiepQuan)).isPresent());
+                    return true;
+                }, call.getArgument(4));
+                ketQuaGhi.set(ok);
+                return ok;
+            }).when(leaseA).executeWithRenewableLease(Mockito.eq(job), Mockito.anyString(), Mockito.any(),
+                    Mockito.any(), Mockito.any());
+
+            var workerA = new JobTinhDiemGoiYNenService(leaseA, lichSuXemRepository, diemGoiYRepository, adapter,
+                    new ThuatToanTinhDiemGoiY(), Clock.fixed(T0, ZoneOffset.UTC), "worker-a", ttl, 1, 0L);
+            var ketQua = workerA.chayJobTinhDiemNen();
+            assertThat(ketQuaGhi.get()).isFalse();
+            Mockito.verify(leaseA, Mockito.never()).updateLastProcessedAtWithToken(
+                    Mockito.anyString(), Mockito.anyString(), Mockito.any());
+            assertThat(ketQua.thanhCong()).isFalse();
+            assertThat(ketQua.soLanRetry()).isZero();
+            assertThat(ketQua.daKichHoatFallback()).isFalse();
+            assertThat(workerA.isDangKichHoatFallback()).isFalse();
+            assertThat(jobLeaseRepository.findLastFailedAt(job)).isEmpty();
+            assertThat(jobLeaseRepository.findLastProcessedAt(job)).isEmpty();
+            assertThat(jobLeaseRepository.isLeaseHeldBy(job, "worker-b", tiepQuan)).isTrue();
+            assertThat(diemGoiYRepository.findByTaiKhoanId(id)).containsExactly(diemCu);
+            assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).containsEntry(id, phienBan);
+        } finally {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+            jdbc.update("""
+                    WITH xoa_ban AS (DELETE FROM se214.phien_ban_tin WHERE tin_id = ?)
+                    DELETE FROM se214.tin_bat_dong_san WHERE id = ?
+                    """, tin, tin);
+            jdbc.update("DELETE FROM se214.tai_khoan WHERE id = ?", id);
+        }
+    }
+
+    @Test
+    @DisplayName("Heartbeat trên kết nối khác commit trong lúc ghi, cho phép chốt sau hạn lease ban đầu")
+    void giaHanSongSongTrongLucGhi() throws java.io.IOException {
+        capQuyenRuntime();
+        String job = "test-heartbeat-" + UUID.randomUUID();
+        UUID id = account("heartbeat-user");
+        Duration ttl = Duration.ofMinutes(2);
+        Instant giaHan = T0.plusSeconds(90);
+        Instant chot = T0.plusSeconds(150);
+        Clock clock = Mockito.mock(Clock.class);
+        Mockito.when(clock.instant()).thenReturn(T0);
+        try {
+            String token = jobLeaseRepository.acquireLeaseToken(job, "worker-a", ttl, T0).orElseThrow();
+            assertThat(jobLeaseRepository.executeWithRenewableLease(job, token, clock, () -> {
+                jdbc.execute("SET LOCAL ROLE se214_runtime");
+                diemGoiYRepository.danhDauCanTinhLai(id, T0);
+                trenKetNoiKhac(() -> {
+                    assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).doesNotContainKey(id);
+                    assertThat(jobLeaseRepository.renewLeaseWithToken(job, token, ttl, giaHan)).isTrue();
+                });
+                Mockito.when(clock.instant()).thenReturn(chot);
+                return true;
+            }, () -> jobLeaseRepository.updateLastProcessedAtWithToken(job, token, clock.instant()))).isTrue();
+            assertThat(jobLeaseRepository.findLastProcessedAt(job)).contains(chot);
+            assertThat(diemGoiYRepository.findTaiKhoanCanTinhLai()).containsEntry(id, 1L);
+            assertThat(jobLeaseRepository.findByName(job).orElseThrow().leaseUntil()).isEqualTo(giaHan.plus(ttl));
+        } finally {
+            jdbc.update("DELETE FROM se214.job_lease WHERE job_name = ?", job);
+            jdbc.update("DELETE FROM se214.tai_khoan WHERE id = ?", id);
+        }
+    }
+
+    private void trenKetNoiKhac(Runnable thaoTac) {
+        Integer pidGhi = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+        var daKetThuc = new CountDownLatch(1);
+        var loi = new AtomicReference<Throwable>();
+        Thread.ofPlatform().start(() -> {
+            try {
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    jdbc.execute("SET LOCAL lock_timeout = '3s'");
+                    jdbc.execute("SET LOCAL ROLE se214_runtime");
+                    assertThat(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)).isNotEqualTo(pidGhi);
+                    thaoTac.run();
+                });
+            } catch (Throwable ex) {
+                loi.set(ex);
+            } finally {
+                daKetThuc.countDown();
+            }
+        });
+        try {
+            assertThat(daKetThuc.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(ex);
+        }
+        if (loi.get() != null) {
+            throw new AssertionError("Giao dịch trên kết nối thứ hai thất bại", loi.get());
         }
     }
 

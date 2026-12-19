@@ -85,6 +85,11 @@ public class InMemoryGiaoDichViRepository implements GiaoDichViRepository {
                 );
             }
         }
+        if (giaoDich.maThuTienCong() != null && storeById.values().stream()
+                .anyMatch(existing -> !existing.id().equals(giaoDich.id())
+                        && giaoDich.maThuTienCong().equals(existing.maThuTienCong()))) {
+            throw new DuplicateKeyException("Mã thu tiền đã có trong sổ giao dịch ví.");
+        }
         storeById.put(giaoDich.id(), giaoDich);
         return giaoDich;
     }
