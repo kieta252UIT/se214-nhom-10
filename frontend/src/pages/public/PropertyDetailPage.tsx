@@ -686,21 +686,6 @@ export function PropertyDetailPage() {
                 Mở trên Google Maps ↗
               </a>
             </div>
-
-            <iframe
-              title="Bản đồ vị trí bất động sản"
-              className="pdp-map-frame"
-              loading="lazy"
-              src={
-                anhChinhDaTai || images.length === 0
-                  ? `https://www.openstreetmap.org/export/embed.html?bbox=${
-                      lngNum - 0.008
-                    }%2C${latNum - 0.006}%2C${lngNum + 0.008}%2C${
-                      latNum + 0.006
-                    }&layer=mapnik&marker=${latNum}%2C${lngNum}`
-                  : undefined
-              }
-            />
           </section>
         </div>
 
