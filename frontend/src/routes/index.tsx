@@ -109,6 +109,12 @@ export const router = createBrowserRouter([
     ],
   },
 
+  // Trang thanh toán của cổng [MÔ PHỎNG]; backend chỉ phục vụ khi chạy cổng mô phỏng.
+  {
+    path: "mo-phong-cong-thanh-toan/pay/:maPhienCong",
+    lazy: taiKhiMo(() => import("@/pages/public/SimulatedCheckoutPage"), "SimulatedCheckoutPage"),
+  },
+
   // 4. Các trang lỗi (403, 404)
   { path: "403", element: <ForbiddenPage /> },
   { path: "*", element: <NotFoundPage /> },

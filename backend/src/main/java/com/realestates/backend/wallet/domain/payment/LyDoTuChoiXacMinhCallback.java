@@ -17,7 +17,9 @@ public enum LyDoTuChoiXacMinhCallback {
     THIEU_THOI_DIEM_THANH_TOAN("THIEU_THOI_DIEM_THANH_TOAN"),
     KHONG_TIM_THAY_BANG_CHUNG_CONG("KHONG_TIM_THAY_BANG_CHUNG_CONG"),
     KHOAN_THU_CONG_KHONG_KHOP("KHOAN_THU_CONG_KHONG_KHOP"),
-    XUNG_DOT_MA_THU_TIEN("XUNG_DOT_MA_THU_TIEN");
+    XUNG_DOT_MA_THU_TIEN("XUNG_DOT_MA_THU_TIEN"),
+    /** Chữ ký hợp lệ nhưng sự kiện không phải khoản thu của hệ thống này: tiếp nhận rồi bỏ qua, không báo lỗi. */
+    SU_KIEN_KHONG_LIEN_QUAN("SU_KIEN_KHONG_LIEN_QUAN");
 
     private final String maLoi;
 
