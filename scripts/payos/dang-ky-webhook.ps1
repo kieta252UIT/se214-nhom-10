@@ -1,4 +1,4 @@
-<#
+﻿<#
 Đăng ký địa chỉ webhook với payOS cho kênh thanh toán hiện tại.
 
 Chuẩn bị:
