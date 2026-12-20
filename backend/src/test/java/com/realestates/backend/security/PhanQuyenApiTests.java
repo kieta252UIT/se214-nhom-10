@@ -23,8 +23,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
-import org.springframework.test.context.TestPropertySource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -33,7 +31,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-@TestPropertySource(properties = "ADMIN_ACCOUNT_REPLAY_KEY=uc18-test-only")
 class PhanQuyenApiTests extends BaoMatInMemorySupport {
 
     @Autowired private RequestMappingHandlerMapping requestMappingHandlerMapping;
@@ -52,7 +49,6 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
         DUYET_BAO_CAO("POST /api/moderation/reports/{reportId}/decision", KIEM_DUYET_VIEN),
         DE_XUAT_KHOA("POST /api/moderation/lock-requests", KIEM_DUYET_VIEN),
         TAI_KHOAN("GET /api/admin/accounts", QUAN_TRI_VIEN),
-        TAO_TAI_KHOAN("POST /api/admin/accounts", QUAN_TRI_VIEN),
         SUA_TAI_KHOAN("PATCH /api/admin/accounts/{accountId}", QUAN_TRI_VIEN),
         MO_KHOA("POST /api/admin/accounts/{accountId}/unlock", QUAN_TRI_VIEN),
         PHIEU_KHOA("GET /api/admin/lock-requests", QUAN_TRI_VIEN),
@@ -128,12 +124,6 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
                 yield ghiJson(post(api.url, bc.id()), raw, bc.quyetDinh("bac_bo")).header(HttpHeaders.IF_MATCH, "\"0\"");
             }
             case DE_XUAT_KHOA -> ghiJson(post(api.url), raw, deXuatKhoa(taoPhien(VaiTroTaiKhoan.NGUOI_DUNG), 3));
-            case TAO_TAI_KHOAN -> {
-                Mockito.when(supabase.createManagedUser(Mockito.any(), Mockito.anyString(),
-                        Mockito.anyString(), Mockito.any())).thenReturn(UUID.randomUUID());
-                yield ghiJson(post(api.url), raw, Map.of("email", UUID.randomUUID() + "@example.test",
-                        "hoTen", "Thử quyền", "vaiTro", "kiem_duyet_vien", "matKhau", UUID.randomUUID().toString()));
-            }
             case SUA_TAI_KHOAN -> ghiJson(patch(api.url, nguoiDungMoi()), raw, Map.of("hoTen", "Tên mới"));
             case MO_KHOA -> {
                 UUID id = nguoiDungMoi();
@@ -154,10 +144,7 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
                     Map.of("quyetDinh", "da_tu_choi", "lyDo", "Chưa đủ căn cứ"));
             case CHI_TIET_TIN, DUYET_TIN, ANH_TRONG_BAO_CAO, CHI_TIET_DOI_SOAT, XUAT_DOI_SOAT -> throw new AssertionError(api);
         };
-        int thanhCong = switch (api) {
-            case TAO_TAI_KHOAN, DE_XUAT_KHOA, DIEU_CHINH_VI, CHAY_DOI_SOAT -> 201;
-            default -> 200;
-        };
+        int thanhCong = api == Api.DE_XUAT_KHOA || api == Api.DIEU_CHINH_VI || api == Api.CHAY_DOI_SOAT ? 201 : 200;
         kiemTraQuyen(request, nguoi, api.choPhep, thanhCong);
     }
 

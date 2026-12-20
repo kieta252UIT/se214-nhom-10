@@ -21,15 +21,6 @@ java -Duser.timezone=UTC -jar target/backend-0.0.1-SNAPSHOT.jar
 
 Maven, test JVM và `spring-boot:run` đã đặt UTC. Tháng hạn mức nghiệp vụ vẫn tính bằng `Asia/Ho_Chi_Minh` tại Application. Frontend và `/api` truy cập qua HTTPS cùng nguồn theo [hướng dẫn proxy](../proxy/README.md).
 
-## Tạo tài khoản và phân quyền (UC-18)
-
-Tại **Quản lý tài khoản → Tạo tài khoản**, quản trị viên nhập email, họ tên, mật khẩu ban đầu, vai trò và số điện thoại nếu có. Người nhận phải xác minh email trước khi đăng nhập. Nếu email không đến, người nhận có thể yêu cầu gửi lại ở trang xác minh.
-
-- Chạy Flyway đến **V20**, sau đó chạy lại [script cấp quyền runtime](scripts/database/cap-quyen-runtime.sql) bằng chủ schema. View `se214.yeu_cau_tao_tai_khoan_mo` giới hạn quyền ghi vào các yêu cầu tạo tài khoản chưa hoàn tất.
-- Backend cần `SUPABASE_URL` và `SUPABASE_SERVICE_ROLE_KEY` cho Supabase Admin API. Chỉ đặt các khóa bí mật ở máy chủ. Có thể đặt biến môi trường `ADMIN_ACCOUNT_REPLAY_KEY` riêng để tạo HMAC cho yêu cầu. Khi thiếu biến này, backend dùng khóa service role với tiền tố riêng cho UC-18. Giữ khóa ổn định giữa các máy chủ và trong thời gian thử lại.
-- `POST /api/admin/accounts` yêu cầu phiên admin, CSRF và `Idempotency-Key`. JSON chỉ nhận `email`, `hoTen`, `soDienThoai` (tùy chọn), `matKhau` và `vaiTro` (`nguoi_dung`, `kiem_duyet_vien`, `quan_tri_vien`). Đăng ký công khai vẫn chỉ tạo người dùng.
-- Khi nhận HTTP 201, hồ sơ, ví 0 đồng và nhật ký kiểm toán đã được lưu. Header `X-Verification-Resend-Needed: true` báo lần gửi email thất bại. Khi mất kết nối, thử lại sau 30 giây với cùng mã và cùng dữ liệu. Nếu quản trị viên mất quyền trong lúc tạo, backend đánh dấu danh tính Auth chưa có hồ sơ để thu hồi và thử lại mỗi phút khi cần.
-
 ## Kiểm thử
 
 Chuẩn bị PostgreSQL thử riêng với tên database kết thúc `_test`, cấu hình `DB_TEST_URL`, `DB_TEST_USERNAME`, `DB_TEST_PASSWORD`, `ALLOW_TEST_SCHEMA_RESET=true` rồi chạy:

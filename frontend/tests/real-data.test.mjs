@@ -3,35 +3,6 @@ import test from "node:test";
 import { createServer } from "vite";
 import { availableBoostPackages } from "../src/utils/boostQuote.ts";
 
-test("UC-18 chỉ gửi thông tin được phép, giữ mã ý định và chuyển cảnh báo gửi lại email", async () => {
-  const vite = await createServer({
-    server: { middlewareMode: true, hmr: false, watch: null },
-    optimizeDeps: { noDiscovery: true, include: [] },
-    appType: "custom",
-  });
-  try {
-    const { default: api, setCsrfToken } = await vite.ssrLoadModule("/src/services/api.ts");
-    const { taoTaiKhoan } = await vite.ssrLoadModule("/src/services/adminService.ts");
-    const key = crypto.randomUUID();
-    const profile = { hoTen: "Bảo", email: "bao@example.test", vaiTro: "kiem_duyet_vien" };
-    const body = { ...profile, matKhau: crypto.randomUUID() };
-    const account = { ...profile, id: crypto.randomUUID(), emailDaXacMinh: false };
-    setCsrfToken("test-csrf");
-    api.defaults.adapter = async config => {
-      assert.equal(config.method, "post");
-      assert.equal(config.url, "/admin/accounts");
-      assert.equal(config.headers.get("Idempotency-Key"), key);
-      assert.equal(config.headers.get("X-CSRF-Token"), "test-csrf");
-      assert.deepEqual(JSON.parse(config.data), body);
-      return { status: 201, headers: { "x-verification-resend-needed": "true" }, config, data: account };
-    };
-    const result = await taoTaiKhoan({ ...body, emailDaXacMinh: true, confirm: body.matKhau }, key);
-    assert.deepEqual(result, { account, resendNeeded: true });
-  } finally {
-    await vite.close();
-  }
-});
-
 const pkg = { maGoi: "G7", tenGoi: "Gói tuần", giaVnd: 73000, thoiLuongNgay: 7 };
 const quote = { tinId: "a", duDieuKienMua: true, soDuHienTaiVnd: 0, cacGoiHoTro: [pkg] };
 

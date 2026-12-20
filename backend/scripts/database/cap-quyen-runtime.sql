@@ -70,10 +70,6 @@ GRANT SELECT, INSERT ON
     se214.nhat_ky_kiem_toan
 TO se214_runtime;
 
--- V20: Chi xu ly yeu cau tao tai khoan con mo. Khong mo UPDATE/DELETE tren bang lich su.
-GRANT SELECT, DELETE, UPDATE (trang_thai_xu_ly, lease_id, lease_den_luc, provider_user_id, ket_qua_json)
-    ON se214.yeu_cau_tao_tai_khoan_mo TO se214_runtime;
-
 -- Module goi y va job lease (Task S2-04, S2-10).
 GRANT SELECT, INSERT, UPDATE, DELETE ON se214.diem_goi_y TO se214_runtime;
 GRANT SELECT, INSERT ON se214.lich_su_xem TO se214_runtime;

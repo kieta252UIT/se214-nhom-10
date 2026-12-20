@@ -11,12 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.realestates.backend.admin.application.QuanTriTaiKhoanService;
-import com.realestates.backend.admin.application.TaoTaiKhoanService;
-import com.realestates.backend.admin.infrastructure.InMemoryYDinhTaoTaiKhoanRepository;
-import com.realestates.backend.auth.application.SupabaseAuthPort;
-import com.realestates.backend.auth.infrastructure.SupabaseAuthProperties;
-import com.realestates.backend.wallet.infrastructure.InMemoryViDienTuRepository;
-import org.mockito.Mockito;
 import com.realestates.backend.admin.application.YeuCauKhoaService;
 import com.realestates.backend.admin.controller.KdvYeuCauKhoaController;
 import com.realestates.backend.admin.controller.QuanTriPayloadReader;
@@ -81,7 +75,6 @@ class QuanTriApiTests {
     private CurrentPermissionAndCsrfService permissionAndCsrfService;
     private InMemoryQuanTriTaiKhoanRepository quanTriRepository;
     private MockMvc mockMvc;
-    private SupabaseAuthPort provider;
 
     @BeforeEach
     void setUp() {
@@ -98,12 +91,8 @@ class QuanTriApiTests {
                 new QuanTriTaiKhoanService(permissionAndCsrfService, quanTriRepository, taiKhoanRepository, clock);
         YeuCauKhoaService yeuCauKhoaService = new YeuCauKhoaService(permissionAndCsrfService, quanTriRepository, clock);
         QuanTriPayloadReader reader = new QuanTriPayloadReader(new ObjectMapper());
-        provider = Mockito.mock(SupabaseAuthPort.class);
-        var createService = new TaoTaiKhoanService(permissionAndCsrfService, new InMemoryYDinhTaoTaiKhoanRepository(),
-                taiKhoanRepository, quanTriRepository, new InMemoryViDienTuRepository(), provider,
-                new SupabaseAuthProperties(), UUID.randomUUID().toString());
         mockMvc = MockMvcBuilders.standaloneSetup(
-                        new QuanTriTaiKhoanController(taiKhoanService, createService, cookieConfig, reader),
+                        new QuanTriTaiKhoanController(taiKhoanService, cookieConfig, reader),
                         new QuanTriYeuCauKhoaController(yeuCauKhoaService, cookieConfig, reader),
                         new KdvYeuCauKhoaController(yeuCauKhoaService, cookieConfig, reader)
                 )
@@ -116,73 +105,6 @@ class QuanTriApiTests {
                 .addFilters(new CsrfAndOriginProtectionFilter(permissionAndCsrfService, cookieConfig))
                 .alwaysDo(com.realestates.backend.contract.P5HttpEvidence::record)
                 .build();
-    }
-
-    @Test
-    void taoTaiKhoanKiemQuyenVaKiemTraDauVaoTruocKhiGoiAuth() throws Exception {
-        String url = "/api/admin/accounts";
-        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
-        for (var role : List.of(VaiTroTaiKhoan.KIEM_DUYET_VIEN, VaiTroTaiKhoan.NGUOI_DUNG)) {
-            mockMvc.perform(ghiTho(post(url), tao(role, TrangThaiTaiKhoan.HOAT_DONG), "invalid", "{"))
-                    .andExpect(status().isForbidden());
-        }
-        mockMvc.perform(post(url).cookie(phien(admin)).contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(ghiTho(post(url), admin, "no-body", "null")).andExpect(status().isBadRequest());
-        Map<String, Object> data = new java.util.HashMap<>(Map.of("email", "test@example.test",
-                "matKhau", "short", "hoTen", "Hồ Tâm", "vaiTro", "nguoi_dung"));
-        mockMvc.perform(ghi(post(url), admin, "short", data)).andExpect(status().isBadRequest());
-        data.put("matKhau", UUID.randomUUID().toString());
-        mockMvc.perform(ghi(post(url), admin, null, data)).andExpect(status().isBadRequest());
-        data.put("vaiTro", "ADMIN");
-        mockMvc.perform(ghi(post(url), admin, "role", data)).andExpect(status().isBadRequest());
-        data.put("vaiTro", "nguoi_dung");
-        data.put("emailDaXacMinh", true);
-        mockMvc.perform(ghi(post(url), admin, "extra", data)).andExpect(status().isBadRequest());
-        Mockito.verifyNoInteractions(provider);
-    }
-
-    @Test
-    void taoVaPhanQuyenKhongLoMatKhauVaChiGuiEmailMotLan() throws Exception {
-        String url = "/api/admin/accounts";
-        Fixture admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
-        Mockito.when(provider.createManagedUser(Mockito.any(), Mockito.anyString(), Mockito.anyString(), Mockito.any()))
-                .thenAnswer(invocation -> UUID.randomUUID());
-        for (var role : VaiTroTaiKhoan.values()) {
-            String email = role.getGiaTri() + "@example.test";
-            Map<String, Object> data = new java.util.HashMap<>(Map.of("email", email.toUpperCase(java.util.Locale.ROOT),
-                    "matKhau", UUID.randomUUID().toString(), "hoTen", " Hồ Tâm ", "vaiTro", role.getGiaTri()));
-            for (int i = 0; i < 2; i++) {
-                mockMvc.perform(ghi(post(url), admin, email, data))
-                        .andExpect(status().isCreated()).andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
-                        .andExpect(jsonPath("$.email").value(email)).andExpect(jsonPath("$.hoTen").value("Hồ Tâm"))
-                        .andExpect(jsonPath("$.vaiTro").value(role.getGiaTri()))
-                        .andExpect(jsonPath("$.emailDaXacMinh").value(false))
-                        .andExpect(jsonPath("$.matKhau").doesNotExist())
-                        .andExpect(jsonPath("$.supabaseAuthUserId").doesNotExist());
-            }
-            Mockito.verify(provider).sendSignupVerificationEmail(email);
-            mockMvc.perform(ghi(post(url), admin, "other-" + email, data)).andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.maLoi").value("EMAIL_DA_TON_TAI"));
-            data.put("matKhau", UUID.randomUUID().toString());
-            mockMvc.perform(ghi(post(url), admin, email, data)).andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.maLoi").value("XUNG_DOT_MA_Y_DINH"));
-        }
-    }
-
-    @Test
-    void taoThanhCongNhungGuiEmailBiGioiHanVanTraVeTaiKhoan() throws Exception {
-        var admin = tao(VaiTroTaiKhoan.QUAN_TRI_VIEN, TrangThaiTaiKhoan.HOAT_DONG);
-        String email = "mail-limited@example.test";
-        Mockito.when(provider.createManagedUser(Mockito.any(), Mockito.anyString(), Mockito.anyString(), Mockito.any()))
-                .thenReturn(UUID.randomUUID());
-        Mockito.doThrow(new com.realestates.backend.auth.exception.AuthRateLimitExceededException())
-                .when(provider).sendSignupVerificationEmail(email);
-        mockMvc.perform(ghi(post("/api/admin/accounts"), admin, "mail", Map.of("email", email,
-                        "matKhau", UUID.randomUUID().toString(), "hoTen", "Hồ Tâm", "vaiTro", "nguoi_dung")))
-                .andExpect(status().isCreated()).andExpect(header().string("X-Verification-Resend-Needed", "true"))
-                .andExpect(jsonPath("$.emailDaXacMinh").value(false));
-        assertThat(taiKhoanRepository.existsByEmail(email)).isTrue();
     }
 
     // ================================================================== UC-15/16

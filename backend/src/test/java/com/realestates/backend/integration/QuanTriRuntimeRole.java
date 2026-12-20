@@ -41,10 +41,6 @@ final class QuanTriRuntimeRole {
         quanTri.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON se214.anh_tin, se214.anh_bang_chung, se214.anh_khieu_nai TO se214_runtime");
         quanTri.execute("GRANT SELECT, INSERT, DELETE ON se214.yeu_thich_tin TO se214_runtime");
         quanTri.execute("""
-                GRANT SELECT, DELETE, UPDATE (trang_thai_xu_ly, lease_id, lease_den_luc, provider_user_id, ket_qua_json)
-                    ON se214.yeu_cau_tao_tai_khoan_mo TO se214_runtime
-                """);
-        quanTri.execute("""
                 GRANT SELECT, INSERT ON
                     se214.su_kien_goi, se214.su_kien_vi_pham, se214.giao_dich_vi, se214.lan_mua_goi,
                     se214.yeu_cau_ghi, se214.nhat_ky_kiem_toan, se214.boi_hoan_dieu_chinh_vi, se214.sai_lech_doi_soat

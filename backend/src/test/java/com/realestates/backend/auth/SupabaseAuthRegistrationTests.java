@@ -107,40 +107,6 @@ class SupabaseAuthRegistrationTests {
     private AuthRegistrationController authRegistrationController;
     private AuthExceptionHandler authExceptionHandler;
 
-    @Test
-    void chiKhoiPhucTaiKhoanQuanTriTheoAppMetadataKhongTinUserMetadata() {
-        UUID intent = UUID.randomUUID();
-        UUID id = UUID.randomUUID();
-        var profile = new AuthRegistrationService.HoSoDangKy("uc18@example.test", "Hồ Tâm", null);
-        var props = new SupabaseAuthProperties();
-        props.setUrl("https://auth.example.test");
-        props.setServiceRoleKey("test-service-role-key");
-        ClientHttpRequestFactory factory = (uri, method) -> new MockClientHttpRequest(method, uri) {
-            @Override
-            protected org.springframework.http.client.ClientHttpResponse executeInternal() {
-                assertThat(uri.getPath()).isEqualTo("/auth/v1/admin/users");
-                boolean create = method == org.springframework.http.HttpMethod.POST;
-                if (create) {
-                    assertThat(getBodyAsString(StandardCharsets.UTF_8))
-                            .contains("\"email_confirm\":false", "\"app_metadata\"", "\"app_intent_id\"",
-                                    "\"vai_tro\":\"kiem_duyet_vien\"");
-                }
-                String json = create ? "{}" : """
-                        {"users":[{"id":"%s","email":"uc18@example.test","app_metadata":{"app_intent_id":"%s"}}]}
-                        """.formatted(id, intent);
-                var response = new MockClientHttpResponse(json.getBytes(StandardCharsets.UTF_8),
-                        create ? HttpStatus.CONFLICT : HttpStatus.OK);
-                response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-                return response;
-            }
-        };
-        var adapter = new SupabaseAuthRestClientAdapter(props, RestClient.builder().requestFactory(factory).build());
-        String password = UUID.randomUUID().toString();
-        assertThat(adapter.createManagedUser(profile, password, "kiem_duyet_vien", intent)).isEqualTo(id);
-        assertThatThrownBy(() -> adapter.createManagedUser(profile, password, "kiem_duyet_vien", UUID.randomUUID()))
-                .isInstanceOf(EmailAlreadyExistsException.class);
-    }
-
     @BeforeEach
     void setUp() {
         this.taiKhoanRepository = new InMemoryTaiKhoanRepository();

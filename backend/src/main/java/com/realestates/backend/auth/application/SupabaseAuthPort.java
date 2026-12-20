@@ -17,17 +17,6 @@ public interface SupabaseAuthPort {
             String normalizedSoDienThoai
     );
 
-    /** Tạo qua Admin API hoặc nhận lại đúng user của ý định này khi phản hồi trước bị mất. */
-    default UUID createManagedUser(AuthRegistrationService.HoSoDangKy profile, String password,
-                                   String role, UUID intentId) {
-        throw new UnsupportedOperationException("Chưa cấu hình Supabase Admin API");
-    }
-
-    /** Chỉ báo thành công nếu user đã bị xóa hoặc không còn tồn tại. */
-    default boolean removeManagedUser(UUID providerId) {
-        return false;
-    }
-
     /**
      * Kích hoạt gửi email xác minh đăng ký (type = signup) qua Supabase Auth.
      */

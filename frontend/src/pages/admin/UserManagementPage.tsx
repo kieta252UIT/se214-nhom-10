@@ -1,6 +1,5 @@
 import { useSearchParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
-import { TaoTaiKhoanModal } from "@/components/admin/TaoTaiKhoanModal";
 import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import { toast } from "@/stores/useToastStore";
 import { listPendingWalletAdjustIntents } from "@/utils/adminWalletAdjustIntent";
@@ -138,8 +137,6 @@ export function UserManagementPage() {
   const [requestsTotal, setRequestsTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-
-  const [creating, setCreating] = useState(false);
 
   // Modal sửa hồ sơ / vai trò
   const [editingAccount, setEditingAccount] = useState<TaiKhoanQuanTri | null>(null);
@@ -404,35 +401,10 @@ export function UserManagementPage() {
         <div className="staff-page-title-group">
           <h1>Quản lý Tài khoản & Phân quyền</h1>
           <p>
-            Tạo tài khoản, phân quyền và xử lý đề xuất khóa từ kiểm duyệt viên.
+            Tra cứu danh sách tài khoản, cập nhật hồ sơ và vai trò, xử lý phiếu đề xuất khóa từ Kiểm duyệt viên và mở khóa tài khoản.
           </p>
         </div>
-        <button type="button" className="staff-btn staff-btn-primary" onClick={() => setCreating(true)}>
-          <span aria-hidden="true">＋</span> Tạo tài khoản
-        </button>
       </div>
-
-      {creating && userId && (
-        <TaoTaiKhoanModal
-          userId={userId}
-          onClose={() => setCreating(false)}
-          onCreated={(account, resendNeeded) => {
-            setCreating(false);
-            changeTab("ALL");
-            setRoleFilter("ALL");
-            setStatusFilter("ALL");
-            const keyword = account.email.slice(0, 100);
-            setSearchInput(keyword);
-            setSearchQuery(keyword);
-            reload();
-            if (resendNeeded) {
-              toast.warning("Tài khoản đã được tạo. Chủ tài khoản cần yêu cầu gửi lại email tại trang xác minh.", "Chưa gửi được email");
-            } else {
-              toast.success(`Đã tạo tài khoản ${account.email}. Chủ tài khoản cần xác minh email trước khi đăng nhập.`);
-            }
-          }}
-        />
-      )}
 
       <div
         style={{
@@ -445,7 +417,8 @@ export function UserManagementPage() {
           marginBottom: "1rem",
         }}
       >
-        Tài khoản chỉ bị khóa thông qua việc chấp thuận phiếu đề xuất khóa của Kiểm duyệt viên.
+        Tài khoản chỉ bị khóa thông qua việc chấp thuận phiếu đề xuất khóa của Kiểm duyệt viên. Chức năng tạo tài khoản
+        chưa khả dụng trong sprint này.
       </div>
 
       <div className="staff-subtabs">

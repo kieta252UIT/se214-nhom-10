@@ -7,7 +7,6 @@ import type {
   MoKhoaTaiKhoanBody,
   QuyetDinhYeuCauKhoaBody,
   TaiKhoanQuanTri,
-  TaoTaiKhoanBody,
   TrangKetQua,
   YeuCauKhoaTaiKhoan,
 } from "@/types/admin";
@@ -26,19 +25,6 @@ export async function layDanhSachTaiKhoan(
     params,
   });
   return response.data;
-}
-
-export async function taoTaiKhoan(body: TaoTaiKhoanBody, key: string) {
-  const { email, hoTen, soDienThoai, vaiTro, matKhau } = body;
-  const response = await api.post<TaiKhoanQuanTri>(
-    "/admin/accounts",
-    { email, hoTen, soDienThoai, vaiTro, matKhau },
-    { headers: { "Idempotency-Key": key } }
-  );
-  return {
-    account: response.data,
-    resendNeeded: response.headers["x-verification-resend-needed"] === "true",
-  };
 }
 
 export async function capNhatTaiKhoan(

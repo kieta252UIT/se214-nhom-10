@@ -1,7 +1,6 @@
 package com.realestates.backend.admin.controller;
 
 import com.realestates.backend.admin.application.QuanTriTaiKhoanService;
-import com.realestates.backend.admin.application.TaoTaiKhoanService;
 import com.realestates.backend.admin.dto.TaiKhoanQuanTri;
 import com.realestates.backend.admin.dto.TrangTaiKhoanQuanTri;
 import com.realestates.backend.auth.controller.AuthCsrfAndMeController;
@@ -31,18 +30,15 @@ public class QuanTriTaiKhoanController {
     private static final String HEADER_IDEMPOTENCY_KEY = "Idempotency-Key";
 
     private final QuanTriTaiKhoanService service;
-    private final TaoTaiKhoanService taoTaiKhoanService;
     private final AuthSessionCookieConfig cookieConfig;
     private final QuanTriPayloadReader payloadReader;
 
     public QuanTriTaiKhoanController(
             QuanTriTaiKhoanService service,
-            TaoTaiKhoanService taoTaiKhoanService,
             AuthSessionCookieConfig cookieConfig,
             QuanTriPayloadReader payloadReader
     ) {
         this.service = Objects.requireNonNull(service);
-        this.taoTaiKhoanService = taoTaiKhoanService;
         this.cookieConfig = Objects.requireNonNull(cookieConfig);
         this.payloadReader = Objects.requireNonNull(payloadReader);
     }
@@ -60,19 +56,6 @@ public class QuanTriTaiKhoanController {
                 cookie(request), tuKhoa, vaiTro, trangThai, trang, kichThuoc
         );
         return ok(ketQua);
-    }
-
-    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<TaiKhoanQuanTri> tao(
-            HttpServletRequest request,
-            @RequestHeader(value = HEADER_IDEMPOTENCY_KEY, required = false) String idempotencyKey,
-            @RequestBody(required = false) byte[] rawPayload
-    ) {
-        var ketQua = taoTaiKhoanService.tao(cookie(request), idempotencyKey, () -> payloadReader.doc(request, rawPayload));
-        return ResponseEntity.status(201).cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.VARY, HttpHeaders.COOKIE)
-                .header("X-Verification-Resend-Needed", Boolean.toString(ketQua.canGuiLaiEmail()))
-                .body(ketQua.taiKhoan());
     }
 
     @PatchMapping(
