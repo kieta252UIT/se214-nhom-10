@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
+import { ListingMap } from "@/components/property/ListingMap";
 import { ReportListingModal } from "@/components/property/ReportListingModal";
 import { searchService } from "@/services/searchService";
 import { favoriteService } from "@/services/favoriteService";
@@ -299,7 +300,11 @@ export function PropertyDetailPage() {
   const activeImage = images[activeImageIdx] || images[0];
   const latNum = Number(noiDung.viDo);
   const lngNum = Number(noiDung.kinhDo);
-  const googleMapsUrl = `https://www.google.com/maps?q=${latNum},${lngNum}`;
+  const hasLocation = String(noiDung.viDo ?? "").trim() !== "" && String(noiDung.kinhDo ?? "").trim() !== "" &&
+    Math.abs(latNum) <= 90 && Math.abs(lngNum) <= 180;
+  const googleMapsUrl = hasLocation
+    ? `https://www.google.com/maps?q=${latNum},${lngNum}`
+    : `https://www.google.com/maps?q=${encodeURIComponent(noiDung.diaChi + ", " + noiDung.khuVuc)}`;
   const ownerName = lienHe?.hoTen?.trim() || "Chủ sở hữu bất động sản";
   const ownerPhone = lienHe?.soDienThoai?.trim() || null;
   const ownerInitial = ownerName.charAt(0).toUpperCase();
@@ -542,7 +547,7 @@ export function PropertyDetailPage() {
                   Vị trí trên bản đồ
                 </h2>
                 <span style={{ color: "#687e74", fontSize: "12.5px" }}>
-                  Tọa độ GPS: {noiDung.viDo}, {noiDung.kinhDo}
+                  {hasLocation ? `Tọa độ GPS: ${noiDung.viDo}, ${noiDung.kinhDo}` : "Tin chưa có tọa độ hợp lệ."}
                 </span>
               </div>
               <a
@@ -554,6 +559,7 @@ export function PropertyDetailPage() {
                 Mở trên Google Maps ↗
               </a>
             </div>
+            {hasLocation && <ListingMap key={listing.id} lat={latNum} lng={lngNum} />}
           </section>
         </div>
 

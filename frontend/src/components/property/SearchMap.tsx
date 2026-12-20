@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { getLeaflet, loadLeaflet } from "@/lib/leaflet";
+import { loadLeaflet, streetTiles } from "@/lib/leaflet";
 import type { PropertyItem } from "./PropertyCard";
 
 export function SearchMap({ items }: { items: PropertyItem[] }) {
@@ -21,15 +21,11 @@ export function SearchMap({ items }: { items: PropertyItem[] }) {
     }
 
     setMessage("Đang tải bản đồ…");
-    loadLeaflet().then(() => {
+    loadLeaflet().then((L) => {
       if (cancelled || !container.current) return;
-      const L = getLeaflet();
       const map = L.map(container.current, { scrollWheelZoom: false });
       dispose = () => map.remove();
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      }).addTo(map);
+      streetTiles(L).addTo(map);
       for (const { item, coords } of points) {
         const price = document.createElement("span");
         price.textContent = item.price;

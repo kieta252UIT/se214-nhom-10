@@ -1,31 +1,18 @@
-// Dùng chung cho form đăng tin và bản đồ tìm kiếm. Chỉ tải khi mở bản đồ.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const getLeaflet = () => (window as any).L;
+// Vite tách Leaflet và CSS thành gói riêng, chỉ tải khi cần hiển thị bản đồ.
+type Leaflet = typeof import("leaflet");
+let leaflet: Leaflet | undefined;
 
-let loading: Promise<void> | undefined;
+export const getLeaflet = () => leaflet;
 
-export function loadLeaflet(): Promise<void> {
-  if (getLeaflet()) return Promise.resolve();
-  if (!loading) {
-    loading = new Promise<void>((resolve, reject) => {
-      const css = document.createElement("link");
-      css.rel = "stylesheet";
-      css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-      css.crossOrigin = "";
-      const js = document.createElement("script");
-      js.id = "leaflet-js";
-      js.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-      js.crossOrigin = "";
-      js.onload = () => resolve();
-      js.onerror = () => {
-        js.remove();
-        css.remove();
-        loading = undefined;
-        reject(new Error("Không tải được bản đồ."));
-      };
-      document.head.prepend(css);
-      document.head.appendChild(js);
-    });
-  }
-  return loading;
+export async function loadLeaflet(): Promise<Leaflet> {
+  const [module] = await Promise.all([import("leaflet"), import("leaflet/dist/leaflet.css")]);
+  leaflet = module.default;
+  return leaflet;
+}
+
+export function streetTiles(L: Leaflet) {
+  return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  });
 }
