@@ -349,7 +349,7 @@ export function ReconciliationPage() {
           </div>
         </div>
 
-        <div className="staff-table-wrap">
+        <div className="staff-table-wrap" data-motion-panel={boLoc}>
           <table className="staff-table">
             <thead>
               <tr>

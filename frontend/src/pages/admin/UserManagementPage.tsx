@@ -566,7 +566,7 @@ export function UserManagementPage() {
           <div style={{ color: "#64748b", padding: "0.75rem 1rem", fontSize: "0.85rem" }}>Đang tải dữ liệu...</div>
         )}
 
-        <div className="staff-table-wrap">
+        <div className="staff-table-wrap" data-motion-panel={tab}>
           {tab === "PROPOSED_LOCK" ? (
             <table className="staff-table">
               <thead>

@@ -748,7 +748,7 @@ export function WalletPage() {
               onHistoryMutated={handleDepositHistoryMutated}
             />
           ) : (
-            <>
+            <div className="wp-boost-panel">
               <h2>Đăng ký / Cộng dồn Gói Đẩy Tin</h2>
 
               {listingsError ? (
@@ -954,7 +954,7 @@ export function WalletPage() {
                   )}
                 </>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>

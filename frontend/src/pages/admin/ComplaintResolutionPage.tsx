@@ -584,7 +584,7 @@ export function ComplaintResolutionPage() {
             </div>
           )}
 
-          <div className="staff-table-wrap">
+          <div className="staff-table-wrap" data-motion-panel={filterStatus}>
             <table className="staff-table">
               <thead>
                 <tr>

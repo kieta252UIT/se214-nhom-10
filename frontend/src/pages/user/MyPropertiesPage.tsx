@@ -663,7 +663,7 @@ export function MyPropertiesPage() {
           })}
         </div>
 
-        <div className="mp-listings" role="tabpanel">
+        <div className="mp-listings" role="tabpanel" data-motion-panel={activeFilter}>
           {visibleListings.length > 0 ? (
             visibleListings.map((listing) => (
               <ListingCard

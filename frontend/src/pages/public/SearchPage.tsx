@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { selectSearchSuggestions } from "@/utils/searchSuggestions";
 import { SearchMap } from "@/components/property/SearchMap";
 import { recommendationService } from "@/services/recommendationService";
 import { formatGiaGocVaDonVi, formatDienTichM2, formatLoaiGiaoDichLabel } from "@/utils/priceFormatter";
@@ -358,7 +359,7 @@ function normalizeVietnamese(text: string): string {
 export function SearchPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, isLoading: checkingSession } = useAuth();
 
   const initialQueryFromUrl = useMemo<SearchQuery>(
     () => ({
@@ -784,29 +785,43 @@ export function SearchPage() {
   };
 
   const mapMarkers = useMemo(() => [...apiSponsored, ...apiRegular], [apiSponsored, apiRegular]);
-  const [suggestions, setSuggestions] = useState<PropertyItem[]>([]);
+  const [recommendations, setRecommendations] = useState<PropertyItem[]>([]);
+  const [suggestionState, setSuggestionState] = useState<"loading" | "ready" | "error">("loading");
+  const [suggestionRetry, setSuggestionRetry] = useState(0);
   useEffect(() => {
-    let active = true;
-    setSuggestions([]);
-    recommendationService.layDanhSachGoiY({ limit: 3 }).then(({ goiYTuNhien }) => {
-      if (!active) return;
-      setSuggestions(goiYTuNhien.map(item => ({
-        id: item.tinId,
-        title: item.tieuDe,
-        price: formatGiaGocVaDonVi(String(item.giaGoc), item.donViGia),
-        priceValue: Number(item.giaGoc),
-        size: formatDienTichM2(String(item.dienTichM2)),
-        place: item.khuVuc,
-        transaction: formatLoaiGiaoDichLabel(item.loaiGiaoDich),
-        type: recommendationService.mapLoaiBdsLabel(item.loaiBds),
-        image: recommendationService.resolveImageUrl(item.anhDaiDienId),
-        postedAt: item.ngayDang,
-      })));
-    }).catch(() => {
-      if (active) setSuggestions([]);
-    });
-    return () => { active = false; };
-  }, [user?.id]);
+    if (checkingSession) return;
+    const controller = new AbortController();
+    setSuggestionState("loading");
+    setRecommendations([]);
+    recommendationService.layDanhSachGoiY({ limit: 12 }, controller.signal)
+      .then(({ goiYTuNhien }) => {
+        if (controller.signal.aborted) return;
+        setRecommendations(goiYTuNhien.filter(item => !item.duocTaiTro).map(item => ({
+          id: item.tinId,
+          title: item.tieuDe,
+          price: formatGiaGocVaDonVi(String(item.giaGoc), item.donViGia),
+          priceValue: Number(item.giaGoc),
+          size: formatDienTichM2(String(item.dienTichM2)),
+          place: item.khuVuc,
+          transaction: formatLoaiGiaoDichLabel(item.loaiGiaoDich),
+          type: recommendationService.mapLoaiBdsLabel(item.loaiBds),
+          image: recommendationService.resolveImageUrl(item.anhDaiDienId),
+          postedAt: item.ngayDang,
+        })));
+        setSuggestionState("ready");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSuggestionState("error");
+      });
+    return () => controller.abort();
+  }, [checkingSession, user?.id, suggestionRetry]);
+
+  const { items: suggestions, fromResults } = selectSearchSuggestions(
+    checkingSession ? [] : recommendations,
+    isLoading || apiError ? [] : apiRegular,
+    apiSponsored,
+  );
+  const loadingSuggestions = checkingSession || suggestionState === "loading" || (fromResults && isLoading);
 
   return (
     <div className="sp-content">
@@ -1366,6 +1381,7 @@ export function SearchPage() {
             </div>
           ) : visibleProperties.length > 0 ? (
             <div
+              data-motion-panel={layout}
               className={`sp-property-grid ${
                 layout === "list" ? "sp-property-list" : ""
               }`}
@@ -1440,26 +1456,36 @@ export function SearchPage() {
         </section>
       </div>
 
-      {/* Mục Gợi ý cho bạn (chỉ hiển thị từ dữ liệu thật nếu có) */}
-      {suggestions.length > 0 && (
-        <section className="sp-recommendations">
-          <p className="sp-eyebrow">Gợi ý cho bạn</p>
-          <h2>Có thể bạn sẽ thích</h2>
-          <p>Tin đăng được HomeFinder gợi ý cho bạn.</p>
+      <section className="sp-recommendations" aria-labelledby="suggestion-title" aria-busy={loadingSuggestions}>
+        <p className="sp-eyebrow">Khám phá thêm</p>
+        <h2 id="suggestion-title">Gợi ý dành cho bạn</h2>
+        <p role="status">
+          {loadingSuggestions
+            ? "Đang tải gợi ý…"
+            : suggestions.length
+              ? fromResults ? "Một số tin phù hợp với bộ lọc hiện tại." : "Các bất động sản có thể bạn quan tâm."
+              : suggestionState === "error" ? "Chưa tải được gợi ý." : "Chưa có tin phù hợp để gợi ý."}
+          {!loadingSuggestions && suggestionState === "error" && (
+            <button className="sp-retry-suggestions" type="button" onClick={() => setSuggestionRetry(n => n + 1)}>
+              Tải lại gợi ý
+            </button>
+          )}
+        </p>
+        {!loadingSuggestions && suggestions.length > 0 && (
           <div className="sp-recommendation-grid">
-            {suggestions.map((property) => (
+            {suggestions.map(property => (
               <PropertyCard
-                key={`suggested-${property.id}`}
+                key={property.id}
                 property={property}
-                tag="Gợi ý cho bạn"
+                tag={fromResults ? "Theo bộ lọc" : "Gợi ý cho bạn"}
                 isFavorite={favorites.includes(property.id)}
                 onToggleFavorite={toggleFavorite}
                 favoriteDisabled={dangTaiYeuThich || loiYeuThich}
               />
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   );
 }

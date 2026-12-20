@@ -1,3 +1,4 @@
+import { usePageMotion } from "@/hooks/usePageMotion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, NavLink, Link, useLocation } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
@@ -131,6 +132,7 @@ const routeTitles: Record<string, string> = {
 };
 
 export function AdminLayout() {
+  const workspace = usePageMotion();
   const { user, isAdmin } = useAuth();
   const location = useLocation();
   const [client] = useState(() => new QueryClient({
@@ -234,7 +236,7 @@ export function AdminLayout() {
       </aside>
 
       {/* Vùng làm việc chính */}
-      <div className="staff-workspace">
+      <div className="staff-workspace" ref={workspace}>
         <header className="staff-topbar">
           <div className="staff-topbar-left">
             <h2 className="staff-topbar-title">{pageTitle}</h2>

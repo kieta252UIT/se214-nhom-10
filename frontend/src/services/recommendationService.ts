@@ -12,9 +12,10 @@ export const recommendationService = {
    * Gọi API GET /api/recommendations lấy danh sách gợi ý bất động sản (Tự nhiên & Được tài trợ).
    * Tự động gửi cookie phiên HttpOnly (withCredentials: true).
    */
-  async layDanhSachGoiY(params?: GoiYQueryParams): Promise<GoiYResponse> {
+  async layDanhSachGoiY(params?: GoiYQueryParams, signal?: AbortSignal): Promise<GoiYResponse> {
     try {
       const response = await api.get<GoiYResponse>("/recommendations", {
+        signal,
         params: {
           viDo: params?.viDo,
           kinhDo: params?.kinhDo,
@@ -29,7 +30,7 @@ export const recommendationService = {
 
       return response.data;
     } catch (error) {
-      console.warn("Lỗi khi gọi API gợi ý GET /api/recommendations:", error);
+      if (!signal?.aborted) console.warn("Lỗi khi gọi API gợi ý GET /api/recommendations:", error);
       throw error;
     }
   },

@@ -1102,6 +1102,18 @@
   font-size: 13px;
 }
 
+.sp-retry-suggestions {
+  margin-left: .6rem;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: #08775f;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .sp-recommendation-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -1178,6 +1178,33 @@
   box-shadow: 0 1px 4px rgb(16 42 32 / 10%);
 }
 
+@media (min-width: 561px) and (prefers-reduced-motion: no-preference) {
+  @supports selector(:has(*)) {
+    .wp-mode-tabs {
+      position: relative;
+      isolation: isolate;
+    }
+
+    .wp-mode-tabs::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 4px auto 4px 4px;
+      width: calc(50% - 7px);
+      border-radius: 8px;
+      background: white;
+      box-shadow: 0 1px 4px rgb(16 42 32 / 10%);
+      transition: translate 350ms cubic-bezier(.2,.75,.25,1);
+    }
+
+    .wp-mode-tabs:has(.wp-mode-tab:last-child.active)::before {
+      translate: calc(100% + 6px) 0;
+    }
+
+    .wp-mode-tab.active { background: transparent; box-shadow: none; }
+  }
+}
+
 .wp-section-tabs {
   display: flex;
   flex-wrap: wrap;

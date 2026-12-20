@@ -300,7 +300,7 @@ export function ReportHandlingPage() {
             </div>
           </div>
 
-          <div className="staff-table-wrap">
+          <div className="staff-table-wrap" data-motion-panel={statusFilter}>
             {loadingList ? (
               <div style={{ padding: "1.25rem", color: "#64748b", fontSize: "0.9rem" }}>
                 Đang tải danh sách báo cáo...
