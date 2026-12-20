@@ -2,9 +2,26 @@
 
 Website đăng, kiểm duyệt và tìm tin bất động sản. Xem [kịch bản demo Sprint 3](docs/ban-giao/kich-ban-demo-sprint-3.md) và [quy trình sao lưu, khôi phục](docs/ban-giao/quy-trinh-khoi-phuc.md).
 
+## Chọn cách chạy
+
+Có hai cách. Cả hai đều chạy trên máy của bạn và dùng chung các bước 1–3, 5–7.
+
+| | Demo mô phỏng | Dịch vụ thật |
+|---|---|---|
+| Cần tài khoản bên ngoài | Không | Supabase, payOS (tùy chọn) |
+| Đăng nhập, email, ảnh | Supabase local chạy bằng Docker (bước 4A) | Dự án Supabase của bạn (bước 4B) |
+| Nạp ví | Cổng mô phỏng, không có tiền thật | payOS, chuyển khoản thật (bước 8) |
+| Email xác minh | Vào hộp thư thử trên máy | Gửi tới hộp thư thật |
+
+Chưa có tài khoản nào thì làm theo cột **Demo mô phỏng**; phần [Demo mô phỏng](#demo-mô-phỏng) liệt kê những gì chạy được. Đổi sang dịch vụ thật về sau chỉ cần đổi biến môi trường ở bước 5 và 8, không phải dựng lại cơ sở dữ liệu.
+
+Dù chọn cách nào, **dữ liệu ứng dụng (tài khoản, tin đăng, ví, vai trò) luôn nằm trong PostgreSQL trên máy bạn**. Supabase chỉ lo đăng nhập, gửi email và lưu ảnh.
+
 ## Dựng sạch trên Windows
 
-Bắt đầu tại thư mục vừa clone, trong PowerShell 5.1 trở lên. Mỗi khối lệnh bắt đầu ở gốc repo, trừ khi có chỉ dẫn khác. **Dừng nếu lệnh báo lỗi**. Dùng PostgreSQL riêng trên máy cho dữ liệu ứng dụng. Supabase local cung cấp Auth và Storage trên cụm khác.
+Bắt đầu tại thư mục vừa clone, trong PowerShell 5.1 trở lên. Mỗi khối lệnh bắt đầu ở gốc repo, trừ khi có chỉ dẫn khác. **Dừng nếu lệnh báo lỗi**.
+
+Trong lúc dựng bạn tự đặt **ba mật khẩu mới** cho cơ sở dữ liệu: quản trị `postgres` (bước 2), `se214_migrator` và `se214_runtime` (cuối bước 2). Không lấy chúng từ đâu cả, tự nghĩ ra rồi cất riêng, vì các bước sau hỏi lại. Lời nhắc nhập mật khẩu chỉ hiện ra **sau khi chạy lệnh**, và ký tự gõ vào không hiện trên màn hình.
 
 ### 1. Kiểm tra công cụ
 
@@ -31,7 +48,7 @@ Cả `javac` và Maven phải báo Java 21. Giữ cửa sổ này cho bước 2�
 
 ### 2. Tạo PostgreSQL 17 và hai role
 
-Chỉ chạy `docker run` lần đầu. Các ví dụ dùng DB `se214_demo` trên cổng `55432` và DB `se214_test` trên `55499`. Dùng tên và cổng còn trống, không dùng lại volume có dữ liệu. Nhập mật khẩu quản trị mới tại lời nhắc và cất riêng. Hàm dưới đây che ký tự lúc nhập.
+Chỉ chạy `docker run` lần đầu. Các ví dụ dùng DB `se214_demo` trên cổng `55432` và DB `se214_test` trên `55499`. Dùng tên và cổng còn trống, không dùng lại volume có dữ liệu. Dòng thứ tư hỏi mật khẩu quản trị: gõ một mật khẩu mới do bạn tự đặt rồi Enter. Hàm ở ba dòng đầu che ký tự lúc nhập.
 
 ```powershell
 function Read-Se214Secret([string]$Prompt) {
@@ -51,7 +68,7 @@ docker exec se214-pg psql -X -U postgres -d se214_demo -f /tmp/bootstrap-roles.s
 docker exec -it se214-pg psql -X -U postgres -d se214_demo
 ```
 
-Role mới là `NOLOGIN`. Trong **psql**, gõ lần lượt từng dòng, đặt hai mật khẩu riêng khi được hỏi. Dòng cuối quay về PowerShell.
+Role mới là `NOLOGIN`. Lệnh cuối mở **psql** (dấu nhắc đổi thành `se214_demo=#`). Gõ lần lượt từng dòng dưới đây; hai dòng `\password` mỗi dòng hỏi mật khẩu mới hai lần, đặt hai mật khẩu khác nhau. Dòng cuối quay về PowerShell.
 
 ```sql
 \password se214_migrator
@@ -63,7 +80,7 @@ ALTER ROLE se214_runtime LOGIN;
 
 ### 3. Chạy Flyway rồi cấp quyền runtime
 
-[Plugin Maven](backend/pom.xml) đọc `FLYWAY_DB_*`. Chạy bằng chủ schema, kiểm tra `flyway:info` không còn phiên bản chờ hoặc lỗi (hiện có V1–V16). Flyway quản lý schema `se214` và checksum trong `flyway_schema_history`. Hibernate chỉ kiểm tra cấu trúc.
+[Plugin Maven](backend/pom.xml) đọc `FLYWAY_DB_*`. Chạy bằng chủ schema, kiểm tra `flyway:info` không còn phiên bản chờ hoặc lỗi (hiện có V1–V19). Flyway quản lý schema `se214` và checksum trong `flyway_schema_history`. Hibernate chỉ kiểm tra cấu trúc.
 
 ```powershell
 $env:FLYWAY_DB_URL = 'jdbc:postgresql://127.0.0.1:55432/se214_demo'
@@ -85,16 +102,33 @@ Remove-Item Env:FLYWAY_DB_PASSWORD
 
 ### 4. Chuẩn bị Auth, email và ảnh
 
-Có thể bỏ qua bước này nếu chỉ kiểm tra máy chủ và tìm kiếm công khai. Để demo, dùng [CLI ở gốc](package.json) và [cấu hình Supabase local](supabase/config.toml). Không chạy migration ứng dụng trên Supabase của nhóm.
+Làm **một trong hai** mục 4A hoặc 4B. Bỏ qua cả hai thì chỉ xem được trang công khai: đăng ký và đăng nhập sẽ trả lỗi 503, vì ứng dụng không có chế độ đăng nhập giả.
+
+#### 4A. Supabase local (demo mô phỏng, không cần tài khoản)
+
+Dùng [CLI ở gốc](package.json) và [cấu hình Supabase local](supabase/config.toml). Lần đầu tải image mất vài phút.
 
 ```powershell
 npm.cmd ci
 npx.cmd supabase start
 ```
 
-- Chỉ xem kết quả CLI trên máy riêng. Nếu cần xem lại thông tin kết nối, dùng `npx.cmd supabase status`. Không chia sẻ đầu ra có khóa.
-- Vào Studio tại `http://127.0.0.1:54323` → Storage. Kiểm tra và tạo nếu thiếu **hai bucket private** khác nhau là `anh-tin` và `anh-bang-chung`. File cấu hình chỉ khai báo bucket đầu.
-- Mở hộp thư thử tại `http://127.0.0.1:54324`. Supabase local bật xác nhận email. Nếu thư mặc định chỉ có liên kết, mở liên kết trong thư rồi đăng nhập tại `/dang-nhap` để đồng bộ xác minh. Chỉ nhập OTP tại `/xac-minh-email` khi thư có mã 6 chữ số.
+- Lệnh in ra địa chỉ và các khóa của bộ Supabase trên máy. Xem lại bằng `npx.cmd supabase status`. Bước 5 cần `anon key` và `service_role key` trong đó.
+- Vào Studio tại `http://127.0.0.1:54323` → Storage. Kiểm tra và tạo nếu thiếu **hai bucket private** khác nhau là `anh-tin` và `anh-bang-chung`. File cấu hình chỉ khai báo bucket đầu. Script dữ liệu demo ở bước 7 cũng tự tạo hai bucket này.
+- Thư xác minh và thư quên mật khẩu không gửi ra ngoài. Mở hộp thư thử tại `http://127.0.0.1:54324` để đọc. Nếu thư chỉ có liên kết, mở liên kết trong thư rồi đăng nhập tại `/dang-nhap` để đồng bộ xác minh. Chỉ nhập OTP tại `/xac-minh-email` khi thư có mã 6 chữ số.
+
+#### 4B. Dự án Supabase của bạn (dịch vụ thật)
+
+Làm một lần trên dashboard của dự án tại [supabase.com](https://supabase.com/dashboard). Không chạy migration của ứng dụng lên Supabase: cơ sở dữ liệu của ứng dụng vẫn là PostgreSQL ở bước 2.
+
+1. **Storage** → tạo hai bucket **private** tên `anh-tin` và `anh-bang-chung`.
+2. **Authentication → URL Configuration** → đặt Site URL là `http://localhost:5173`.
+3. **Authentication**, phần cài đặt đăng nhập bằng Email → bật xác nhận email (Confirm email).
+4. **Project Settings → API** → chép Project URL, khóa `anon` và khóa `service_role`. Backend dùng hai khóa dạng JWT, bắt đầu bằng `eyJ`. Nếu trang chỉ hiện khóa `sb_publishable_…` và `sb_secret_…`, mở phần khóa cũ (Legacy API keys) để lấy.
+
+Thư xác minh do Supabase gửi tới hộp thư thật. Máy chủ thư mặc định của Supabase giới hạn số thư gửi đi; muốn gửi nhiều hơn thì cấu hình SMTP riêng trên dashboard. Backend không có biến SMTP nào.
+
+Khóa `service_role` có toàn quyền trên dự án Supabase. Chỉ nhập nó ở backend, không đưa vào biến `VITE_*`, tệp trong repo hay tin nhắn.
 
 ### 5. Chạy backend
 
@@ -116,13 +150,25 @@ $env:MAP_PROVIDER_MODE = 'sandbox'
 
 Chỉ dùng ba dòng cookie trên cho HTTP local. Khi chạy HTTPS, giữ mặc định Secure và tên có tiền tố `__Host-`. Flyway mặc định bật khi khởi động. Ở đây đã migrate riêng nên tắt trong tiến trình runtime, không cấp quyền DDL cho ứng dụng.
 
-Nếu đã làm bước 4, nhập hai khóa **cùng bộ Supabase local** từ CLI, chỉ ở backend. Dùng khóa `anon` và `service_role` dạng JWT tương ứng với adapter.
+Tiếp theo nhập địa chỉ và hai khóa Supabase của bước 4, chỉ ở backend. Hai khóa phải cùng một bộ với địa chỉ.
+
+Nếu làm 4A (Supabase local), lấy hai khóa từ `npx.cmd supabase status`:
 
 ```powershell
 $env:SUPABASE_URL = 'http://127.0.0.1:54321'
-$env:SUPABASE_ANON_KEY = Read-Se214Secret 'Anon local'
-$env:SUPABASE_SERVICE_ROLE_KEY = Read-Se214Secret 'Service role local'
+$env:SUPABASE_ANON_KEY = Read-Se214Secret 'Anon key'
+$env:SUPABASE_SERVICE_ROLE_KEY = Read-Se214Secret 'Service role key'
 ```
+
+Nếu làm 4B (dự án Supabase của bạn), dòng đầu hỏi Project URL dạng `https://<mã-dự-án>.supabase.co`:
+
+```powershell
+$env:SUPABASE_URL = Read-Host 'Project URL'
+$env:SUPABASE_ANON_KEY = Read-Se214Secret 'Anon key'
+$env:SUPABASE_SERVICE_ROLE_KEY = Read-Se214Secret 'Service role key'
+```
+
+Cổng thanh toán mặc định là cổng mô phỏng, không cần cấu hình gì. Muốn nạp ví bằng tiền thật thì đặt thêm các biến ở [bước 8](#8-nạp-ví-bằng-payos-tùy-chọn) trước khi chạy lệnh dưới.
 
 ```powershell
 Set-Location backend
@@ -157,6 +203,59 @@ Sau bước 3 và 4, một lệnh ở gốc repo tạo 5 tài khoản đăng nh�
 - Mặc định dùng container `se214-pg` và DB `se214_demo`. Đổi bằng `-DockerContainer`, `-Database`.
 - Chạy lần hai sẽ báo đã nạp và dừng. Muốn nạp lại thì dựng DB mới.
 - [Dữ liệu](scripts/demo/du-lieu-demo.sql) và [nguồn ảnh](scripts/demo/anh/NGUON-ANH.md) nằm cùng thư mục.
+
+Không dùng dữ liệu demo thì tự đăng ký tài khoản trên giao diện. Tài khoản mới luôn là người dùng thường. Vai trò lưu trong PostgreSQL của ứng dụng (`se214.tai_khoan.vai_tro`), nên đổi vai trò trên dashboard Supabase không có tác dụng. Cách cấp vai trò kiểm duyệt viên và quản trị viên nằm ở [bước chuẩn bị của kịch bản demo](docs/ban-giao/kich-ban-demo-sprint-3.md).
+
+### 8. Nạp ví bằng payOS (tùy chọn)
+
+Bỏ qua bước này để dùng cổng mô phỏng. **payOS không có môi trường thử: mọi giao dịch là chuyển khoản thật.** Số tiền nạp nhỏ nhất của ứng dụng là 10.000 đồng.
+
+1. Tại [my.payos.vn](https://my.payos.vn), mở kênh thanh toán và lấy Client ID, API Key, Checksum Key.
+2. Trong cửa sổ backend, dừng backend (Ctrl+C), đặt các biến sau rồi chạy lại lệnh `spring-boot:run` ở bước 5:
+
+```powershell
+$env:PAYMENT_GATEWAY_MODE = 'payos'
+$env:PAYOS_CLIENT_ID = Read-Se214Secret 'payOS Client ID'
+$env:PAYOS_API_KEY = Read-Se214Secret 'payOS API Key'
+$env:PAYOS_CHECKSUM_KEY = Read-Se214Secret 'payOS Checksum Key'
+$env:PAYOS_RETURN_URL = 'http://localhost:5173/vi-tien'
+$env:PAYOS_CANCEL_URL = 'http://localhost:5173/vi-tien'
+```
+
+3. payOS báo kết quả bằng cách gọi vào backend, nên backend phải có một địa chỉ `https` truy cập được từ Internet. Trên máy cá nhân, mở một đường hầm tới cổng 8080 bằng công cụ như [cloudflared](https://github.com/cloudflare/cloudflared/releases) và ghi lại địa chỉ `https://…` được cấp:
+
+```powershell
+cloudflared tunnel --url http://localhost:8080
+```
+
+4. Trong một cửa sổ PowerShell khác, ở gốc repo, định nghĩa lại hàm `Read-Se214Secret` của bước 2, đặt lại hai biến `PAYOS_CLIENT_ID` và `PAYOS_API_KEY` như trên rồi đăng ký địa chỉ đó với payOS:
+
+```powershell
+.\scripts\payos\dang-ky-webhook.ps1 -DiaChiCongKhai https://dia-chi-duong-ham
+```
+
+5. Vào `/vi-tien`, tạo yêu cầu nạp, bấm **Mở trang thanh toán** và quét mã QR trong 5 phút. Số dư tự cập nhật sau vài giây.
+
+- Địa chỉ đường hầm đổi sau mỗi lần mở lại. Khi đổi, chạy lại mục 4.
+- Trong lúc đường hầm mở, ai có địa chỉ đều gọi được vào backend trên máy bạn. Tắt nó khi thử xong.
+- Mỗi kênh payOS chỉ giữ một địa chỉ webhook. Đăng ký ở đây sẽ thay địa chỉ kênh đó đang dùng cho ứng dụng khác.
+- Yêu cầu nạp tạo ở cổng này không đóng được khi chạy cổng kia. Đừng đổi cổng khi còn yêu cầu đang chờ thanh toán.
+
+## Demo mô phỏng
+
+Làm các bước 1–3, 4A, 5, 6, 7 và bỏ bước 8. Không cần tài khoản Supabase, payOS hay bất kỳ khóa nào từ bên ngoài; mọi thứ chạy trên máy bằng Docker.
+
+| Phần | Chạy thế nào khi mô phỏng |
+|---|---|
+| Đăng ký, đăng nhập, quên mật khẩu | Chạy đủ qua Supabase local. Thư đọc ở hộp thư thử `http://127.0.0.1:54324`. |
+| Tài khoản có sẵn | Bước 7 tạo 5 tài khoản: hai chủ tin, một người xem, một kiểm duyệt viên, một quản trị viên. |
+| Đăng tin, tải ảnh, kiểm duyệt, tìm kiếm, báo cáo vi phạm | Chạy đủ. Ảnh lưu ở Supabase local. |
+| Xác minh địa chỉ trên bản đồ | `MAP_PROVIDER_MODE=sandbox` kiểm tra cục bộ, không gọi dịch vụ ngoài. |
+| Mua gói, trừ ví, điều chỉnh ví | Chạy đủ. Ví chủ tin của dữ liệu demo có sẵn 500.000 đồng. |
+| Nạp ví | Tạo được yêu cầu nạp có nhãn `[MÔ PHỎNG]` và xem đồng hồ 5 phút. **Không hoàn tất được thanh toán**: liên kết "Mở trang thanh toán" của cổng mô phỏng trỏ tới một trang chưa có, nên yêu cầu sẽ hết hạn. Muốn thấy ví được cộng tiền thì dùng payOS ở bước 8. |
+| Đối soát | Không có khoản nạp thành công nào để đối chiếu. |
+
+Trình duyệt vẫn cần mạng để tải bản đồ và ảnh minh họa, xem bảng [Thật và mô phỏng](#thật-và-mô-phỏng).
 
 ## Chạy kiểm thử
 
@@ -204,7 +303,7 @@ Mặc định dưới đây theo [application.yaml](backend/src/main/resources/a
 | Supabase Auth | Gọi REST thật cả khi dùng bộ nhớ. `SUPABASE_URL` và `SUPABASE_ANON_KEY` cho đăng nhập (có thể dùng service role dự phòng). Đăng ký ưu tiên `SUPABASE_SERVICE_ROLE_KEY`. Không có nút bật Auth giả. | `SupabaseAuthRestClientAdapter` |
 | Email xác minh, quên mật khẩu | Auth gửi qua nhà cung cấp. Local thu thư thử ở `[local_smtp]`, `enabled=true`. `[auth.email].enable_confirmations=true` yêu cầu xác nhận. Không có biến SMTP của Spring. Kháng cáo mở khóa nhận thủ công ngoài ứng dụng. | [config.toml](supabase/config.toml), `UserManagementPage` |
 | Supabase Storage | `postgres` gọi REST bằng `SUPABASE_URL` và `SUPABASE_SERVICE_ROLE_KEY`. `SUPABASE_STORAGE_BUCKET` mặc định `anh-tin`, `SUPABASE_REPORT_STORAGE_BUCKET` mặc định `anh-bang-chung`. `in-memory` lưu ảnh trong RAM. | `SupabaseStorageRestClientAdapter`, `AnhBangChungStorageConfig` |
-| Thanh toán | `PAYMENT_GATEWAY_MODE=mo_phong` mặc định, không thu tiền thật. `unconfigured` báo chưa sẵn sàng. Chưa có controller nạp ví hay webhook. | `CongThanhToanMoPhongAdapter`, `CongThanhToanFallbackConfig` |
+| Thanh toán | `PAYMENT_GATEWAY_MODE=mo_phong` mặc định, không thu tiền thật và không hoàn tất được thanh toán từ giao diện. `payos` thu tiền thật qua payOS, cần ba khóa `PAYOS_*`; thiếu khóa thì báo chưa sẵn sàng. `unconfigured` báo chưa sẵn sàng. Webhook nhận tại `/api/payments/webhook/{mã nhà cung cấp}`. | `CongThanhToanMoPhongAdapter`, `CongThanhToanPayosAdapter`, `CongThanhToanFallbackConfig` |
 | Xác minh bản đồ ở backend | `MAP_PROVIDER_MODE=sandbox` kiểm tra cục bộ, `osm` gọi Nominatim thật, `unconfigured` báo chưa cấu hình. `unavailable` giả lập gián đoạn, `fail` trả kết quả xác minh thất bại. | `MacDinhBanDoAdapter`, `OsmBanDoAdapter` |
 | Vị trí trình duyệt | Trang chủ hỏi quyền định vị qua `navigator.geolocation`. Từ chối hoặc hết thời gian chờ thì vẫn lấy gợi ý không gửi tọa độ. | [HomePage](frontend/src/pages/public/HomePage.tsx) |
 | Bản đồ và ảnh minh họa ở trình duyệt | Leaflet từ unpkg, lớp bản đồ Google, tìm địa chỉ Nominatim và ảnh Unsplash vẫn dùng mạng kể cả khi backend chạy sandbox. Không có biến tắt chung. | [Form đăng tin](frontend/src/components/user/UploadPropertyForm.tsx), [chi tiết tin](frontend/src/pages/public/PropertyDetailPage.tsx) |
@@ -219,6 +318,10 @@ Mặc định dưới đây theo [application.yaml](backend/src/main/resources/a
 | API lỗi mạng, CSRF 403, mất phiên | Kiểm tra hai URL `/api/hello`, đúng `localhost:5173` và ba biến cookie ở bước 5. Xóa cookie local cũ sau khi đổi cấu hình. Kiểm tra cổng bằng `Get-NetTCPConnection -State Listen -LocalPort 5173,8080`. Chỉ dừng tiến trình của mình. |
 | Đăng nhập trả **503** | Chưa cấu hình Supabase hoặc Auth không truy cập được. Kiểm tra bước 4–5 và khởi động lại backend trong phiên có biến. Chế độ bộ nhớ cũng gọi Auth. |
 | `/staff/login` từ chối | Đăng ký mới luôn là `nguoi_dung`. Cần đặt `se214.tai_khoan.vai_tro` thành `kiem_duyet_vien` hoặc `quan_tri_vien` theo [bước chuẩn bị demo](docs/ban-giao/kich-ban-demo-sprint-3.md), đăng nhập lại và chọn đúng vai trò. |
+| Đã đổi vai trò trên Supabase nhưng vẫn vào như người dùng thường | Vai trò nằm ở `se214.tai_khoan.vai_tro` trong PostgreSQL của ứng dụng, không nằm trong Supabase. Đổi ở đó rồi đăng nhập lại tại `/staff/login`. |
+| Bấm "Mở trang thanh toán" ra trang lỗi | Đang chạy cổng mô phỏng, xem [Demo mô phỏng](#demo-mô-phỏng). Dùng payOS ở bước 8 để nạp thật. |
+| Chuyển khoản payOS xong nhưng ví chưa cộng | Kiểm tra đường hầm còn mở và địa chỉ webhook đã đăng ký đúng địa chỉ hiện tại (bước 8). Nếu webhook không tới, ví vẫn được cộng khi yêu cầu nạp hết hạn 5 phút, vì backend tự hỏi lại payOS. |
+| Nạp ví báo cổng thanh toán chưa sẵn sàng | `PAYMENT_GATEWAY_MODE=payos` nhưng thiếu một trong ba khóa `PAYOS_*`, hoặc khóa sai. Đặt lại rồi khởi động lại backend. |
 | Đăng nhập được nhưng tải ảnh lên lỗi | Service role key dán sai, thiếu hoặc khác project sẽ làm upload lỗi. Nhập lại ở backend, kiểm tra hai bucket private và khởi động lại. Không đưa khóa vào `VITE_*`. |
 
 ## Cấu trúc và phát triển
