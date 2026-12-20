@@ -108,6 +108,9 @@ class PostgreSqlKiemDuyetBaoCaoTests {
     void danhSachTomTatLocTrangThaiVaChiTietLuonTroDenBanDaDuyet() throws Exception {
         TinCho tin = ht.taoTinDaDuyet(chu, kdv);
         UUID baoCao = baoCao(tin);
+        // Hàng chờ xếp mới nhất trước và bảng có thể còn báo cáo của lớp test khác:
+        // đặt thời điểm gửi muộn hơn mọi dữ liệu khác để báo cáo này chắc chắn đứng đầu.
+        db.update("UPDATE se214.bao_cao_vi_pham SET gui_luc = TIMESTAMPTZ '2099-01-01 00:00:00Z' WHERE id = ?", baoCao);
         UUID banSua = ht.suaTin(chu, tin.tinId(), "Bản sửa chưa công bố").phienBanHienTaiId();
 
         perform(get(REPORTS)).andExpect(status().isUnauthorized());
