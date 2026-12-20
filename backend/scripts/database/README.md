@@ -39,6 +39,7 @@ psql "$env:DB_MIGRATOR_URL" -W -f scripts/database/cap-quyen-runtime.sql
 | `yeu_thich_tin` | SELECT, INSERT, DELETE |
 | `goi_day_tin`, `bao_cao_vi_pham` | SELECT, UPDATE; khởi tạo fixture bằng migrator/quản trị |
 | `su_kien_goi`, `yeu_cau_ghi`, `nhat_ky_kiem_toan` | SELECT, INSERT; chỉ thêm lịch sử |
+| `yeu_cau_tao_tai_khoan_mo` (view V20) | SELECT, DELETE và UPDATE các cột trạng thái, lease, định danh Auth và kết quả của yêu cầu tạo tài khoản còn mở. Bản ghi hoàn tất tự rời view. |
 | `diem_goi_y` | SELECT, INSERT, UPDATE, DELETE; cập nhật hoặc dọn điểm gợi ý nền |
 | `lich_su_xem` | SELECT, INSERT; ghi nhận tương tác xem tin |
 | `job_lease` | SELECT, INSERT, UPDATE; quản lý distributed lease và checkpoint tiến trình |
