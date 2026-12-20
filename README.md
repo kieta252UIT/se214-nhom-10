@@ -190,7 +190,7 @@ npm.cmd run dev
 
 Kết quả đầu phải là `Hello from Spring Boot!`. Mở **http://localhost:5173**. [Vite](frontend/vite.config.ts) chuyển tiếp `/api` tới `http://localhost:8080`. Giữ mặc định [Axios](frontend/src/services/api.ts), để trống `VITE_API_URL` và `VITE_API_BASE_URL`. Mở `http://localhost:5173/api/hello` để kiểm tra cả proxy. Dừng từng máy chủ bằng Ctrl+C ở cửa sổ tương ứng.
 
-### 7. Nạp dữ liệu demo (tùy chọn)
+### 7. Nạp dữ liệu demo có sẵn tài khoản
 
 Sau bước 3 và 4, một lệnh ở gốc repo tạo 5 tài khoản đăng nhập được, 25 tin có ảnh ở nhiều trạng thái, ví chủ tin có 500.000 đồng và 3 báo cáo vi phạm chờ xử lý. Chỉ chạy trên DB demo của máy.
 
@@ -198,7 +198,16 @@ Sau bước 3 và 4, một lệnh ở gốc repo tạo 5 tài khoản đăng nh�
 .\scripts\demo\nap-du-lieu-demo.ps1
 ```
 
-- Script hỏi một mật khẩu dùng chung cho 5 tài khoản rồi in danh sách email. Người dùng vào `/dang-nhap`, KDV và QTV vào `/staff/login`.
+| Vai trò | Email | Mật khẩu | Đăng nhập tại |
+|---|---|---|---|
+| Người dùng, chủ tin (ví 500.000 đồng) | `demo.user@test.com` | `123456` | `/dang-nhap` |
+| Người dùng, chủ tin thứ hai | `demo.user2@test.com` | `123456` | `/dang-nhap` |
+| Người dùng, người xem | `demo.user3@test.com` | `123456` | `/dang-nhap` |
+| Kiểm duyệt viên | `demo.mod@test.com` | `123456` | `/staff/login` |
+| Quản trị viên | `demo.admin@test.com` | `123456` | `/staff/login` |
+
+- Mật khẩu trên công khai trong repo, chỉ dùng khi chạy trên máy. Nếu người khác truy cập được vào máy chủ, kể cả qua đường hầm ở bước 8, nạp bằng mật khẩu riêng: `.\scripts\demo\nap-du-lieu-demo.ps1 -MatKhau (Read-Host 'Mat khau' -AsSecureString)`.
+- Các email này không phải hộp thư của bạn, nên đừng dùng để thử quên mật khẩu khi chạy Supabase thật. Đổi mật khẩu trên giao diện vẫn cần từ 8 ký tự.
 - Khóa Supabase lấy từ `SUPABASE_URL` và `SUPABASE_SERVICE_ROLE_KEY` nếu đã đặt, nếu chưa thì lấy từ Supabase local đang chạy. Script tự tạo hai bucket private nếu thiếu.
 - Mặc định dùng container `se214-pg` và DB `se214_demo`. Đổi bằng `-DockerContainer`, `-Database`.
 - Chạy lần hai sẽ báo đã nạp và dừng. Muốn nạp lại thì dựng DB mới.
@@ -248,7 +257,7 @@ Làm các bước 1–3, 4A, 5, 6, 7 và bỏ bước 8. Không cần tài kho�
 | Phần | Chạy thế nào khi mô phỏng |
 |---|---|
 | Đăng ký, đăng nhập, quên mật khẩu | Chạy đủ qua Supabase local. Thư đọc ở hộp thư thử `http://127.0.0.1:54324`. |
-| Tài khoản có sẵn | Bước 7 tạo 5 tài khoản: hai chủ tin, một người xem, một kiểm duyệt viên, một quản trị viên. |
+| Tài khoản có sẵn | Bước 7 tạo 5 tài khoản `demo.<vai trò>@test.com`, mật khẩu `123456`: hai chủ tin, một người xem, một kiểm duyệt viên, một quản trị viên. |
 | Đăng tin, tải ảnh, kiểm duyệt, tìm kiếm, báo cáo vi phạm | Chạy đủ. Ảnh lưu ở Supabase local. |
 | Xác minh địa chỉ trên bản đồ | `MAP_PROVIDER_MODE=sandbox` kiểm tra cục bộ, không gọi dịch vụ ngoài. |
 | Mua gói, trừ ví, điều chỉnh ví | Chạy đủ. Ví chủ tin của dữ liệu demo có sẵn 500.000 đồng. |

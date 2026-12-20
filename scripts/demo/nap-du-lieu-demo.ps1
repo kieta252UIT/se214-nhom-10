@@ -5,20 +5,26 @@
 .DESCRIPTION
     Chay sau khi da migrate va cap quyen (README buoc 3) va Supabase da san sang (buoc 4).
     Script tao tai khoan qua Supabase Auth, tai anh len Storage roi nap scripts/demo/du-lieu-demo.sql.
-    Chi dung cho database demo tren may. Khong in khoa hay mat khau ra man hinh.
+    Chi dung cho database demo tren may. Khong in khoa Supabase ra man hinh.
+
+    Tai khoan: demo.user, demo.user2, demo.user3, demo.mod, demo.admin @test.com, mat khau mac dinh 123456.
+    Mat khau nay cong khai trong repo. Khi nguoi khac truy cap duoc vao may chu thi dat mat khau rieng bang -MatKhau.
 
     Khoa Supabase lay theo thu tu: bien moi truong SUPABASE_URL va SUPABASE_SERVICE_ROLE_KEY,
     neu thieu thi hoi Supabase local qua "npx supabase status".
 
 .EXAMPLE
     .\scripts\demo\nap-du-lieu-demo.ps1
+
+.EXAMPLE
+    .\scripts\demo\nap-du-lieu-demo.ps1 -MatKhau (Read-Host 'Mat khau' -AsSecureString)
 #>
 [CmdletBinding()]
 param(
     [string]$DockerContainer = 'se214-pg',
     [string]$Database = 'se214_demo',
     [string]$PgUser = 'postgres',
-    [string]$TenMienEmail = 'example.com',
+    [string]$TenMienEmail = 'test.com',
     [securestring]$MatKhau,
     [string]$BucketAnhTin = 'anh-tin',
     [string]$BucketBangChung = 'anh-bang-chung'
@@ -31,7 +37,13 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $thuMucAnh = Join-Path $PSScriptRoot 'anh'
 $tepSql = Join-Path $PSScriptRoot 'du-lieu-demo.sql'
-$taiKhoan = @('chutin', 'chutin2', 'nguoixem', 'kdv', 'qtv')
+# Ma trong du-lieu-demo.sql -> phan ten email demo.<ten>@<ten mien>
+$taiKhoan = [ordered]@{ chutin = 'user'; chutin2 = 'user2'; nguoixem = 'user3'; kdv = 'mod'; qtv = 'admin' }
+$matKhauMacDinh = '123456'
+
+function Get-EmailDemo([string]$Ma) {
+    return "demo.$($taiKhoan[$Ma])@$TenMienEmail".ToLowerInvariant()
+}
 
 function ConvertTo-PlainText([securestring]$Value) {
     return [Net.NetworkCredential]::new('', $Value).Password
@@ -82,11 +94,10 @@ $url = $url.TrimEnd('/')
 $tieuDe = @{ apikey = $khoa; Authorization = "Bearer $khoa" }
 
 # --- 3. Mat khau demo ---
-if ($null -eq $MatKhau) {
-    $MatKhau = Read-Host 'Mat khau dung chung cho 5 tai khoan demo (it nhat 8 ky tu)' -AsSecureString
-}
-$matKhauRo = ConvertTo-PlainText $MatKhau
-if ($matKhauRo.Length -lt 8) { throw 'Mat khau demo phai co it nhat 8 ky tu.' }
+# Supabase Auth yeu cau it nhat 6 ky tu. Quy tac 8 ky tu cua ung dung chi ap dung khi dang ky va doi mat khau.
+$dungMacDinh = $null -eq $MatKhau
+$matKhauRo = if ($dungMacDinh) { $matKhauMacDinh } else { ConvertTo-PlainText $MatKhau }
+if ($matKhauRo.Length -lt 6) { throw 'Mat khau demo phai co it nhat 6 ky tu.' }
 
 # --- 4. Bucket ---
 $bucketCo = @(Invoke-RestMethod -Uri "$url/storage/v1/bucket" -Headers $tieuDe | ForEach-Object { $_.id })
@@ -101,8 +112,8 @@ foreach ($b in @($BucketAnhTin, $BucketBangChung)) {
 # --- 5. Tai khoan Auth ---
 $authId = @{}
 $danhSachCu = $null
-foreach ($ma in $taiKhoan) {
-    $email = "demo.$ma@$TenMienEmail".ToLowerInvariant()
+foreach ($ma in $taiKhoan.Keys) {
+    $email = Get-EmailDemo $ma
     $than = @{ email = $email; password = $matKhauRo; email_confirm = $true } | ConvertTo-Json
     try {
         $nguoi = Invoke-RestMethod -Method Post -Uri "$url/auth/v1/admin/users" -Headers $tieuDe -ContentType 'application/json' -Body $than
@@ -140,8 +151,8 @@ $tepTrongContainer = '/tmp/du-lieu-demo.sql'
 & docker cp $tepSql "${DockerContainer}:${tepTrongContainer}" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Khong chep duoc SQL vao container $DockerContainer." }
 $bien = @()
-foreach ($ma in $taiKhoan) {
-    $bien += @('-v', "auth_$ma=$($authId[$ma])", '-v', "email_$ma=demo.$ma@$TenMienEmail")
+foreach ($ma in $taiKhoan.Keys) {
+    $bien += @('-v', "auth_$ma=$($authId[$ma])", '-v', "email_$ma=$(Get-EmailDemo $ma)")
 }
 try {
     Invoke-Psql ($bien + @('-q', '-f', $tepTrongContainer)) | ForEach-Object { Write-Host $_ }
@@ -150,9 +161,10 @@ try {
 }
 
 Write-Host ''
-Write-Host 'Nap xong. Dang nhap bang mat khau vua nhap:' -ForegroundColor Green
-Write-Host "  Chu tin (vi 500.000 d)  demo.chutin@$TenMienEmail     /dang-nhap"
-Write-Host "  Chu tin thu hai         demo.chutin2@$TenMienEmail    /dang-nhap"
-Write-Host "  Nguoi xem               demo.nguoixem@$TenMienEmail   /dang-nhap"
-Write-Host "  Kiem duyet vien         demo.kdv@$TenMienEmail        /staff/login"
-Write-Host "  Quan tri vien           demo.qtv@$TenMienEmail        /staff/login"
+$ghiMatKhau = if ($dungMacDinh) { "mat khau $matKhauMacDinh" } else { 'mat khau vua nhap' }
+Write-Host "Nap xong. Dang nhap bang ${ghiMatKhau}:" -ForegroundColor Green
+Write-Host "  Chu tin (vi 500.000 d)  $(Get-EmailDemo 'chutin')    /dang-nhap"
+Write-Host "  Chu tin thu hai         $(Get-EmailDemo 'chutin2')   /dang-nhap"
+Write-Host "  Nguoi xem               $(Get-EmailDemo 'nguoixem')   /dang-nhap"
+Write-Host "  Kiem duyet vien         $(Get-EmailDemo 'kdv')     /staff/login"
+Write-Host "  Quan tri vien           $(Get-EmailDemo 'qtv')   /staff/login"
