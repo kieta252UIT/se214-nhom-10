@@ -3,6 +3,7 @@ package com.realestates.backend.auth.infrastructure;
 import org.slf4j.LoggerFactory;
 import org.slf4j.Logger;
 import com.realestates.backend.auth.application.SupabaseAuthPort;
+import com.realestates.backend.auth.application.AuthRegistrationService.HoSoDangKy;
 import com.realestates.backend.auth.application.SupabaseAuthenticatedSession;
 import com.realestates.backend.auth.application.SupabaseRefreshedSession;
 import com.realestates.backend.auth.application.SupabaseRegisteredUser;
@@ -10,6 +11,7 @@ import com.realestates.backend.auth.application.SupabaseVerifiedIdentity;
 import com.realestates.backend.auth.domain.VaiTroTaiKhoan;
 import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
 import com.realestates.backend.auth.exception.AuthRateLimitExceededException;
+import com.realestates.backend.auth.exception.AuthValidationException;
 import com.realestates.backend.auth.exception.EmailAlreadyExistsException;
 import com.realestates.backend.auth.exception.EmailNotVerifiedException;
 import com.realestates.backend.auth.exception.InvalidCredentialsException;
@@ -97,7 +99,8 @@ public class SupabaseAuthRestClientAdapter implements SupabaseAuthPort {
         userMetadata.put("vai_tro", VaiTroTaiKhoan.NGUOI_DUNG.getGiaTri());
 
         if (!isBlank(serviceRoleKey)) {
-            return createUserViaAdminApi(baseUrl, serviceRoleKey.trim(), normalizedEmail, rawPassword, userMetadata);
+            return createUserViaAdminApi(baseUrl, serviceRoleKey.trim(), normalizedEmail, rawPassword, userMetadata,
+                    Map.of("vai_tro", VaiTroTaiKhoan.NGUOI_DUNG.getGiaTri()));
         }
         return createUserViaPublicSignupApi(baseUrl, anonKey.trim(), normalizedEmail, rawPassword, userMetadata);
     }
@@ -608,19 +611,79 @@ public class SupabaseAuthRestClientAdapter implements SupabaseAuthPort {
         return new InvalidVerificationLinkException("Liên kết recovery không hợp lệ, hết hạn hoặc đã dùng.", ex);
     }
 
+    @Override
+    public UUID createManagedUser(HoSoDangKy profile, String password, String role, UUID intentId) {
+        String base = properties.getNormalizedBaseUrl();
+        String key = properties.getServiceRoleKey();
+        if (base.isBlank() || isBlank(key)) throw new AuthProviderUnavailableException();
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("ho_ten", profile.hoTen());
+        if (profile.soDienThoai() != null) metadata.put("so_dien_thoai", profile.soDienThoai());
+        try {
+            return createUserViaAdminApi(base, key.trim(), profile.email(), password, metadata,
+                    Map.of("vai_tro", role, "app_intent_id", intentId.toString())).supabaseAuthUserId();
+        } catch (EmailAlreadyExistsException conflict) {
+            // Chỉ app_metadata do máy chủ ghi mới có thể chứng minh quyền sở hữu ý định.
+            return recoverManagedUser(base, key.trim(), profile.email(), intentId);
+        }
+    }
+
+    private UUID recoverManagedUser(String base, String key, String email, UUID intentId) {
+        try {
+            for (int page = 1; ; page++) {
+                Map<String, Object> response = restClient.get()
+                        .uri(base + "/auth/v1/admin/users?page={page}&per_page=100", page)
+                        .header("apikey", key).header("Authorization", "Bearer " + key)
+                        .retrieve().body(MAP_TYPE);
+                if (response == null || !(response.get("users") instanceof List<?> users)) {
+                    throw new AuthProviderUnavailableException();
+                }
+                for (Object entry : users) {
+                    if (!(entry instanceof Map<?, ?> user) || !email.equalsIgnoreCase((String) user.get("email"))) continue;
+                    if (user.get("app_metadata") instanceof Map<?, ?> app
+                            && intentId.toString().equals(app.get("app_intent_id"))) {
+                        return UUID.fromString((String) user.get("id"));
+                    }
+                    throw new EmailAlreadyExistsException();
+                }
+                if (users.size() < 100) throw new AuthProviderUnavailableException();
+            }
+        } catch (RestClientException | IllegalArgumentException ex) {
+            throw new AuthProviderUnavailableException();
+        }
+    }
+
+    @Override
+    public boolean removeManagedUser(UUID providerId) {
+        String base = properties.getNormalizedBaseUrl();
+        String key = properties.getServiceRoleKey();
+        if (base.isBlank() || isBlank(key)) return false;
+        try {
+            restClient.delete().uri(base + "/auth/v1/admin/users/" + providerId)
+                    .header("apikey", key.trim()).header("Authorization", "Bearer " + key.trim())
+                    .retrieve().toBodilessEntity();
+            return true;
+        } catch (RestClientResponseException ex) {
+            return ex.getStatusCode().value() == 404;
+        } catch (RestClientException ex) {
+            return false;
+        }
+    }
+
     private SupabaseRegisteredUser createUserViaAdminApi(
             String baseUrl,
             String serviceRoleKey,
             String normalizedEmail,
             String rawPassword,
-            Map<String, Object> userMetadata
+            Map<String, Object> userMetadata,
+            Map<String, Object> appMetadata
     ) {
         Map<String, Object> requestBody = new LinkedHashMap<>();
         requestBody.put("email", normalizedEmail);
         requestBody.put("password", rawPassword);
         requestBody.put("email_confirm", false);
         requestBody.put("user_metadata", userMetadata);
-        requestBody.put("app_metadata", Map.of("vai_tro", VaiTroTaiKhoan.NGUOI_DUNG.getGiaTri()));
+        requestBody.put("app_metadata", appMetadata);
 
         try {
             Map<String, Object> response = restClient.post()
@@ -636,7 +699,14 @@ public class SupabaseAuthRestClientAdapter implements SupabaseAuthPort {
             UUID supabaseUserId = extractSupabaseUserId(response);
             return new SupabaseRegisteredUser(supabaseUserId, normalizedEmail, false);
         } catch (RestClientResponseException ex) {
-            throw mapSupabaseHttpError(ex);
+            RuntimeException mapped = mapSupabaseHttpError(ex);
+            int code = ex.getStatusCode().value();
+            if (appMetadata.containsKey("app_intent_id") && mapped instanceof AuthProviderUnavailableException
+                    && (code == 400 || code == 422)) {
+                throw new AuthValidationException("DU_LIEU_KHONG_HOP_LE",
+                        "Dịch vụ xác thực từ chối dữ liệu. Hãy kiểm tra email và mật khẩu.", List.of());
+            }
+            throw mapped;
         } catch (RestClientException ex) {
             throw new AuthProviderUnavailableException(AuthProviderUnavailableException.THONG_DIEP_MAC_DINH, ex);
         }

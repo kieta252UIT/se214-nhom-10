@@ -104,7 +104,10 @@ public class AuthRegistrationService {
     /**
      * Thực hiện đăng ký người dùng mới từ payload JSON thô đã qua kiểm tra kích thước.
      */
-    public GuiEmailKetQua dangKyNguoiDung(Map<String, Object> rawPayload) {
+    public record HoSoDangKy(String email, String hoTen, String soDienThoai) {}
+
+    /** Dùng chung quy tắc đăng ký, không đưa mật khẩu vào hồ sơ hay toString. */
+    public static HoSoDangKy kiemTraDangKy(Map<String, Object> rawPayload) {
         if (rawPayload == null || rawPayload.isEmpty()) {
             throw new AuthValidationException(
                     MA_LOI_DU_LIEU_KHONG_HOP_LE,
@@ -220,6 +223,16 @@ public class AuthRegistrationService {
                     : "Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra lại các trường thông tin.";
             throw new AuthValidationException(topLevelCode, topLevelMessage, fieldErrors);
         }
+
+        return new HoSoDangKy(normalizedEmail, normalizedHoTen, normalizedSoDienThoai);
+    }
+
+    public GuiEmailKetQua dangKyNguoiDung(Map<String, Object> rawPayload) {
+        HoSoDangKy hoSo = kiemTraDangKy(rawPayload);
+        String normalizedEmail = hoSo.email();
+        String normalizedHoTen = hoSo.hoTen();
+        String normalizedSoDienThoai = hoSo.soDienThoai();
+        String rawMatKhau = (String) rawPayload.get("matKhau");
 
         // 7. Kiểm tra email định danh không trùng trước khi gọi provider (AUTH-01, TS1-007)
         if (taiKhoanRepository.existsByEmail(normalizedEmail)) {

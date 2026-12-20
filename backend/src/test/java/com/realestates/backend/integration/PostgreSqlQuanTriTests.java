@@ -4,6 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.realestates.backend.admin.application.QuanTriTaiKhoanService;
+import com.realestates.backend.admin.application.TaoTaiKhoanService;
+import com.realestates.backend.admin.domain.YDinhTaoTaiKhoanRepository;
+import com.realestates.backend.auth.application.SupabaseAuthPort;
+import com.realestates.backend.auth.exception.AuthProviderUnavailableException;
+import com.realestates.backend.auth.exception.InsufficientPermissionException;
+import com.realestates.backend.auth.infrastructure.SupabaseAuthProperties;
+import com.realestates.backend.wallet.infrastructure.PostgreSqlViDienTuRepository;
+import com.realestates.backend.admin.infrastructure.PostgreSqlYDinhTaoTaiKhoanRepository;
+import org.mockito.Mockito;
 import com.realestates.backend.admin.application.YeuCauKhoaService;
 import com.realestates.backend.admin.domain.QuanTriTaiKhoanRepository;
 import com.realestates.backend.admin.dto.KetQuaQuyetDinhYeuCauKhoa;
@@ -87,6 +96,77 @@ class PostgreSqlQuanTriTests {
 
     @Autowired
     private TinDangService tinDangService;
+
+    @Autowired
+    private YDinhTaoTaiKhoanRepository intents;
+
+    private TaoTaiKhoanService taoService(SupabaseAuthPort provider) {
+        var runtime = khoRuntime();
+        return new TaoTaiKhoanService(runtime.quyen(), new PostgreSqlYDinhTaoTaiKhoanRepository(runtime.jdbc()),
+                runtime.taiKhoan(), runtime.quanTri(), new PostgreSqlViDienTuRepository(runtime.jdbc()),
+                provider, new SupabaseAuthProperties(), UUID.randomUUID().toString());
+    }
+
+    @Test
+    void taoKemViVaAuditPhucHoiCungYDinhSauMatKetNoi() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        var provider = Mockito.mock(SupabaseAuthPort.class);
+        var service = taoService(provider);
+        UUID providerId = UUID.randomUUID();
+        String email = "uc18-" + admin.id() + "@example.test";
+        String password = UUID.randomUUID().toString();
+        Map<String, Object> body = Map.of("email", email, "matKhau", password, "hoTen", "Tâm",
+                "soDienThoai", "0912345678", "vaiTro", "kiem_duyet_vien");
+        Mockito.when(provider.createManagedUser(Mockito.any(), Mockito.anyString(), Mockito.anyString(), Mockito.any()))
+                .thenThrow(new AuthProviderUnavailableException()).thenReturn(providerId);
+        assertThatThrownBy(() -> service.tao(admin.cookie(), "create", () -> body))
+                .isInstanceOf(AuthProviderUnavailableException.class);
+        var old = intents.khoa(admin.id(), "create").orElseThrow();
+        assertThatThrownBy(() -> service.tao(admin.cookie(), "create", () -> body))
+                .hasMessageContaining("đang được xử lý");
+        jdbcTemplate.update("UPDATE se214.yeu_cau_ghi SET lease_den_luc = now() - interval '1 minute' WHERE id = ?", old.id());
+        var created = service.tao(admin.cookie(), "create", () -> body).taiKhoan();
+        assertThat(service.tao(admin.cookie(), "create", () -> body).taiKhoan()).isEqualTo(created);
+        assertThat(taiKhoanRepository.findByEmail(email).orElseThrow().getVaiTro()).isEqualTo(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        assertThat(jdbcTemplate.queryForObject("SELECT so_du_vnd FROM se214.vi_dien_tu WHERE tai_khoan_id = ?",
+                Long.class, created.id())).isZero();
+        String log = jdbcTemplate.queryForObject("""
+                SELECT du_lieu_truoc_sau::text FROM se214.nhat_ky_kiem_toan
+                WHERE nguoi_thuc_hien_id = ? AND tai_khoan_muc_tieu_id = ? AND hanh_dong = 'tao_tai_khoan'
+                """, String.class, admin.id(), created.id());
+        assertThat(log).contains(email).doesNotContain(password);
+        assertThat(intents.ketThuc(old, providerId, null)).isFalse();
+        var done = intents.khoa(admin.id(), "create").orElseThrow();
+        assertThat(done.snapshot()).doesNotContain(password);
+        assertThat(done.providerId()).isEqualTo(providerId);
+        Mockito.verify(provider).sendSignupVerificationEmail(email);
+        Mockito.verify(provider, Mockito.times(2)).createManagedUser(Mockito.any(), Mockito.anyString(),
+                Mockito.eq("kiem_duyet_vien"), Mockito.eq(old.id()));
+    }
+
+    @Test
+    void matQuyenSauKhiTaoAuthThiThuHoiVaKhongTaoHoSo() {
+        Phien admin = taoTaiKhoanVaPhien(VaiTroTaiKhoan.QUAN_TRI_VIEN);
+        var provider = Mockito.mock(SupabaseAuthPort.class);
+        var service = taoService(provider);
+        UUID providerId = UUID.randomUUID();
+        String email = "uc18-" + admin.id() + "@example.test";
+        Mockito.when(provider.createManagedUser(Mockito.any(), Mockito.anyString(), Mockito.anyString(), Mockito.any()))
+                .thenAnswer(i -> {
+                    permissionAndCsrfService.capNhatVaiTroTaiKhoanNguyenTu(
+                            admin.id(), VaiTroTaiKhoan.NGUOI_DUNG, Instant.now());
+                    return providerId;
+                });
+        Mockito.when(provider.removeManagedUser(providerId)).thenReturn(false, true);
+        assertThatThrownBy(() -> service.tao(admin.cookie(), "create", () -> Map.of("email", email,
+                "matKhau", UUID.randomUUID().toString(), "hoTen", "Tâm", "vaiTro", "quan_tri_vien")))
+                .isInstanceOf(InsufficientPermissionException.class);
+        assertThat(taiKhoanRepository.existsByEmail(email)).isFalse();
+        assertThat(intents.khoa(admin.id(), "create").orElseThrow().canThuHoi()).isTrue();
+        service.thuHoiTaiKhoanTaoDo();
+        assertThat(intents.khoa(admin.id(), "create")).isEmpty();
+        Mockito.verify(provider, Mockito.times(2)).removeManagedUser(providerId);
+    }
 
     private YeuCauKhoaService yeuCauKhoaService() {
         return new YeuCauKhoaService(permissionAndCsrfService, quanTriRepository, Clock.fixed(T0, ZoneOffset.UTC));
