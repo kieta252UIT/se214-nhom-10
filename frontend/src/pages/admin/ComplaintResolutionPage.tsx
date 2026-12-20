@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import {
@@ -133,7 +134,10 @@ function renderStatusBadge(status: TrangThaiKhieuNai) {
 export function ComplaintResolutionPage() {
   const adminUserId = useAuthStore((state) => state.user?.id);
 
-  const [filterStatus, setFilterStatus] = useState<FilterTab>("ALL");
+  const [params] = useSearchParams();
+  const [filterStatus, setFilterStatus] = useState<FilterTab>(
+    params.get("tab") === "cho_giai_quyet" ? "cho_giai_quyet" : "ALL"
+  );
   const [searchInput, setSearchInput] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [page, setPage] = useState<number>(0);
@@ -146,7 +150,7 @@ export function ComplaintResolutionPage() {
   const [listError, setListError] = useState<string | null>(null);
 
   // Chi tiết phiếu đang chọn & bản nháp gắn chặt với complaintId
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(params.get("openId"));
   const selectedIdRef = useRef<string | null>(null);
   const [detail, setDetail] = useState<ChiTietKhieuNaiResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);

@@ -20,7 +20,8 @@ function formatStatusVi(status?: string): string {
 }
 
 export function ProfilePage() {
-  const { user } = useAuth();
+  const { user, isAdmin, isKdv } = useAuth();
+  const staffPrefix = isAdmin ? "/admin" : isKdv ? "/kdv" : "";
 
   const displayName = user?.hoTen?.trim() || "Chưa cập nhật họ tên";
   const initialChar =
@@ -32,7 +33,7 @@ export function ProfilePage() {
       .toUpperCase() || "U";
 
   return (
-    <div className="spp-container">
+    <div className={staffPrefix ? "staff-account-page" : "spp-container"}>
       <div className="spp-header">
         <div>
           <p className="sp-eyebrow">Hồ sơ tài khoản</p>
@@ -47,7 +48,7 @@ export function ProfilePage() {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
           gap: "22px",
           alignItems: "start",
         }}
@@ -144,6 +145,14 @@ export function ProfilePage() {
           </div>
         </section>
 
+        {staffPrefix ? (
+          <section className="pdp-card staff-security-card">
+            <span className="staff-badge slate">{formatRoleVi(user?.vaiTro)}</span>
+            <h2 className="pdp-section-title">Bảo mật tài khoản</h2>
+            <p>Khi đổi mật khẩu, bạn cần xác nhận mã OTP qua email đăng ký. Sau đó, hãy đăng nhập lại vào cổng nội bộ.</p>
+            <Link className="staff-btn staff-btn-dark" to={`${staffPrefix}/doi-mat-khau`}>Đổi mật khẩu →</Link>
+          </section>
+        ) : (
         <section className="pdp-card">
           <h2 className="pdp-section-title">Lối tắt quản lý tài khoản</h2>
           <p
@@ -209,6 +218,7 @@ export function ProfilePage() {
             </Link>
           </div>
         </section>
+        )}
       </div>
     </div>
   );

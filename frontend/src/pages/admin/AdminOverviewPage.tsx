@@ -1,206 +1,121 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
+import { layDanhSachYeuCauKhoa } from "@/services/adminService";
+import { layDanhSachKhieuNaiQuanTri } from "@/services/adminFinanceService";
+import { adminDoiSoatService } from "@/services/adminDoiSoatService";
+import { layGiamSatHeThong } from "@/services/adminThongKeService";
+import { dinhDangGio, trangThaiDichVu } from "@/utils/adminStatistics";
 
-const pendingAdminTasks = [
-  {
-    id: "CV-01",
-    category: "Đề xuất khóa từ Kiểm duyệt viên",
-    priorityLabel: "Cần phê duyệt",
-    subject: "Tài khoản: canho.dongnam@gmail.com (Trương Hoàng Long)",
-    detail: "Tái phạm đăng tin ảo và trùng lặp 4 lần trong tháng. Kiểm duyệt viên đề xuất khóa tài khoản.",
-    link: "/admin/tai-khoan",
-    badgeClass: "purple",
-  },
-  {
-    id: "CV-02",
-    category: "Lệch đối soát giao dịch tự động",
-    priorityLabel: "Đối soát tài chính",
-    subject: "Giao dịch nạp ví #GD-20261118-0092 (3.500.000đ)",
-    detail: "Cổng thanh toán báo thành công nhưng phản hồi cộng tiền vào ví người dùng bị trễ.",
-    link: "/admin/doi-soat",
-    badgeClass: "amber",
-  },
-  {
-    id: "CV-03",
-    category: "Khiếu nại gói đẩy tin & gỡ bài",
-    priorityLabel: "Khiếu nại mới",
-    subject: "Khiếu nại #KN-4012 từ khách hàng phamgia.bds@gmail.com",
-    detail: "Yêu cầu xem xét lại quyết định gỡ tin TIN-2026-0811 và bồi hoàn 4 ngày gói VIP.",
-    link: "/admin/khieu-nai",
-    badgeClass: "red",
-  },
-  {
-    id: "CV-04",
-    category: "Kháng cáo mở khóa qua Email",
-    priorityLabel: "Hỗ trợ tài khoản",
-    subject: "Tài khoản: hoangminh.land@gmail.com",
-    detail: "Người dùng gửi giấy ủy quyền chính chủ qua email kháng cáo xin mở khóa tài khoản.",
-    link: "/admin/tai-khoan",
-    badgeClass: "blue",
-  },
-];
+const locksUrl = "/admin/tai-khoan?tab=de-xuat";
+const complaintsUrl = "/admin/khieu-nai?tab=cho_giai_quyet";
+const reconciliationUrl = "/admin/doi-soat?tab=co_sai_lech";
 
 export function AdminOverviewPage() {
   const { user } = useAuth();
+  const locks = useQuery({
+    queryKey: ["locks", user?.id],
+    queryFn: () => layDanhSachYeuCauKhoa({ trangThai: "cho_admin", trang: 0, kichThuoc: 3 }),
+  });
+  const complaints = useQuery({
+    queryKey: ["complaints", user?.id],
+    queryFn: ({ signal }) => layDanhSachKhieuNaiQuanTri({
+      trangThai: "cho_giai_quyet", trang: 0, kichThuoc: 3,
+    }, signal),
+  });
+  const reconciliations = useQuery({
+    queryKey: ["reconciliations", user?.id],
+    queryFn: () => adminDoiSoatService.layDanhSach({ trangThai: "co_sai_lech", trang: 0, kichThuoc: 3 }),
+  });
+  const monitoring = useQuery({
+    queryKey: ["monitoring", user?.id],
+    queryFn: ({ signal }) => layGiamSatHeThong(signal),
+  });
+  const sources = [locks, complaints, reconciliations, monitoring];
+  const busy = sources.some(source => source.isFetching);
+  const cards = [
+    { title: "Đề xuất khóa chờ duyệt", to: locksUrl, source: locks,
+      value: locks.data?.tongSo, note: "Từ kiểm duyệt viên" },
+    { title: "Khiếu nại chờ giải quyết", to: complaintsUrl, source: complaints,
+      value: complaints.data?.tongSo, note: "Giao dịch ví và gói đẩy tin" },
+    { title: "Phiên đối soát có sai lệch", to: reconciliationUrl, source: reconciliations,
+      value: reconciliations.data?.tongSo, note: "Tất cả các kỳ đối soát" },
+    { title: "Trạng thái dịch vụ", to: "/admin/giam-sat", source: monitoring,
+      value: monitoring.data && trangThaiDichVu(monitoring.data.trangThaiDichVu),
+      note: monitoring.data && `Tỷ lệ lỗi API ${monitoring.data.tyLeLoiApiPhanTram}%` },
+  ];
+  const rows = [
+    ...(locks.data?.noiDung ?? []).map(item => ({
+      id: item.id, type: "Đề xuất khóa", color: "purple", to: locksUrl, action: "Xem đề xuất",
+      subject: item.taiKhoanBiDeXuat.email, detail: item.lyDoDeXuat, time: item.taoLuc,
+    })),
+    ...(complaints.data?.noiDung ?? []).map(item => ({
+      id: item.id, type: "Khiếu nại", color: "red", to: complaintsUrl + "&openId=" + item.id,
+      action: "Xem phiếu", subject: item.emailNguoiGui || item.nguoiGuiId,
+      detail: item.lyDo, time: item.taoLuc,
+    })),
+    ...(reconciliations.data?.noiDung ?? []).map(item => ({
+      id: item.id, type: "Đối soát", color: "amber", to: reconciliationUrl, action: "Xem các phiên",
+      subject: item.maNguonCong + (item.laMoPhong ? " (mô phỏng)" : ""),
+      detail: `${item.soDongSaiLech} dòng sai lệch · ${item.loaiChay === "tu_dong_02h" ? "Tự động" : "Thủ công"}`,
+      time: item.taoLuc,
+    })),
+  ].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
 
   return (
     <div>
       <div className="staff-page-header">
         <div className="staff-page-title-group">
-          <h1>Tổng quan vận hành Quản trị viên</h1>
-          <p>
-            Xin chào <strong>{user?.hoTen || user?.email || "Quản trị viên"}</strong>. Trung tâm điều phối các tác vụ cần phê duyệt trong ngày, đối soát tài chính và giám sát toàn hệ thống.
-          </p>
+          <h1>Tổng quan vận hành</h1>
+          <p>Xin chào <strong>{user?.hoTen || user?.email}</strong>. Theo dõi các yêu cầu chờ quyết định và kết quả đối soát.</p>
         </div>
         <div className="staff-header-actions">
-          <Link to="/admin/thong-ke" className="staff-btn staff-btn-dark" style={{ textDecoration: "none" }}>
-            Mở bảng thống kê →
-          </Link>
-          <Link to="/admin/tai-khoan" className="staff-btn staff-btn-outline" style={{ textDecoration: "none" }}>
-            Quản lý tài khoản & Phân quyền
-          </Link>
+          <button type="button" className="staff-btn staff-btn-outline" disabled={busy}
+            onClick={() => sources.forEach(source => void source.refetch())}>
+            {busy ? "Đang tải…" : "Làm mới số liệu"}
+          </button>
+          <Link to="/admin/thong-ke" className="staff-btn staff-btn-dark">Thống kê theo kỳ →</Link>
         </div>
       </div>
-
-      {/* 4 KPI vận hành nhanh trong ngày */}
-      <div className="staff-kpi-grid">
-        <div className="staff-kpi-card">
-          <div className="staff-kpi-top">
-            <span className="staff-kpi-label">Đề xuất khóa & Kháng cáo chờ duyệt</span>
-            <span className="staff-badge purple">Tài khoản</span>
-          </div>
-          <div className="staff-kpi-value">5</div>
-          <div className="staff-kpi-sub">
-            <span className="staff-kpi-trend-warn">3 đề xuất từ Kiểm duyệt viên</span>
-            <span>• 2 email kháng cáo</span>
-          </div>
-        </div>
-
-        <div className="staff-kpi-card">
-          <div className="staff-kpi-top">
-            <span className="staff-kpi-label">Giao dịch lệch đối soát 02:00</span>
-            <span className="staff-badge amber">Tài chính ví</span>
-          </div>
-          <div className="staff-kpi-value">2</div>
-          <div className="staff-kpi-sub">
-            <span className="staff-kpi-trend-warn">Cần điều chỉnh ví thủ công</span>
-          </div>
-        </div>
-
-        <div className="staff-kpi-card">
-          <div className="staff-kpi-top">
-            <span className="staff-kpi-label">Khiếu nại người dùng chờ xử lý</span>
-            <span className="staff-badge red">Khiếu nại</span>
-          </div>
-          <div className="staff-kpi-value">4</div>
-          <div className="staff-kpi-sub">
-            <span>Liên quan bồi hoàn gói đẩy tin</span>
-          </div>
-        </div>
-
-        <div className="staff-kpi-card">
-          <div className="staff-kpi-top">
-            <span className="staff-kpi-label">Trạng thái vận hành hệ thống</span>
-            <span className="staff-badge green">Ổn định</span>
-          </div>
-          <div className="staff-kpi-value">100%</div>
-          <div className="staff-kpi-sub">
-            <span className="staff-kpi-trend-up">Mọi dịch vụ hoạt động bình thường</span>
-          </div>
-        </div>
+      <div className="staff-kpi-grid" aria-live="polite">
+        {cards.map(({ title, to, source, value, note }) => (
+          <Link key={to} className="staff-kpi-card" to={to}>
+            <span className="staff-kpi-label">{title}</span>
+            <strong className="staff-kpi-value">{value ?? (source.isPending ? "…" : "—")}</strong>
+            <span className="staff-kpi-sub">{source.isError ? "Không tải được dữ liệu mới" : note}</span>
+          </Link>
+        ))}
       </div>
-
-      {/* Bảng 1: Hàng chờ tác vụ cần Quản trị viên phê duyệt */}
-      <div className="staff-card">
+      <section className="staff-card">
         <div className="staff-card-header">
           <div>
-            <h3 className="staff-card-title">Hàng chờ tác vụ ưu tiên cần Quản trị viên quyết định</h3>
-            <p className="staff-card-subtitle">
-              Tổng hợp từ đề xuất của Kiểm duyệt viên, phiên đối soát tự động 02:00 và khiếu nại khách hàng
-            </p>
+            <h2 className="staff-card-title">Hồ sơ cần xem xét</h2>
+            <p className="staff-card-subtitle">Tối đa 3 hồ sơ mỗi nhóm, sắp xếp theo thời điểm tạo.</p>
           </div>
         </div>
-
-        <div className="staff-table-wrap">
-          <table className="staff-table">
-            <thead>
-              <tr>
-                <th>Mã việc</th>
-                <th>Phân loại</th>
-                <th>Đối tượng / Hồ sơ</th>
-                <th>Chi tiết cần xử lý</th>
-                <th>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pendingAdminTasks.map((t) => (
-                <tr key={t.id}>
-                  <td style={{ fontWeight: 700 }}>{t.id}</td>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{t.category}</div>
-                    <span className={`staff-badge ${t.badgeClass}`} style={{ marginTop: "4px" }}>
-                      {t.priorityLabel}
-                    </span>
-                  </td>
-                  <td style={{ fontWeight: 600, color: "#0f172a" }}>{t.subject}</td>
-                  <td style={{ color: "#475569" }}>{t.detail}</td>
-                  <td>
-                    <Link
-                      to={t.link}
-                      className="staff-btn staff-btn-dark staff-btn-sm"
-                      style={{ textDecoration: "none" }}
-                    >
-                      Đi tới xử lý →
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Lối tắt phân hệ Quản trị viên */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-          gap: "1rem",
-        }}
-      >
-        <div className="staff-card" style={{ marginBottom: 0, padding: "1.25rem" }}>
-          <span className="staff-badge blue">Báo cáo & Số liệu</span>
-          <h3 style={{ margin: "0.6rem 0 0.35rem", fontSize: "1rem" }}>Thống kê theo kỳ</h3>
-          <p style={{ fontSize: "0.84rem", color: "#64748b", margin: "0 0 1rem", lineHeight: 1.5 }}>
-            Xem doanh thu gói, bồi hoàn, tiền nạp ví và thống kê tin đăng, vi phạm theo khoảng ngày.
-          </p>
-          <Link to="/admin/thong-ke" className="staff-btn staff-btn-outline staff-btn-sm" style={{ textDecoration: "none" }}>
-            Mở bảng thống kê →
-          </Link>
-        </div>
-
-        <div className="staff-card" style={{ marginBottom: 0, padding: "1.25rem" }}>
-          <span className="staff-badge green">Nhân sự & Người dùng</span>
-          <h3 style={{ margin: "0.6rem 0 0.35rem", fontSize: "1rem" }}>Quản lý Tài khoản & Phân quyền</h3>
-          <p style={{ fontSize: "0.84rem", color: "#64748b", margin: "0 0 1rem", lineHeight: 1.5 }}>
-            Tạo tài khoản nhân sự mới, cấp quyền Kiểm duyệt viên / Quản trị viên, khóa tài khoản vi phạm và mở khóa kháng cáo.
-          </p>
-          <Link to="/admin/tai-khoan" className="staff-btn staff-btn-outline staff-btn-sm" style={{ textDecoration: "none" }}>
-            Quản lý tài khoản →
-          </Link>
-        </div>
-
-        <div className="staff-card" style={{ marginBottom: 0, padding: "1.25rem" }}>
-          <span className="staff-badge slate">Tài chính & Giám sát</span>
-          <h3 style={{ margin: "0.6rem 0 0.35rem", fontSize: "1rem" }}>Giám sát vận hành</h3>
-          <p style={{ fontSize: "0.84rem", color: "#64748b", margin: "0 0 1rem", lineHeight: 1.5 }}>
-            Xem trạng thái dịch vụ, tỷ lệ lỗi API, thời gian phản hồi và phiên đối soát gần nhất.
-          </p>
-          <Link to="/admin/giam-sat" className="staff-btn staff-btn-outline staff-btn-sm" style={{ textDecoration: "none" }}>
-            Xem bảng giám sát →
-          </Link>
-        </div>
-      </div>
+        {[locks, complaints, reconciliations].some(source => source.isError) &&
+          <p className="staff-data-message" role="alert">Chưa cập nhật được đầy đủ các nhóm. Hãy thử làm mới số liệu.</p>}
+        {rows.length > 0 ? (
+          <div className="staff-table-wrap">
+            <table className="staff-table">
+              <thead><tr><th>Phân loại</th><th>Đối tượng</th><th>Nội dung</th><th>Thời điểm</th><th>Thao tác</th></tr></thead>
+              <tbody>
+                {rows.map(row => (
+                  <tr key={row.id}>
+                    <td><span className={`staff-badge ${row.color}`}>{row.type}</span></td>
+                    <td>{row.subject}<div className="staff-card-subtitle">{row.id.slice(0, 8).toUpperCase()}</div></td>
+                    <td className="staff-summary-text">{row.detail}</td>
+                    <td>{dinhDangGio(row.time)}</td>
+                    <td><Link className="staff-btn staff-btn-dark staff-btn-sm" to={row.to}>{row.action}</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : busy ? <p className="staff-data-message">Đang tải hồ sơ…</p> :
+          locks.isSuccess && complaints.isSuccess && reconciliations.isSuccess &&
+            <p className="staff-data-message">Chưa có hồ sơ cần xem xét.</p>}
+      </section>
     </div>
   );
 }

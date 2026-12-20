@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
 import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import { toast } from "@/stores/useToastStore";
@@ -119,7 +120,8 @@ function useIdemIntent<T>(kind: IdemKind, userId: string | undefined) {
 }
 
 export function UserManagementPage() {
-  const [tab, setTab] = useState<Tab>("ALL");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get("tab") === "de-xuat" ? "PROPOSED_LOCK" : "ALL");
   const [roleFilter, setRoleFilter] = useState<"ALL" | VaiTroTaiKhoan>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "hoat_dong" | "bi_khoa">("ALL");
   const [searchInput, setSearchInput] = useState("");

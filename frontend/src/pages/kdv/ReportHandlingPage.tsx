@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/stores/useToastStore";
 import { LockProposalForm } from "@/components/kdv/LockProposalForm";
@@ -58,7 +59,8 @@ export function ReportHandlingPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [loadingList, setLoadingList] = useState(true);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(params.get("openId"));
   const [detail, setDetail] = useState<BaoCaoChoKdvResponse | null>(null);
   const [detailEtag, setDetailEtag] = useState<string>("");
   const [loadingDetail, setLoadingDetail] = useState(false);

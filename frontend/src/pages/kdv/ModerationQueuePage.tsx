@@ -32,7 +32,6 @@ interface VersionHistoryEntry {
 
 interface ModerationItem {
   id: string;
-  backendTinId?: string;
   phienBanHienTaiId: string;
   phienBanCapNhat: number;
   versionId: string;
@@ -53,9 +52,6 @@ interface ModerationItem {
   streetAddress: string;
   latitude: string;
   longitude: string;
-  ownerName: string;
-  ownerEmail: string;
-  ownerPhone: string;
   submittedAt: string; // Format: DD/MM/YYYY HH:mm
   description: string;
   versionHistory: VersionHistoryEntry[];
@@ -64,7 +60,6 @@ interface ModerationItem {
   reviewedBy?: string;
   reviewedAt?: string;
   images: string[];
-  isFromApi?: boolean;
 }
 
 const PROPERTY_TYPE_OPTIONS: { value: "ALL" | PropertyCategory; label: string }[] = [
@@ -90,7 +85,7 @@ const presetRejectionReasons = [
 ];
 
 function formatInstantToViDateTime(isoStr?: string | null): string {
-  if (!isoStr) return "20/11/2026 09:00";
+  if (!isoStr) return "—";
   const dt = new Date(isoStr);
   if (Number.isNaN(dt.getTime())) return isoStr;
   const dd = String(dt.getDate()).padStart(2, "0");
@@ -128,23 +123,11 @@ function mapDtoToModerationItem(
       ? [...nd.anh]
           .sort((a, b) => a.thuTu - b.thuTu)
           .map((a) => a.duongDanDoc || `/api/images/${a.id}/content`)
-      : [
-          "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1000&q=82",
-        ];
+      : [];
 
   const versionHistory: VersionHistoryEntry[] = existing?.versionHistory
     ? [...existing.versionHistory]
     : [];
-
-  if (dto.lyDoTuChoi && versionHistory.length === 0) {
-    versionHistory.push({
-      attempt: Math.max(1, nd.soPhienBan - 1),
-      decision: "bi_tu_choi",
-      reviewerName: "Kiểm duyệt viên hệ thống",
-      reviewedAt: formatInstantToViDateTime(dto.ngayDang),
-      reason: dto.lyDoTuChoi,
-    });
-  }
 
   let rentPeriod: string | undefined;
   if (nd.loaiGiaoDich === "cho_thue") {
@@ -155,7 +138,6 @@ function mapDtoToModerationItem(
 
   return {
     id: dto.id,
-    backendTinId: dto.id,
     phienBanHienTaiId: dto.phienBanHienTaiId || nd.id,
     phienBanCapNhat: dto.phienBanCapNhat,
     versionId: nd.id.slice(0, 8).toUpperCase(),
@@ -176,9 +158,6 @@ function mapDtoToModerationItem(
     streetAddress: nd.diaChi,
     latitude: nd.viDo,
     longitude: nd.kinhDo,
-    ownerName: existing?.ownerName || "Chủ tài khoản đã xác minh",
-    ownerEmail: existing?.ownerEmail || "Đã xác minh qua hệ thống",
-    ownerPhone: existing?.ownerPhone || "Bảo mật theo phân quyền KDV",
     submittedAt: formatInstantToViDateTime(nd.taoLuc || dto.ngayDang),
     description: nd.moTa,
     versionHistory,
@@ -187,7 +166,6 @@ function mapDtoToModerationItem(
     reviewedBy: existing?.reviewedBy,
     reviewedAt: existing?.reviewedAt,
     images: imageUrls,
-    isFromApi: true,
   };
 }
 
@@ -409,7 +387,7 @@ export function ModerationQueuePage() {
   // Quản lý mở/đóng dropdown
   const [activeDropdown, setActiveDropdown] = useState<ActiveDropdown>(null);
   const [activeDateInput, setActiveDateInput] = useState<"from" | "to" | null>("from");
-  const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date(2026, 10, 1));
+  const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Chế độ xem chi tiết
@@ -610,9 +588,7 @@ export function ModerationQueuePage() {
         return (
           item.id.toLowerCase().includes(q) ||
           item.versionId.toLowerCase().includes(q) ||
-          item.title.toLowerCase().includes(q) ||
-          item.ownerName.toLowerCase().includes(q) ||
-          item.ownerEmail.toLowerCase().includes(q)
+          item.title.toLowerCase().includes(q)
         );
       }
       return true;
@@ -702,10 +678,10 @@ export function ModerationQueuePage() {
     setRejectReason(item.rejectionReason || "");
     window.scrollTo({ top: 0, behavior: "smooth" });
 
-    // Nếu là tin thật từ Backend và đang chờ duyệt, gọi GET /api/moderation/listings/{id} để lấy đúng bản mới nhất & ETag
-    if (item.backendTinId && item.status === "cho_kiem_duyet") {
+    // Với tin đang chờ duyệt, gọi GET /api/moderation/listings/{id} để lấy đúng bản mới nhất & ETag
+    if (item.status === "cho_kiem_duyet") {
       try {
-        const { data } = await moderationService.getListingToModerate(item.backendTinId);
+        const { data } = await moderationService.getListingToModerate(item.id);
         // Phản hồi của lần mở trước không được ghi đè bản mới hơn.
         if (!conMo()) return;
         setItems((prev) =>
@@ -737,29 +713,29 @@ export function ModerationQueuePage() {
   const handleBackToList = () => {
     setRejectModalOpen(false);
     closeDetail();
+    if (viewingItem && viewingItem.status !== "cho_kiem_duyet") {
+      void loadModerationQueue(false);
+    }
   };
 
   const currentReviewerName = user?.hoTen
     ? `KDV. ${user.hoTen}`
-    : "KDV. Trần Minh Khoa";
+    : user?.email || "Kiểm duyệt viên";
 
   const handleApprove = async (item: ModerationItem) => {
     if (isSubmittingDecision) return;
     setIsSubmittingDecision(true);
 
     try {
-      let nextVersionCapNhat = item.phienBanCapNhat + 1;
-      if (item.backendTinId) {
-        const res = await moderationService.submitDecision(
-          item.backendTinId,
-          {
-            phienBanDaXemId: item.phienBanHienTaiId,
-            quyetDinh: "phe_duyet",
-          },
-          { ifMatch: item.phienBanCapNhat }
-        );
-        nextVersionCapNhat = res.phienBanCapNhat;
-      }
+      const res = await moderationService.submitDecision(
+        item.id,
+        {
+          phienBanDaXemId: item.phienBanHienTaiId,
+          quyetDinh: "phe_duyet",
+        },
+        { ifMatch: item.phienBanCapNhat }
+      );
+      const nextVersionCapNhat = res.phienBanCapNhat;
 
       const nowStr = formatInstantToViDateTime(new Date().toISOString());
       setItems((prev) =>
@@ -799,9 +775,7 @@ export function ModerationQueuePage() {
             "Phiên bản tin đã thay đổi (có thể KDV khác vừa quyết định hoặc chủ tin vừa cập nhật). Vui lòng xem lại bản mới nhất.",
           "Xung đột phiên bản (412)"
         );
-        if (item.backendTinId) {
-          handleOpenDetail(item);
-        }
+        handleOpenDetail(item);
       } else if (apiErr.status === 409 || apiErr.code === "TRANG_THAI_KHONG_HOP_LE") {
         toast.error(
           apiErr.message ||
@@ -841,19 +815,16 @@ export function ModerationQueuePage() {
     const trimmedReason = rejectReason.trim();
 
     try {
-      let nextVersionCapNhat = viewingItem.phienBanCapNhat + 1;
-      if (viewingItem.backendTinId) {
-        const res = await moderationService.submitDecision(
-          viewingItem.backendTinId,
-          {
-            phienBanDaXemId: viewingItem.phienBanHienTaiId,
-            quyetDinh: "tu_choi",
-            lyDo: trimmedReason,
-          },
-          { ifMatch: viewingItem.phienBanCapNhat }
-        );
-        nextVersionCapNhat = res.phienBanCapNhat;
-      }
+      const res = await moderationService.submitDecision(
+        viewingItem.id,
+        {
+          phienBanDaXemId: viewingItem.phienBanHienTaiId,
+          quyetDinh: "tu_choi",
+          lyDo: trimmedReason,
+        },
+        { ifMatch: viewingItem.phienBanCapNhat }
+      );
+      const nextVersionCapNhat = res.phienBanCapNhat;
 
       const nowStr = formatInstantToViDateTime(new Date().toISOString());
       setItems((prev) =>
@@ -929,7 +900,7 @@ export function ModerationQueuePage() {
         {/* Thanh điều hướng & Nút Back */}
         <div className="kdv-detail-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-            <button type="button" className="kdv-back-btn" onClick={handleBackToList}>
+            <button type="button" className="kdv-back-btn" disabled={isSubmittingDecision} onClick={handleBackToList}>
               <ArrowLeftIcon />
               Quay lại danh sách tin đăng
             </button>
@@ -983,6 +954,7 @@ export function ModerationQueuePage() {
 
               <div style={{ padding: "1.25rem" }}>
                 <div className="kdv-gallery-stage">
+                  {viewingItem.images.length === 0 ? <span>Không có ảnh</span> : <>
                   <img
                     src={viewingItem.images[safeImgIndex]}
                     alt={`${viewingItem.title} - ảnh ${safeImgIndex + 1}`}
@@ -990,6 +962,7 @@ export function ModerationQueuePage() {
                   <span className="kdv-gallery-counter">
                     Ảnh {safeImgIndex + 1} / {viewingItem.images.length}
                   </span>
+                  </>}
                 </div>
 
                 <div className="kdv-gallery-thumbs">
@@ -1111,7 +1084,7 @@ export function ModerationQueuePage() {
                   </div>
                 </div>
 
-                {/* Phần thông tin Chủ sở hữu, Thời điểm gửi duyệt & Lịch sử phiên bản */}
+                {/* Thông tin phiên bản và thời điểm gửi duyệt */}
                 <div
                   style={{
                     backgroundColor: "#f0fdf4",
@@ -1126,13 +1099,13 @@ export function ModerationQueuePage() {
                 >
                   <div>
                     <div style={{ color: "#166534", fontSize: "0.76rem", fontWeight: 600 }}>
-                      Chủ sở hữu tin đăng
+                      Phiên bản đang xem
                     </div>
                     <div style={{ fontWeight: 700, color: "#0f172a", marginTop: "3px", fontSize: "0.92rem" }}>
-                      {viewingItem.ownerName}
+                      Lần {viewingItem.versionNumber}
                     </div>
                     <div style={{ color: "#475569", fontSize: "0.8rem", marginTop: "2px" }}>
-                      {viewingItem.ownerEmail} • {viewingItem.ownerPhone}
+                      {viewingItem.versionId}
                     </div>
                   </div>
 
@@ -1161,7 +1134,7 @@ export function ModerationQueuePage() {
 
                   <div style={{ gridColumn: viewingItem.versionHistory.length > 0 ? "span 2" : undefined }}>
                     <div style={{ color: "#166534", fontSize: "0.76rem", fontWeight: 600 }}>
-                      Lịch sử phiên bản
+                      Thông tin thẩm định
                     </div>
                     <div style={{ fontWeight: 700, color: "#0f172a", marginTop: "3px", fontSize: "0.92rem" }}>
                       Số lần gửi nộp: {viewingItem.versionNumber} lần
@@ -1217,7 +1190,7 @@ export function ModerationQueuePage() {
                       </div>
                     ) : (
                       <div style={{ color: "#475569", fontSize: "0.8rem", marginTop: "2px" }}>
-                        Chưa có lịch sử kiểm duyệt trước đó
+                        {viewingItem.rejectionReason || "Không có thông tin từ chối trong phiên bản này."}
                       </div>
                     )}
                   </div>
@@ -1431,7 +1404,7 @@ export function ModerationQueuePage() {
         {/* 1. Ô tìm kiếm có kính lúp ở lề trước */}
         <div className="kdv-filter-search-col">
           <label className="kdv-filter-label" htmlFor="mod-search">
-            Tìm kiếm mã tin, tiêu đề, chủ tin
+            Tìm trong trang hiện tại
           </label>
           <div className="kdv-search-input-wrap">
             <SearchIcon />
@@ -1439,7 +1412,7 @@ export function ModerationQueuePage() {
               id="mod-search"
               type="text"
               className="kdv-search-input"
-              placeholder="Nhập mã TIN-2026..., email hoặc tên người đăng..."
+              placeholder="Nhập mã tin, mã phiên bản hoặc tiêu đề..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />

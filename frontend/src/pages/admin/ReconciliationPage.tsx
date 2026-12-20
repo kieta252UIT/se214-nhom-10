@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import { adminDoiSoatService } from "@/services/adminDoiSoatService";
@@ -90,7 +91,8 @@ function BadgeNguon({ trangThai }: { trangThai: TrangThaiNguonCong }) {
 }
 
 export function ReconciliationPage() {
-  const [boLoc, setBoLoc] = useState<BoLoc>("ALL");
+  const [params] = useSearchParams();
+  const [boLoc, setBoLoc] = useState<BoLoc>(params.get("tab") === "co_sai_lech" ? "co_sai_lech" : "ALL");
   const [trang, setTrang] = useState(0);
   const [du, setDu] = useState<TrangPhienDoiSoatResponse | null>(null);
   const [dangTai, setDangTai] = useState(true);
