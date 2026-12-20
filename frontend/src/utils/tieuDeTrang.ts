@@ -21,6 +21,8 @@ const TEN_TRANG: Record<string, string> = {
   "/kdv/dashboard": "Tổng quan công việc",
   "/kdv/tham-dinh": "Thẩm định tin đăng",
   "/kdv/bao-cao": "Báo cáo & Đề xuất khóa",
+  "/kdv/thong-tin-ca-nhan": "Thông tin cá nhân",
+  "/kdv/doi-mat-khau": "Đổi mật khẩu",
   "/admin": "Tổng quan vận hành",
   "/admin/dashboard": "Tổng quan vận hành",
   "/admin/thong-ke": "Thống kê & Phân tích",
@@ -28,6 +30,8 @@ const TEN_TRANG: Record<string, string> = {
   "/admin/doi-soat": "Đối soát & Điều chỉnh ví",
   "/admin/khieu-nai": "Giải quyết khiếu nại",
   "/admin/giam-sat": "Giám sát vận hành",
+  "/admin/thong-tin-ca-nhan": "Thông tin cá nhân",
+  "/admin/doi-mat-khau": "Đổi mật khẩu",
   "/403": "Không có quyền truy cập",
 };
 
