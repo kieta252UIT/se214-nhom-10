@@ -53,7 +53,7 @@ public interface KiemDuyetRepository {
         }
     }
 
-    /** Tin cho_kiem_duyet, ngày đăng tăng rồi id tăng. */
+    /** Tin cho_kiem_duyet, ngày đăng mới nhất trước, trùng ngày thì id tăng. */
     List<TinQuanLy> docHangCho(int boQua, int gioiHan);
 
     long demHangCho();

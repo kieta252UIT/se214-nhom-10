@@ -316,7 +316,8 @@ class KiemDuyetBaoCaoInMemoryApiTests {
                     "da_dong",
                     T0.plusSeconds(i)
             );
-            if (i == 50) {
+            // Danh sách xếp mới nhất trước nên báo cáo gửi sớm nhất nằm ở vị trí thứ 51.
+            if (i == 0) {
                 baoCaoThu51Id = id;
             }
         }

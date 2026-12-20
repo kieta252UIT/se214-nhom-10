@@ -141,7 +141,7 @@ public class PostgreSqlKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoRepos
             JOIN se214.tin_bat_dong_san t ON t.id = b.tin_id
             LEFT JOIN se214.phien_ban_tin p ON p.id = t.phien_ban_da_duyet_id AND t.trang_thai <> 'da_xoa'
             WHERE b.trang_thai = ?
-            ORDER BY b.gui_luc ASC, b.id ASC
+            ORDER BY b.gui_luc DESC, b.id ASC
             LIMIT ? OFFSET ?
             """;
 

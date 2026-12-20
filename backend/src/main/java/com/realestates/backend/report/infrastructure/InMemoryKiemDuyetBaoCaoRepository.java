@@ -153,7 +153,7 @@ public class InMemoryKiemDuyetBaoCaoRepository implements KiemDuyetBaoCaoReposit
         return baoCaoViPhamRepository.layTatCaBaoCao().stream()
                 .filter(bc -> trangThai.equals(bc.trangThai()))
                 .sorted(Comparator
-                        .comparing(BaoCaoLuuTru::guiLuc, Comparator.nullsLast(Instant::compareTo))
+                        .comparing(BaoCaoLuuTru::guiLuc, Comparator.nullsLast(Comparator.<Instant>reverseOrder()))
                         .thenComparing(BaoCaoLuuTru::id, MaTranQuyenSprint2.THU_TU_KHOA_UUID_POSTGRES))
                 .skip(boQua)
                 .limit(gioiHan)
