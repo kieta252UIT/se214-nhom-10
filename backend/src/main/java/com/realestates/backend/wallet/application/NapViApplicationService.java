@@ -415,6 +415,10 @@ public class NapViApplicationService {
                 rawPayload, chuKy, thoiDiemKy, eventId, providerHeader, tiepNhanLuc);
         KetQuaXacMinhCallback xacMinh = goiCong(() -> cong.xacMinhNguonVaTraCuuKhoanThu(callback));
         if (!xacMinh.hopLe()) {
+            if (xacMinh.maLoi() == LyDoTuChoiXacMinhCallback.SU_KIEN_KHONG_LIEN_QUAN) {
+                // Cổng đã ký nhưng không phải khoản thu của hệ thống (ví dụ dữ liệu mẫu khi xác nhận địa chỉ webhook).
+                return new KetQuaWebhookThanhToanResponse(true, "BO_QUA_KHONG_LIEN_QUAN", null, null, null, false, false);
+            }
             throw loiWebhook(xacMinh.maLoi());
         }
         BangChungThuTienCong bangChung = xacMinh.bangChung();

@@ -71,6 +71,15 @@ app:
     simulator-base-url: ${PAYMENT_SIMULATOR_BASE_URL:https://localhost/mo-phong-cong-thanh-toan}
     signature-max-future-skew-seconds: ${PAYMENT_SIGNATURE_MAX_FUTURE_SKEW_SECONDS:300}
     signature-max-age-seconds: ${PAYMENT_SIGNATURE_MAX_AGE_SECONDS:0}
+    # Cổng payOS (tiền thật, không có sandbox): đặt PAYMENT_GATEWAY_MODE=payos và ba khóa bên dưới.
+    # Webhook đăng ký với payOS: <địa chỉ công khai>/api/payments/webhook/payos
+    payos:
+      client-id: ${PAYOS_CLIENT_ID:}
+      api-key: ${PAYOS_API_KEY:}
+      checksum-key: ${PAYOS_CHECKSUM_KEY:}
+      base-url: ${PAYOS_BASE_URL:https://api-merchant.payos.vn}
+      return-url: ${PAYOS_RETURN_URL:http://localhost:5173/vi-tien}
+      cancel-url: ${PAYOS_CANCEL_URL:http://localhost:5173/vi-tien}
   security:
     allowed-origins: ${FRONTEND_ORIGIN:https://localhost,http://localhost:5173}
     cookie-secure: ${COOKIE_SECURE:true}

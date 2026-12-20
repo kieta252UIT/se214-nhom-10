@@ -130,3 +130,12 @@ $nap_vi$;
 -- UUID do backend cap: khong can cap USAGE sequence. Khong cap quyen lich su
 -- Flyway, TRUNCATE, CREATE, DELETE tin/tai khoan, hoac UPDATE/DELETE audit.
 COMMIT;
+
+-- V19: so link thanh toan payOS cua adapter cong (them va cap nhat ket qua, khong xoa).
+DO $payos$
+BEGIN
+    IF to_regclass('se214.phien_payos') IS NOT NULL THEN
+        GRANT SELECT, INSERT, UPDATE ON se214.phien_payos TO se214_runtime;
+    END IF;
+END
+$payos$;
