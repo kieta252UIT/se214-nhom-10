@@ -83,7 +83,7 @@
       "name": "app.payment.simulator-base-url",
       "type": "java.lang.String",
       "description": "URL gốc gắn nhãn mô phỏng dùng tạo đường dẫn phiên thanh toán giả lập.",
-      "defaultValue": "https://localhost/mo-phong-cong-thanh-toan"
+      "defaultValue": "/mo-phong-cong-thanh-toan"
     },
     {
       "name": "app.payment.simulator-store-path",
