@@ -1,0 +1,2 @@
+# Khoá mẫu công khai trong tài liệu payOS (trang "Kiểm tra dữ liệu với signature"), dùng làm véc-tơ kiểm chữ ký trong test. Không phải khoá thật.
+91e48b8d38df687d83db4a287077ce9aa9ee3505:backend/src/test/java/com/realestates/backend/wallet/infrastructure/payment/payos/CongThanhToanPayosAdapterTest.java:generic-api-key:73
