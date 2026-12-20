@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useAuth } from "@/hooks/useAuth";
+import { ReviewHistory } from "./ReviewHistory";
 import { moderationService } from "@/services/moderationService";
 import type { TinQuanLyDto } from "@/types/moderation";
 import {
@@ -21,14 +21,6 @@ type PropertyCategory =
   | "Đất nền"
   | "Phòng trọ"
   | "Khác";
-
-interface VersionHistoryEntry {
-  attempt: number;
-  decision: "da_duyet" | "bi_tu_choi";
-  reviewerName: string;
-  reviewedAt: string;
-  reason?: string;
-}
 
 interface ModerationItem {
   id: string;
@@ -54,11 +46,8 @@ interface ModerationItem {
   longitude: string;
   submittedAt: string; // Format: DD/MM/YYYY HH:mm
   description: string;
-  versionHistory: VersionHistoryEntry[];
   rejectionReason?: string;
   preliminaryResult?: string;
-  reviewedBy?: string;
-  reviewedAt?: string;
   images: string[];
 }
 
@@ -97,8 +86,7 @@ function formatInstantToViDateTime(isoStr?: string | null): string {
 }
 
 function mapDtoToModerationItem(
-  dto: TinQuanLyDto,
-  existing?: ModerationItem
+  dto: TinQuanLyDto
 ): ModerationItem {
   const nd = dto.noiDung;
   const category = (formatLoaiBdsLabel(nd.loaiBds) as PropertyCategory) || "Khác";
@@ -124,10 +112,6 @@ function mapDtoToModerationItem(
           .sort((a, b) => a.thuTu - b.thuTu)
           .map((a) => a.duongDanDoc || `/api/images/${a.id}/content`)
       : [];
-
-  const versionHistory: VersionHistoryEntry[] = existing?.versionHistory
-    ? [...existing.versionHistory]
-    : [];
 
   let rentPeriod: string | undefined;
   if (nd.loaiGiaoDich === "cho_thue") {
@@ -160,11 +144,8 @@ function mapDtoToModerationItem(
     longitude: nd.kinhDo,
     submittedAt: formatInstantToViDateTime(nd.taoLuc || dto.ngayDang),
     description: nd.moTa,
-    versionHistory,
-    rejectionReason: dto.lyDoTuChoi || existing?.rejectionReason,
+    rejectionReason: dto.lyDoTuChoi ?? undefined,
     preliminaryResult: dto.ketQuaSoBo,
-    reviewedBy: existing?.reviewedBy,
-    reviewedAt: existing?.reviewedAt,
     images: imageUrls,
   };
 }
@@ -363,8 +344,14 @@ function ExternalMapIcon() {
 type ActiveDropdown = "submission" | "category" | "date" | null;
 
 export function ModerationQueuePage() {
-  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const showHistory = searchParams.get("tab") === "lich-su" && !searchParams.has("openId");
+  const switchTab = (history: boolean) => {
+    const next = new URLSearchParams(searchParams);
+    if (history) next.set("tab", "lich-su");
+    else next.delete("tab");
+    setSearchParams(next);
+  };
   const [items, setItems] = useState<ModerationItem[]>([]);
   const [isLoadingQueue, setIsLoadingQueue] = useState(true);
   const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
@@ -477,7 +464,7 @@ export function ModerationQueuePage() {
             for (const p of prev) prevById.set(p.id, p);
 
             const mappedItems = pageData.noiDung.map((dto) =>
-              mapDtoToModerationItem(dto, prevById.get(dto.id))
+              mapDtoToModerationItem(dto)
             );
             // Phiếu đang mở nằm ngoài trang: giữ lại để màn chi tiết không biến mất khi tải lại.
             const kept = openOutsidePage ? prevById.get(openId) : undefined;
@@ -493,7 +480,7 @@ export function ModerationQueuePage() {
               const { data } = await moderationService.getListingToModerate(openId);
               if (conHienHanh()) {
                 setItems((prev) => [
-                  mapDtoToModerationItem(data, prev.find((entry) => entry.id === openId)),
+                  mapDtoToModerationItem(data),
                   ...prev.filter((entry) => entry.id !== openId),
                 ]);
               }
@@ -532,8 +519,8 @@ export function ModerationQueuePage() {
   );
 
   useEffect(() => {
-    loadModerationQueue(false, currentPage, pageSize);
-  }, [currentPage, pageSize, loadModerationQueue]);
+    if (!showHistory) void loadModerationQueue(false, currentPage, pageSize);
+  }, [currentPage, pageSize, loadModerationQueue, showHistory]);
 
   // Đóng dropdown khi click ra ngoài
   useEffect(() => {
@@ -686,7 +673,7 @@ export function ModerationQueuePage() {
         if (!conMo()) return;
         setItems((prev) =>
           prev.map((entry) =>
-            entry.id === item.id ? mapDtoToModerationItem(data, entry) : entry
+            entry.id === item.id ? mapDtoToModerationItem(data) : entry
           )
         );
       } catch (err: unknown) {
@@ -718,10 +705,6 @@ export function ModerationQueuePage() {
     }
   };
 
-  const currentReviewerName = user?.hoTen
-    ? `KDV. ${user.hoTen}`
-    : user?.email || "Kiểm duyệt viên";
-
   const handleApprove = async (item: ModerationItem) => {
     if (isSubmittingDecision) return;
     setIsSubmittingDecision(true);
@@ -737,27 +720,14 @@ export function ModerationQueuePage() {
       );
       const nextVersionCapNhat = res.phienBanCapNhat;
 
-      const nowStr = formatInstantToViDateTime(new Date().toISOString());
       setItems((prev) =>
         prev.map((entry) => {
           if (entry.id !== item.id) return entry;
-          const updatedHistory: VersionHistoryEntry[] = [
-            ...entry.versionHistory.filter((h) => h.attempt !== entry.versionNumber),
-            {
-              attempt: entry.versionNumber,
-              decision: "da_duyet",
-              reviewerName: currentReviewerName,
-              reviewedAt: nowStr,
-            },
-          ];
           const approvedEntry: ModerationItem = {
             ...entry,
             status: "da_duyet",
             phienBanCapNhat: nextVersionCapNhat,
             rejectionReason: undefined,
-            versionHistory: updatedHistory,
-            reviewedBy: currentReviewerName,
-            reviewedAt: nowStr,
           };
           return approvedEntry;
         })
@@ -826,28 +796,14 @@ export function ModerationQueuePage() {
       );
       const nextVersionCapNhat = res.phienBanCapNhat;
 
-      const nowStr = formatInstantToViDateTime(new Date().toISOString());
       setItems((prev) =>
         prev.map((entry) => {
           if (entry.id !== viewingItem.id) return entry;
-          const updatedHistory: VersionHistoryEntry[] = [
-            ...entry.versionHistory.filter((h) => h.attempt !== entry.versionNumber),
-            {
-              attempt: entry.versionNumber,
-              decision: "bi_tu_choi",
-              reviewerName: currentReviewerName,
-              reviewedAt: nowStr,
-              reason: trimmedReason,
-            },
-          ];
           const rejectedEntry: ModerationItem = {
             ...entry,
             status: "bi_tu_choi",
             phienBanCapNhat: nextVersionCapNhat,
             rejectionReason: trimmedReason,
-            versionHistory: updatedHistory,
-            reviewedBy: currentReviewerName,
-            reviewedAt: nowStr,
           };
           return rejectedEntry;
         })
@@ -1132,71 +1088,15 @@ export function ModerationQueuePage() {
                     </div>
                   </div>
 
-                  <div style={{ gridColumn: viewingItem.versionHistory.length > 0 ? "span 2" : undefined }}>
-                    <div style={{ color: "#166534", fontSize: "0.76rem", fontWeight: 600 }}>
-                      Thông tin thẩm định
-                    </div>
-                    <div style={{ fontWeight: 700, color: "#0f172a", marginTop: "3px", fontSize: "0.92rem" }}>
-                      Số lần gửi nộp: {viewingItem.versionNumber} lần
-                    </div>
-
-                    {viewingItem.versionHistory.length > 0 ? (
-                      <div style={{ marginTop: "7px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                        {viewingItem.versionHistory.map((hist) =>
-                          hist.decision === "da_duyet" ? (
-                            <div
-                              key={hist.attempt}
-                              style={{
-                                fontSize: "0.8rem",
-                                color: "#065f46",
-                                backgroundColor: "#ecfdf5",
-                                border: "1px solid #a7f3d0",
-                                borderRadius: "7px",
-                                padding: "6px 10px",
-                                lineHeight: 1.45,
-                              }}
-                            >
-                              <div>
-                                <strong>Lần {hist.attempt} — Đã phê duyệt</strong>
-                              </div>
-                              <div style={{ fontSize: "0.76rem", color: "#047857", marginTop: "2px" }}>
-                                Kiểm duyệt viên: <strong>{hist.reviewerName}</strong> • Thời điểm:{" "}
-                                <strong>{hist.reviewedAt}</strong>
-                              </div>
-                            </div>
-                          ) : (
-                            <div
-                              key={hist.attempt}
-                              style={{
-                                fontSize: "0.8rem",
-                                color: "#991b1b",
-                                backgroundColor: "#fef2f2",
-                                border: "1px solid #fecaca",
-                                borderRadius: "7px",
-                                padding: "6px 10px",
-                                lineHeight: 1.45,
-                              }}
-                            >
-                              <div>
-                                <strong>Lần {hist.attempt} bị từ chối:</strong> {hist.reason}
-                              </div>
-                              <div style={{ fontSize: "0.76rem", color: "#b91c1c", marginTop: "2px" }}>
-                                Kiểm duyệt viên: <strong>{hist.reviewerName}</strong> • Thời điểm:{" "}
-                                <strong>{hist.reviewedAt}</strong>
-                              </div>
-                            </div>
-                          )
-                        )}
-                      </div>
-                    ) : (
-                      <div style={{ color: "#475569", fontSize: "0.8rem", marginTop: "2px" }}>
-                        {viewingItem.rejectionReason || "Không có thông tin từ chối trong phiên bản này."}
-                      </div>
-                    )}
-                  </div>
                 </div>
               </div>
             </div>
+            <ReviewHistory
+              key={`${viewingItem.id}-${viewingItem.phienBanCapNhat}`}
+              listingId={viewingItem.id}
+              versionId={viewingItem.phienBanHienTaiId}
+              pending={isPendingModeration}
+            />
           </div>
 
           {/* CỘT PHẢI: QUYẾT ĐỊNH CỦA KIỂM DUYỆT VIÊN (CHỈ HIỆN KHI TIN ĐANG CHỜ KIỂM DUYỆT) */}
@@ -1251,34 +1151,6 @@ export function ModerationQueuePage() {
                     <strong>Phê duyệt</strong> để xuất bản ngay hoặc nhấn <strong>Từ chối</strong> để mở hộp thoại nhập lý do từ chối.
                   </div>
 
-                  {viewingItem.versionHistory.length > 0 && (
-                    <div
-                      style={{
-                        backgroundColor: "#eff6ff",
-                        border: "1px solid #bfdbfe",
-                        borderRadius: "9px",
-                        padding: "0.85rem 1rem",
-                        fontSize: "0.83rem",
-                        color: "#1e3a8a",
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      <div style={{ fontWeight: 700, marginBottom: "4px" }}>
-                        Lịch sử các lần kiểm duyệt trước:
-                      </div>
-                      {viewingItem.versionHistory.map((hist) => (
-                        <div key={hist.attempt} style={{ marginTop: "4px" }}>
-                          <div>
-                            • <strong>Lần {hist.attempt}:</strong>{" "}
-                            {hist.reason ? <em>“{hist.reason}”</em> : "Đã phê duyệt"}
-                          </div>
-                          <div style={{ fontSize: "0.75rem", color: "#1d4ed8", paddingLeft: "10px" }}>
-                            ({hist.reviewerName} • {hist.reviewedAt})
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </div>
             </div>
@@ -1399,6 +1271,14 @@ export function ModerationQueuePage() {
         </div>
       </div>
 
+      <div className="staff-subtabs" role="group" aria-label="Danh sách thẩm định">
+        <button type="button" className={`staff-subtab-btn ${!showHistory ? "active" : ""}`}
+          aria-pressed={!showHistory} onClick={() => switchTab(false)}>Hàng chờ</button>
+        <button type="button" className={`staff-subtab-btn ${showHistory ? "active" : ""}`}
+          aria-pressed={showHistory} onClick={() => switchTab(true)}>Lịch sử của tôi</button>
+      </div>
+      <div data-motion-panel={showHistory ? "history" : "queue"}>
+      {showHistory ? <ReviewHistory /> : <>
       {/* THANH BỘ LỌC THIẾT KẾ ĐỒNG BỘ VỚI TRANG CHỦ NGƯỜI DÙNG */}
       <div className="kdv-filter-bar" ref={filterBarRef}>
         {/* 1. Ô tìm kiếm có kính lúp ở lề trước */}
@@ -1899,6 +1779,8 @@ export function ModerationQueuePage() {
             </div>
           );
         })()}
+      </div>
+      </>}
       </div>
     </div>
   );

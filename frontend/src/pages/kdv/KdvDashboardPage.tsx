@@ -45,10 +45,15 @@ export function KdvDashboardPage() {
           <h1>Bàn làm việc Kiểm duyệt viên</h1>
           <p>Xin chào <strong>{user?.hoTen || user?.email}</strong>. Theo dõi tin đăng và báo cáo vi phạm cần xử lý.</p>
         </div>
-        <button type="button" className="staff-btn staff-btn-outline" disabled={busy}
-          onClick={() => { void listings.refetch(); void reports.refetch(); }}>
-          {busy ? "Đang tải…" : "Làm mới số liệu"}
-        </button>
+        <div className="staff-header-actions">
+          <button type="button" className="staff-btn staff-btn-outline" disabled={busy}
+            onClick={() => { void listings.refetch(); void reports.refetch(); }}>
+            {busy ? "Đang tải…" : "Làm mới số liệu"}
+          </button>
+          <Link to="/kdv/tham-dinh?tab=lich-su" className="staff-btn staff-btn-dark">
+            Lịch sử kiểm duyệt của tôi →
+          </Link>
+        </div>
       </div>
 
       <div className="staff-kpi-grid staff-queue-grid" aria-live="polite">
