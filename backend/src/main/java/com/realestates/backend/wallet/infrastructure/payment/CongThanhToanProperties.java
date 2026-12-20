@@ -17,7 +17,7 @@ public class CongThanhToanProperties {
 
     public static final String MODE_MO_PHONG = "mo_phong";
     public static final String DEFAULT_PROVIDER_CODE = "cong_mo_phong_se214";
-    public static final String DEFAULT_SIMULATOR_BASE_URL = "https://localhost/mo-phong-cong-thanh-toan";
+    public static final String DEFAULT_SIMULATOR_BASE_URL = "/mo-phong-cong-thanh-toan";
     public static final String DEFAULT_SIMULATOR_WEBHOOK_SECRET = "mo-phong-local-only";
 
     private String mode = MODE_MO_PHONG;

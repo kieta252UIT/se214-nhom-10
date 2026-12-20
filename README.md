@@ -10,7 +10,7 @@ Có hai cách. Cả hai đều chạy trên máy của bạn và dùng chung cá
 |---|---|---|
 | Cần tài khoản bên ngoài | Không | Supabase, payOS (tùy chọn) |
 | Đăng nhập, email, ảnh | Supabase local chạy bằng Docker (bước 4A) | Dự án Supabase của bạn (bước 4B) |
-| Nạp ví | Cổng mô phỏng, không có tiền thật | payOS, chuyển khoản thật (bước 8) |
+| Nạp ví | Cổng mô phỏng: tự chọn kết quả thanh toán, không có tiền thật | payOS, chuyển khoản thật (bước 8) |
 | Email xác minh | Vào hộp thư thử trên máy | Gửi tới hộp thư thật |
 
 Chưa có tài khoản nào thì làm theo cột **Demo mô phỏng**; phần [Demo mô phỏng](#demo-mô-phỏng) liệt kê những gì chạy được. Đổi sang dịch vụ thật về sau chỉ cần đổi biến môi trường ở bước 5 và 8, không phải dựng lại cơ sở dữ liệu.
@@ -252,8 +252,8 @@ Làm các bước 1–3, 4A, 5, 6, 7 và bỏ bước 8. Không cần tài kho�
 | Đăng tin, tải ảnh, kiểm duyệt, tìm kiếm, báo cáo vi phạm | Chạy đủ. Ảnh lưu ở Supabase local. |
 | Xác minh địa chỉ trên bản đồ | `MAP_PROVIDER_MODE=sandbox` kiểm tra cục bộ, không gọi dịch vụ ngoài. |
 | Mua gói, trừ ví, điều chỉnh ví | Chạy đủ. Ví chủ tin của dữ liệu demo có sẵn 500.000 đồng. |
-| Nạp ví | Tạo được yêu cầu nạp có nhãn `[MÔ PHỎNG]` và xem đồng hồ 5 phút. **Không hoàn tất được thanh toán**: liên kết "Mở trang thanh toán" của cổng mô phỏng trỏ tới một trang chưa có, nên yêu cầu sẽ hết hạn. Muốn thấy ví được cộng tiền thì dùng payOS ở bước 8. |
-| Đối soát | Không có khoản nạp thành công nào để đối chiếu. |
+| Nạp ví | Chạy đủ, không có tiền thật. Tạo yêu cầu nạp ở `/vi-tien`, bấm **Mở trang thanh toán** để sang trang của cổng `[MÔ PHỎNG]`, rồi chọn kết quả: thành công, thất bại hoặc hủy. Chọn thành công thì ví được cộng sau vài giây. Không chọn gì thì yêu cầu hết hạn sau 5 phút. |
+| Đối soát | Đối chiếu với sổ thu tiền riêng của cổng mô phỏng, gồm các khoản nạp mô phỏng đã chọn thành công. |
 
 Trình duyệt vẫn cần mạng để tải bản đồ và ảnh minh họa, xem bảng [Thật và mô phỏng](#thật-và-mô-phỏng).
 
@@ -303,7 +303,7 @@ Mặc định dưới đây theo [application.yaml](backend/src/main/resources/a
 | Supabase Auth | Gọi REST thật cả khi dùng bộ nhớ. `SUPABASE_URL` và `SUPABASE_ANON_KEY` cho đăng nhập (có thể dùng service role dự phòng). Đăng ký ưu tiên `SUPABASE_SERVICE_ROLE_KEY`. Không có nút bật Auth giả. | `SupabaseAuthRestClientAdapter` |
 | Email xác minh, quên mật khẩu | Auth gửi qua nhà cung cấp. Local thu thư thử ở `[local_smtp]`, `enabled=true`. `[auth.email].enable_confirmations=true` yêu cầu xác nhận. Không có biến SMTP của Spring. Kháng cáo mở khóa nhận thủ công ngoài ứng dụng. | [config.toml](supabase/config.toml), `UserManagementPage` |
 | Supabase Storage | `postgres` gọi REST bằng `SUPABASE_URL` và `SUPABASE_SERVICE_ROLE_KEY`. `SUPABASE_STORAGE_BUCKET` mặc định `anh-tin`, `SUPABASE_REPORT_STORAGE_BUCKET` mặc định `anh-bang-chung`. `in-memory` lưu ảnh trong RAM. | `SupabaseStorageRestClientAdapter`, `AnhBangChungStorageConfig` |
-| Thanh toán | `PAYMENT_GATEWAY_MODE=mo_phong` mặc định, không thu tiền thật và không hoàn tất được thanh toán từ giao diện. `payos` thu tiền thật qua payOS, cần ba khóa `PAYOS_*`; thiếu khóa thì báo chưa sẵn sàng. `unconfigured` báo chưa sẵn sàng. Webhook nhận tại `/api/payments/webhook/{mã nhà cung cấp}`. | `CongThanhToanMoPhongAdapter`, `CongThanhToanPayosAdapter`, `CongThanhToanFallbackConfig` |
+| Thanh toán | `PAYMENT_GATEWAY_MODE=mo_phong` mặc định, không thu tiền thật; trang `/mo-phong-cong-thanh-toan/pay/…` cho người demo chọn kết quả và chỉ hoạt động ở chế độ này. `payos` thu tiền thật qua payOS, cần ba khóa `PAYOS_*`; thiếu khóa thì báo chưa sẵn sàng. `unconfigured` báo chưa sẵn sàng. Webhook nhận tại `/api/payments/webhook/{mã nhà cung cấp}`. | `CongThanhToanMoPhongAdapter`, `ThanhToanMoPhongController`, `CongThanhToanPayosAdapter`, `CongThanhToanFallbackConfig` |
 | Xác minh bản đồ ở backend | `MAP_PROVIDER_MODE=sandbox` kiểm tra cục bộ, `osm` gọi Nominatim thật, `unconfigured` báo chưa cấu hình. `unavailable` giả lập gián đoạn, `fail` trả kết quả xác minh thất bại. | `MacDinhBanDoAdapter`, `OsmBanDoAdapter` |
 | Vị trí trình duyệt | Trang chủ hỏi quyền định vị qua `navigator.geolocation`. Từ chối hoặc hết thời gian chờ thì vẫn lấy gợi ý không gửi tọa độ. | [HomePage](frontend/src/pages/public/HomePage.tsx) |
 | Bản đồ và ảnh minh họa ở trình duyệt | Leaflet từ unpkg, lớp bản đồ Google, tìm địa chỉ Nominatim và ảnh Unsplash vẫn dùng mạng kể cả khi backend chạy sandbox. Không có biến tắt chung. | [Form đăng tin](frontend/src/components/user/UploadPropertyForm.tsx), [chi tiết tin](frontend/src/pages/public/PropertyDetailPage.tsx) |
@@ -319,7 +319,7 @@ Mặc định dưới đây theo [application.yaml](backend/src/main/resources/a
 | Đăng nhập trả **503** | Chưa cấu hình Supabase hoặc Auth không truy cập được. Kiểm tra bước 4–5 và khởi động lại backend trong phiên có biến. Chế độ bộ nhớ cũng gọi Auth. |
 | `/staff/login` từ chối | Đăng ký mới luôn là `nguoi_dung`. Cần đặt `se214.tai_khoan.vai_tro` thành `kiem_duyet_vien` hoặc `quan_tri_vien` theo [bước chuẩn bị demo](docs/ban-giao/kich-ban-demo-sprint-3.md), đăng nhập lại và chọn đúng vai trò. |
 | Đã đổi vai trò trên Supabase nhưng vẫn vào như người dùng thường | Vai trò nằm ở `se214.tai_khoan.vai_tro` trong PostgreSQL của ứng dụng, không nằm trong Supabase. Đổi ở đó rồi đăng nhập lại tại `/staff/login`. |
-| Bấm "Mở trang thanh toán" ra trang lỗi | Đang chạy cổng mô phỏng, xem [Demo mô phỏng](#demo-mô-phỏng). Dùng payOS ở bước 8 để nạp thật. |
+| Trang thanh toán mô phỏng báo không tìm thấy phiên | Backend đang chạy cổng khác (payOS), hoặc yêu cầu nạp được tạo trước khi đổi cổng. Tạo yêu cầu nạp mới. |
 | Chuyển khoản payOS xong nhưng ví chưa cộng | Kiểm tra đường hầm còn mở và địa chỉ webhook đã đăng ký đúng địa chỉ hiện tại (bước 8). Nếu webhook không tới, ví vẫn được cộng khi yêu cầu nạp hết hạn 5 phút, vì backend tự hỏi lại payOS. |
 | Nạp ví báo cổng thanh toán chưa sẵn sàng | `PAYMENT_GATEWAY_MODE=payos` nhưng thiếu một trong ba khóa `PAYOS_*`, hoặc khóa sai. Đặt lại rồi khởi động lại backend. |
 | Đăng nhập được nhưng tải ảnh lên lỗi | Service role key dán sai, thiếu hoặc khác project sẽ làm upload lỗi. Nhập lại ở backend, kiểm tra hai bucket private và khởi động lại. Không đưa khóa vào `VITE_*`. |

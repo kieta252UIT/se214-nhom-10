@@ -594,6 +594,17 @@ public class CongThanhToanMoPhongAdapter implements CongThanhToanPort {
     // API GIẢ LẬP CÓ NHÃN [MÔ PHỎNG] PHỤC VỤ KIỂM THỬ S3-02, S3-05, S3-06, S3-10, S3-12
     // =========================================================================
 
+    /** Tra phiên thanh toán mô phỏng theo mã yêu cầu nạp, phục vụ trang thanh toán giả lập. */
+    public Optional<KetQuaPhienThanhToan> timPhienTheoMaYeuCauNap(String maYeuCauNap) {
+        if (maYeuCauNap == null || maYeuCauNap.isBlank()) {
+            return Optional.empty();
+        }
+        return thucThiTrongKhoaKho(() -> {
+            napTuKhoDocLap();
+            return Optional.ofNullable(phienTheoMaYeuCau.get(maYeuCauNap.trim())).map(phien -> phien.toKetQua(true));
+        });
+    }
+
     /**
      * Tạo thông báo callback giả lập theo kịch bản chuẩn (đúng hạn, muộn, trùng, sai chữ ký,
      * sai mã, sai tiền, sai VND, thất bại, hủy, nguồn redirect/client).
