@@ -864,10 +864,6 @@
 }
 
 .sp-map-bounds-bar {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1047,86 +1043,46 @@
 }
 
 .sp-map-panel {
-  position: relative;
-  display: grid;
-  min-height: 490px;
-  overflow: hidden;
-  place-items: center;
   border: 1px solid #e1e9e4;
   border-radius: 14px;
-  background-color: #e8eee8;
-  background-image: linear-gradient(28deg, transparent 47%, #ffffff 48%, #ffffff 51%, transparent 52%),
-    linear-gradient(145deg, transparent 40%, #ffffff 41%, #ffffff 44%, transparent 45%),
-    repeating-linear-gradient(90deg, transparent 0 92px, rgb(145 173 156 / 19%) 93px 96px),
-    repeating-linear-gradient(0deg, transparent 0 76px, rgb(145 173 156 / 18%) 77px 80px);
+  overflow: hidden;
+  background: white;
 }
 
-.sp-map-road {
+.sp-map-stage { position: relative; isolation: isolate; }
+.sp-real-map { height: clamp(320px, 56vh, 560px); background: #edf5f1; }
+.sp-map-stage p {
   position: absolute;
-  top: 48%;
-  left: -5%;
-  width: 110%;
-  height: 21px;
-  background: #ffffff;
-  transform: rotate(-17deg);
-  box-shadow: 0 0 0 1px rgb(117 148 130 / 10%);
-}
-
-.sp-map-marker {
-  position: absolute;
-  z-index: 1;
+  inset: 0;
   display: grid;
-  gap: 3px;
-  border: 1px solid #e1eae5;
-  border-radius: 8px;
-  background: #ffffff;
-  padding: 8px 10px;
-  box-shadow: 0 5px 15px rgb(25 54 42 / 14%);
+  place-items: center;
+  text-align: center;
+  padding: 16px;
 }
 
-.sp-map-marker strong {
-  color: var(--green);
-  font-size: 13px;
+.sp-price-pin span {
+  display: inline-block;
+  transform: translate(-50%, -100%);
+  padding: 6px 10px;
+  border-radius: 10px 10px 10px 0;
+  font: bold 12px "Segoe UI", sans-serif;
+  color: white;
+  background: #08775f;
+  box-shadow: 0 2px 6px #0f30284d;
+  white-space: nowrap;
 }
 
-.sp-map-marker span {
-  color: #788981;
-  font-size: 10px;
-}
-
-.sp-marker-one {
-  top: 26%;
-  left: 24%;
-}
-
-.sp-marker-two {
-  top: 51%;
-  left: 59%;
-}
-
-.sp-marker-three {
-  top: 68%;
-  left: 35%;
-}
-
+.sp-price-pin:hover span, .sp-price-pin:focus span { background: #102f27; }
 .sp-map-panel > p {
-  position: absolute;
-  right: 14px;
-  bottom: 12px;
+  padding: 12px;
   display: flex;
+  gap: 8px;
   align-items: center;
-  gap: 6px;
-  margin: 0;
-  border-radius: 7px;
-  background: rgb(255 255 255 / 92%);
-  padding: 8px 10px;
-  color: #60766b;
-  font-size: 11px;
+  font-size: 13px;
+  color: #476459;
 }
 
-.sp-map-panel > p svg {
-  width: 14px;
-}
+.sp-map-panel > p svg { width: 18px; }
 
 .sp-recommendations {
   padding: 64px 0 70px;

@@ -676,42 +676,6 @@
   box-shadow: 0 4px 8px -2px rgba(13, 156, 141, 0.28);
 }
 
-.wp-page-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 24px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid #e3ece7;
-}
-
-.wp-eyebrow {
-  margin: 0 0 10px;
-  color: #08775f;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.wp-page-header h1 {
-  margin: 6px 0 0;
-  color: #12271f;
-  font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-  font-size: clamp(24px, 2.8vw, 32px);
-  font-weight: 700;
-  letter-spacing: normal;
-  line-height: 1.25;
-}
-
-.wp-page-header p:not(.wp-eyebrow) {
-  margin: 6px 0 0;
-  color: #64786f;
-  font-size: 13.5px;
-}
-
 .wp-top-grid {
   display: grid;
   grid-template-columns: minmax(290px, 380px) minmax(0, 1fr);

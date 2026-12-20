@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router";
 
 export interface PropertyItem {
-  id: string | number;
+  id: string;
   title: string;
   price: string;
   convertedPrice?: string | null;
@@ -26,7 +26,7 @@ export interface PropertyCardProps {
   tag?: string;
   isSponsored?: boolean;
   isFavorite?: boolean;
-  onToggleFavorite?: (id: string | number) => void;
+  onToggleFavorite?: (id: string) => void;
   favoriteDisabled?: boolean;
   className?: string;
 }

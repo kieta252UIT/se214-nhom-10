@@ -1,3 +1,4 @@
+import { availableBoostPackages } from "@/utils/boostQuote";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
@@ -246,6 +247,8 @@ export function WalletPage() {
     [loadPendingComplaintsMap]
   );
 
+  const [listingsError, setListingsError] = useState(false);
+  const [quoteReload, setQuoteReload] = useState(0);
   const loadWalletAndListings = useCallback(async () => {
     if (!isAuthenticated) return;
     setIsLoadingWallet(true);
@@ -255,6 +258,7 @@ export function WalletPage() {
         listingService.fetchMyListings(),
       ]);
 
+      setListingsError(listingsResult.status === "rejected");
       if (listingsResult.status === "fulfilled") {
         const approved = listingsResult.value.filter(
           (item) => item.status === "approved"
@@ -269,6 +273,7 @@ export function WalletPage() {
       if (walletResult.status === "fulfilled") {
         setWallet(walletResult.value);
       } else {
+        setWallet(null);
         const apiErr = walletResult.reason as { message?: string };
         toast.error(
           apiErr?.message || "Không thể tải thông tin ví điện tử.",
@@ -316,17 +321,12 @@ export function WalletPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedListingId]);
+  }, [selectedListingId, quoteReload]);
 
   const handleDepositConfirmed = useCallback(() => {
     void loadWalletAndListings();
-    if (selectedListingId) {
-      walletService
-        .getBoostQuote(selectedListingId)
-        .then((res) => setQuote(res))
-        .catch(() => {});
-    }
-  }, [loadWalletAndListings, selectedListingId]);
+    setQuoteReload((n) => n + 1);
+  }, [loadWalletAndListings]);
 
   useEffect(() => {
     handleDepositConfirmedRef.current = handleDepositConfirmed;
@@ -553,31 +553,8 @@ export function WalletPage() {
     [userId]
   );
 
-  const packages = useMemo(() => {
-    if (quote?.cacGoiHoTro && quote.cacGoiHoTro.length > 0) {
-      return quote.cacGoiHoTro;
-    }
-    return [
-      {
-        maGoi: "GOI_7_NGAY",
-        tenGoi: "Gói đẩy tin 7 ngày",
-        giaVnd: 49000,
-        thoiLuongNgay: 7,
-      },
-      {
-        maGoi: "GOI_30_NGAY",
-        tenGoi: "Gói đẩy tin 30 ngày",
-        giaVnd: 179000,
-        thoiLuongNgay: 30,
-      },
-    ];
-  }, [quote]);
-
-  const selectedPackage = useMemo(
-    () =>
-      packages.find((p) => p.maGoi === selectedPackageCode) || packages[0],
-    [packages, selectedPackageCode]
-  );
+  const packages = availableBoostPackages(quote, selectedListingId);
+  const selectedPackage = packages.find((p) => p.maGoi === selectedPackageCode) ?? packages[0];
 
   const currentBalance = Number(
     wallet?.soDuVnd ?? quote?.soDuHienTaiVnd ?? 0
@@ -625,12 +602,15 @@ export function WalletPage() {
         res.thongDiep || "Đã kích hoạt gói đẩy tin thành công!",
         "Mua gói thành công"
       );
-      const [updatedWallet, updatedQuote] = await Promise.all([
+      const [updatedWallet, updatedQuote] = await Promise.allSettled([
         walletService.getMyWallet(),
         walletService.getBoostQuote(selectedListingId),
       ]);
-      setWallet(updatedWallet);
-      setQuote(updatedQuote);
+      setWallet(updatedWallet.status === "fulfilled" ? updatedWallet.value : null);
+      setQuote(updatedQuote.status === "fulfilled" ? updatedQuote.value : null);
+      if (updatedWallet.status === "rejected" || updatedQuote.status === "rejected") {
+        toast.warning("Đã mua gói. Hãy làm mới để cập nhật số dư và thời hạn.", "Chưa đồng bộ đủ dữ liệu");
+      }
       setAgreeAccumulate(false);
       setIntentKey(generatePurchaseIntentKey());
     } catch (err: unknown) {
@@ -658,10 +638,10 @@ export function WalletPage() {
   const transactions: GiaoDichViItemDto[] = wallet?.giaoDichGanDay ?? [];
 
   return (
-    <section className="mp-manage-content">
-      <div className="wp-page-header">
+    <section className="spp-container">
+      <div className="spp-header">
         <div>
-          <p className="wp-eyebrow">Tài chính cá nhân</p>
+          <p className="sp-eyebrow">Tài chính cá nhân</p>
           <h1>Ví điện tử &amp; Gói đẩy tin</h1>
           <p>
             Nạp tiền vào ví, chọn mua hoặc cộng dồn gói đẩy tin tài trợ, đối
@@ -683,17 +663,18 @@ export function WalletPage() {
               className="wp-refresh-btn"
               onClick={() => {
                 void loadWalletAndListings();
+                setQuoteReload((n) => n + 1);
                 void loadPendingComplaintsMap();
                 setDepositReloadSignal((n) => n + 1);
                 setComplaintsReloadSignal((n) => n + 1);
               }}
-              disabled={isLoadingWallet}
+              disabled={isLoadingWallet || isPurchasing}
             >
               {isLoadingWallet ? "Đang tải..." : "Làm mới"}
             </button>
           </div>
           <div className="wp-balance-amount">
-            {isLoadingWallet ? "..." : formatVnd(wallet?.soDuVnd)}
+            {isLoadingWallet ? "..." : wallet ? formatVnd(wallet.soDuVnd) : "Chưa tải được"}
           </div>
           <p className="wp-balance-sub">
             Cập nhật lần cuối: {formatDateTimeVi(wallet?.capNhatLuc)}
@@ -770,7 +751,9 @@ export function WalletPage() {
             <>
               <h2>Đăng ký / Cộng dồn Gói Đẩy Tin</h2>
 
-              {approvedListings.length === 0 ? (
+              {listingsError ? (
+                <p role="alert">Không tải được danh sách tin. Hãy bấm Làm mới để thử lại.</p>
+              ) : approvedListings.length === 0 ? (
                 <div className="wp-empty-listings">
                   <p>
                     Bạn hiện chưa có tin đăng nào ở trạng thái{" "}
@@ -788,6 +771,7 @@ export function WalletPage() {
                     </label>
                     <select
                       id="wp-select-listing"
+                      disabled={isPurchasing}
                       value={selectedListingId}
                       onChange={(e) => {
                         setSelectedListingId(e.target.value);
@@ -805,6 +789,10 @@ export function WalletPage() {
                   {isLoadingQuote ? (
                     <p className="wp-loading-inline">
                       Đang tải báo giá gói và kiểm tra trạng thái gói hiện tại...
+                    </p>
+                  ) : !selectedPackage ? (
+                    <p className="wp-loading-inline" role="status">
+                      {errorMessage || "Hiện không có gói đẩy tin khả dụng cho tin này."}
                     </p>
                   ) : (
                     <>
@@ -834,6 +822,7 @@ export function WalletPage() {
                             return (
                               <button
                                 key={pkg.maGoi}
+                                disabled={isPurchasing}
                                 type="button"
                                 className={`wp-pkg-option ${active ? "selected" : ""}`}
                                 onClick={() => handleSelectPackage(pkg.maGoi)}
@@ -983,7 +972,7 @@ export function WalletPage() {
           className={`wp-section-tab ${bottomTab === "ledger" ? "active" : ""}`}
           onClick={() => setBottomTab("ledger")}
         >
-          Sổ giao dịch ví ({transactions.length})
+          Sổ giao dịch ví {wallet && `(${transactions.length})`}
         </button>
         <button
           type="button"
@@ -1019,11 +1008,15 @@ export function WalletPage() {
               </p>
             </div>
             <span className="wp-ledger-count">
-              {transactions.length} bút toán
+              {wallet && `${transactions.length} bút toán`}
             </span>
           </div>
 
-          {transactions.length === 0 ? (
+          {!wallet ? (
+            <div className="mp-empty-state" role="status">
+              {isLoadingWallet ? "Đang tải sổ giao dịch…" : "Không tải được sổ giao dịch. Hãy bấm Làm mới để thử lại."}
+            </div>
+          ) : transactions.length === 0 ? (
             <div className="mp-empty-state">
               Chưa có giao dịch nào được ghi nhận trong sổ giao dịch ví của bạn.
             </div>

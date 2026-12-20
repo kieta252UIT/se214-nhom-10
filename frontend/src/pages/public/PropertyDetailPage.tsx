@@ -4,8 +4,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { ReportListingModal } from "@/components/property/ReportListingModal";
 import { searchService } from "@/services/searchService";
 import { favoriteService } from "@/services/favoriteService";
-import { mockProperties } from "@/data/mockProperties";
-import type { MyListingItem } from "@/types/listing";
+import { listingService } from "@/services/listingService";
+import type { ServerListingResponse } from "@/types/listing";
 import type { TinCongKhaiDto } from "@/types/search";
 import {
   formatDienTichM2,
@@ -17,141 +17,39 @@ import {
 } from "@/utils/priceFormatter";
 import "./property-detail-page.css";
 
-const DEFAULT_FALLBACK_IMAGE =
-  "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fit=crop&w=1200&q=82";
+const ownerStatuses: Record<string, string> = {
+  da_duyet: "Đã duyệt",
+  cho_kiem_duyet: "Chờ kiểm duyệt",
+  bi_tu_choi: "Bị từ chối",
+  bi_go_vi_pham: "Đã gỡ do vi phạm",
+  da_xoa: "Đã xóa",
+};
 
-function buildTinFromMyListing(
-  myItem: MyListingItem,
-  ownerFallback?: { hoTen?: string | null; soDienThoai?: string | null }
-): TinCongKhaiDto {
-  const raw = myItem.rawPayload;
-  const loaiGiaoDich =
-    raw?.loaiGiaoDich === "cho_thue" || myItem.price?.includes("/")
-      ? "cho_thue"
-      : "ban";
-  const donViGia =
-    raw?.donViGia || (loaiGiaoDich === "cho_thue" ? "vnd_thang" : "vnd_tong");
-  const loaiBds = raw?.loaiBds || "can_ho";
-  const giaGoc = String(raw?.giaGoc ?? myItem.priceVnd ?? 0);
-  const dienTichM2 = String(raw?.dienTichM2 ?? myItem.area ?? 0);
-  const imageList =
-    raw?.anhIds && raw.anhIds.length > 0
-      ? raw.anhIds.map((imgId: string, idx: number) => ({
-          id: imgId,
-          thuTu: idx + 1,
-          duongDanDoc: `/api/images/${imgId}/content`,
-        }))
-      : [
-          {
-            id: "my-img-1",
-            thuTu: 1,
-            duongDanDoc: myItem.image || DEFAULT_FALLBACK_IMAGE,
-          },
-        ];
+type ListingDetail = Omit<TinCongKhaiDto, "trangThai" | "noiDung"> & {
+  trangThai: string;
+  noiDung: Omit<TinCongKhaiDto["noiDung"], "taoLuc">;
+};
 
+function ownerDetail(
+  item: ServerListingResponse,
+  lienHe: TinCongKhaiDto["lienHe"]
+): ListingDetail {
   return {
-    id: String(myItem.id),
-    trangThai: "da_duyet",
-    ngayDang: new Date().toISOString(),
+    id: item.id,
+    ngayDang: item.ngayDang,
+    trangThai: item.trangThai,
+    lienHe,
     noiDung: {
-      id: myItem.phienBanHienTaiId || `ver-${myItem.id}`,
-      soPhienBan: 1,
-      tieuDe: raw?.tieuDe || myItem.title,
-      moTa:
-        raw?.moTa ||
-        `${myItem.title}. Địa chỉ: ${myItem.address || "Đang cập nhật"}.`,
-      loaiGiaoDich,
-      loaiBds,
-      giaGoc,
-      donViGia,
+      ...item,
+      id: item.phienBanHienTaiId,
+      giaGoc: String(item.giaGoc),
+      dienTichM2: String(item.dienTichM2),
+      viDo: String(item.viDo),
+      kinhDo: String(item.kinhDo),
       giaQuyDoiHienThi: null,
-      dienTichM2,
-      diaChi: raw?.diaChi || myItem.address || "Đang cập nhật",
-      khuVuc:
-        raw?.khuVuc ||
-        [myItem.ward, myItem.city].filter(Boolean).join(", ") ||
-        myItem.address ||
-        "Đang cập nhật",
-      viDo: String(raw?.viDo ?? "10.7769"),
-      kinhDo: String(raw?.kinhDo ?? "106.7009"),
-      taoLuc: new Date().toISOString(),
-      anh: imageList,
-    },
-    lienHe: {
-      hoTen: ownerFallback?.hoTen || "Chủ sở hữu tin đăng",
-      soDienThoai: ownerFallback?.soDienThoai || null,
-    },
-  };
-}
-
-function buildDemoTinCongKhai(numericId: number): TinCongKhaiDto | null {
-  const found = mockProperties.find((item) => Number(item.id) === numericId);
-  if (!found) return null;
-
-  const isRent = found.transaction === "Cho thuê";
-  const loaiGiaoDich = isRent ? "cho_thue" : "ban";
-  const donViGia = isRent ? "vnd_thang" : "vnd_tong";
-  const loaiBds =
-    found.type === "Căn hộ chung cư"
-      ? "can_ho"
-      : found.type === "Nhà riêng"
-      ? "nha_rieng"
-      : found.type === "Đất nền"
-      ? "dat"
-      : found.type === "Phòng trọ"
-      ? "phong_tro"
-      : "khac";
-
-  const sizeNum = Number(found.size) || 75;
-  const pricePerM2 = Math.round(found.priceValue / sizeNum);
-
-  return {
-    id: String(found.id),
-    trangThai: "da_duyet",
-    ngayDang: "2026-11-20T08:30:00Z",
-    noiDung: {
-      id: `demo-ver-${found.id}`,
-      soPhienBan: 1,
-      tieuDe: found.title,
-      moTa: `${found.title} tọa lạc tại ${found.place}. Không gian thiết kế thoáng đãng, kết nối giao thông thuận tiện đến các tiện ích trung tâm, trường học và khu thương mại. Thông tin đã được kiểm duyệt công khai trên hệ thống HomeFinder.`,
-      loaiGiaoDich,
-      loaiBds,
-      giaGoc: String(found.priceValue),
-      donViGia,
-      giaQuyDoiHienThi: {
-        giaTri: `${pricePerM2}.00`,
-        donVi: isRent ? "vnd_m2_thang" : "vnd_m2",
-        chuThich: "Giá quy đổi tham khảo; không dùng để lọc.",
-      },
-      dienTichM2: String(sizeNum),
-      diaChi: `${found.ward || found.place}`,
-      khuVuc: found.place,
-      viDo: "10.7885",
-      kinhDo: "106.7425",
-      taoLuc: "2026-11-20T08:00:00Z",
-      anh: [
-        {
-          id: `img-${found.id}-1`,
-          thuTu: 1,
-          duongDanDoc: found.image || DEFAULT_FALLBACK_IMAGE,
-        },
-        {
-          id: `img-${found.id}-2`,
-          thuTu: 2,
-          duongDanDoc:
-            "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=82",
-        },
-        {
-          id: `img-${found.id}-3`,
-          thuTu: 3,
-          duongDanDoc:
-            "https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?auto=format&fit=crop&w=1200&q=82",
-        },
-      ],
-    },
-    lienHe: {
-      hoTen: "Nguyễn Minh Tuấn",
-      soDienThoai: "0908341289",
+      anh: item.anhIds.map((id, index) => ({
+        id, thuTu: index + 1, duongDanDoc: `/api/images/${id}/content`,
+      })),
     },
   };
 }
@@ -174,7 +72,8 @@ export function PropertyDetailPage() {
   const location = useLocation();
   const { isAuthenticated, isUser, user } = useAuth();
 
-  const [listing, setListing] = useState<TinCongKhaiDto | null>(null);
+  const ownerPreview = isUser && location.state?.previewMyListingId === id;
+  const [listing, setListing] = useState<ListingDetail | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [notFound, setNotFound] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -203,16 +102,20 @@ export function PropertyDetailPage() {
     setActiveImageIdx(0);
     setAnhChinhDaTai(false);
 
-    searchService
-      .getPublicListingDetail(id)
+    setListing(null);
+    setIsLightboxOpen(false);
+    const request = ownerPreview
+      ? listingService.fetchMyListing(id).then((item) => ownerDetail(item, {
+          hoTen: user?.hoTen ?? null, soDienThoai: user?.soDienThoai ?? null,
+        }))
+      : searchService.getPublicListingDetail(id);
+    request
       .then((data) => {
         if (!active) return;
         setListing(data);
         setIsLoading(false);
         if (
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-            id
-          ) &&
+          !ownerPreview &&
           isAuthenticated &&
           isUser &&
           user?.emailDaXacMinh
@@ -227,37 +130,7 @@ export function PropertyDetailPage() {
         // api.ts trả lỗi đã chuẩn hóa: mã HTTP nằm ở err.status.
         const status = (err as { status?: number })?.status;
 
-        // 1. Kiểm tra nếu người dùng bấm xem từ trang Quản lý tin đăng cá nhân (/quan-ly-tin)
-        const statePreview = (
-          location.state as { previewMyListing?: MyListingItem } | null
-        )?.previewMyListing;
-        const matchedMyListing =
-          statePreview && String(statePreview.id) === String(id)
-            ? statePreview
-            : undefined;
-
-        if (matchedMyListing) {
-          setListing(
-            buildTinFromMyListing(matchedMyListing, {
-              hoTen: user?.hoTen,
-              soDienThoai: user?.soDienThoai,
-            })
-          );
-          setIsLoading(false);
-          return;
-        }
-
-        // 2. Nếu là ID số của dữ liệu mẫu minh họa khi xem demo
-        if (/^\d+$/.test(id)) {
-          const demo = buildDemoTinCongKhai(Number(id));
-          if (demo) {
-            setListing(demo);
-            setIsLoading(false);
-            return;
-          }
-        }
-
-        if (status === 404) {
+        if (status === 404 || status === 400) {
           setNotFound(true);
         } else {
           setErrorMsg(
@@ -270,11 +143,11 @@ export function PropertyDetailPage() {
     return () => {
       active = false;
     };
-  }, [id, isAuthenticated, isUser, location.state, user?.emailDaXacMinh, user?.hoTen, user?.soDienThoai]);
+  }, [id, isAuthenticated, isUser, ownerPreview, user?.emailDaXacMinh, user?.hoTen, user?.soDienThoai]);
 
   // Kiểm tra trạng thái đã lưu trong danh sách yêu thích (đọc đủ các trang ngoài 50 mục đầu - M14)
   useEffect(() => {
-    if (!isAuthenticated || !id || /^\d+$/.test(id)) return;
+    if (!isAuthenticated || !id || !isUser || ownerPreview) return;
     let active = true;
     setIsFavorite(false);
     setLoiYeuThich(false);
@@ -294,12 +167,12 @@ export function PropertyDetailPage() {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, id, luotTaiYeuThich]);
+  }, [isAuthenticated, isUser, ownerPreview, id, luotTaiYeuThich]);
 
   const images = useMemo(() => {
     if (!listing?.noiDung?.anh || listing.noiDung.anh.length === 0) {
       return [
-        { id: "fallback", thuTu: 1, duongDanDoc: DEFAULT_FALLBACK_IMAGE },
+        { id: "fallback", thuTu: 1, duongDanDoc: "/no-photo.svg" },
       ];
     }
     return [...listing.noiDung.anh].sort((a, b) => a.thuTu - b.thuTu);
@@ -334,11 +207,6 @@ export function PropertyDetailPage() {
 
   const handleToggleFavorite = async () => {
     if (!listing) return;
-
-    if (/^\d+$/.test(listing.id)) {
-      setIsFavorite((prev) => !prev);
-      return;
-    }
 
     if (!isAuthenticated) {
       navigate("/dang-nhap", {
@@ -429,8 +297,8 @@ export function PropertyDetailPage() {
   );
   const convertedPriceText = formatGiaQuyDoi(noiDung.giaQuyDoiHienThi);
   const activeImage = images[activeImageIdx] || images[0];
-  const latNum = Number(noiDung.viDo) || 10.7769;
-  const lngNum = Number(noiDung.kinhDo) || 106.7009;
+  const latNum = Number(noiDung.viDo);
+  const lngNum = Number(noiDung.kinhDo);
   const googleMapsUrl = `https://www.google.com/maps?q=${latNum},${lngNum}`;
   const ownerName = lienHe?.hoTen?.trim() || "Chủ sở hữu bất động sản";
   const ownerPhone = lienHe?.soDienThoai?.trim() || null;
@@ -658,8 +526,8 @@ export function PropertyDetailPage() {
                 <strong>{noiDung.khuVuc}</strong>
               </div>
               <div className="pdp-spec-item">
-                <span>Ngày đăng công khai</span>
-                <strong>{formatDateTimeVi(listing.ngayDang)}</strong>
+                <span>Ngày đăng</span>
+                <strong>{listing.ngayDang ? formatDateTimeVi(listing.ngayDang) : "—"}</strong>
               </div>
             </div>
           </section>
@@ -699,7 +567,7 @@ export function PropertyDetailPage() {
               <div className="pdp-owner-info">
                 <small>Người đăng tin</small>
                 <strong>{ownerName}</strong>
-                <span className="pdp-owner-verified">✓ Tin đã kiểm duyệt</span>
+                <span className="pdp-owner-verified">{ownerPreview ? ownerStatuses[listing.trangThai] ?? listing.trangThai : "✓ Tin đã kiểm duyệt"}</span>
               </div>
             </div>
 
@@ -751,6 +619,7 @@ export function PropertyDetailPage() {
                 </div>
               )}
 
+              {!ownerPreview && (!isAuthenticated || isUser) && <>
               <button
                 type="button"
                 className={`pdp-fav-action-btn ${
@@ -783,7 +652,6 @@ export function PropertyDetailPage() {
                   <button type="button" onClick={() => setLuotTaiYeuThich((luot) => luot + 1)}>Thử lại</button>
                 </p>
               )}
-              {(!isAuthenticated || isUser) && !/^\d+$/.test(String(listing.id)) && (
                 <ReportListingModal
                   key={`${listing.id}:${user?.id ?? "guest"}`}
                   listingId={String(listing.id)}
@@ -796,7 +664,7 @@ export function PropertyDetailPage() {
                     return false;
                   }}
                 />
-              )}
+              </>}
             </div>
 
             <div className="pdp-safety-note">
