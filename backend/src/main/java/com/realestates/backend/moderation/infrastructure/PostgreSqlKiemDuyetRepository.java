@@ -94,7 +94,7 @@ public class PostgreSqlKiemDuyetRepository implements KiemDuyetRepository {
             """;
 
     private static final String SQL_HANG_CHO = COT_TIN_BAN + DIEU_KIEN_HANG_CHO + """
-            ORDER BY t.ngay_dang ASC, t.id ASC
+            ORDER BY t.ngay_dang DESC, t.id ASC
             LIMIT ? OFFSET ?
             """;
 

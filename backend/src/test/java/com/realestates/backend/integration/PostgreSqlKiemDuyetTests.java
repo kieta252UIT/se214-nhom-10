@@ -200,7 +200,7 @@ class PostgreSqlKiemDuyetTests {
     }
 
     @Test
-    @DisplayName("Phân trang trang/kichThuoc ổn định khi trùng ngay_dang: không trùng, không sót, thứ tự (ngay_dang, id) tăng; tongSo đúng")
+    @DisplayName("Phân trang trang/kichThuoc ổn định khi trùng ngay_dang: không trùng, không sót, thứ tự ngay_dang giảm rồi id tăng; tongSo đúng")
     void phanTrangOnDinhKhiCungNgayDang() {
         TaiKhoanSession kdv = ht.taoTaiKhoan(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
         List<TinCho> cacTin = new ArrayList<>();
@@ -232,7 +232,7 @@ class PostgreSqlKiemDuyetTests {
             TinQuanLy truoc = tatCa.get(i - 1);
             TinQuanLy sau = tatCa.get(i);
             int soSanh = truoc.ngayDang().compareTo(sau.ngayDang());
-            assertThat(soSanh < 0 || (soSanh == 0 && truoc.id().toString().compareTo(sau.id().toString()) < 0))
+            assertThat(soSanh > 0 || (soSanh == 0 && truoc.id().toString().compareTo(sau.id().toString()) < 0))
                     .as("Thứ tự tại vị trí " + i)
                     .isTrue();
         }
