@@ -1,6 +1,9 @@
-import { Outlet, NavLink, Link, useNavigate, useLocation } from "react-router";
+import { usePageMotion } from "@/hooks/usePageMotion";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Outlet, NavLink, Link, useLocation } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
-import { toast } from "@/stores/useToastStore";
+import { useEffect, useRef, useState } from "react";
+import { AccountMenu } from "@/components/common/AccountMenu";
 import { BrandHomeIcon } from "@/components/auth/AuthIcons";
 import "./staff.css";
 
@@ -113,6 +116,10 @@ const adminNavItems: NavItem[] = [
 ];
 
 const routeTitles: Record<string, string> = {
+  "/kdv/thong-tin-ca-nhan": "Thông tin cá nhân",
+  "/kdv/doi-mat-khau": "Đổi mật khẩu",
+  "/admin/thong-tin-ca-nhan": "Thông tin cá nhân",
+  "/admin/doi-mat-khau": "Đổi mật khẩu",
   "/kdv/dashboard": "Tổng quan Kiểm duyệt viên",
   "/kdv/tham-dinh": "Thẩm định tin đăng bất động sản",
   "/kdv/bao-cao": "Xử lý báo cáo vi phạm & Đề xuất khóa",
@@ -125,15 +132,38 @@ const routeTitles: Record<string, string> = {
 };
 
 export function AdminLayout() {
-  const { user, isAdmin, logout } = useAuth();
-  const navigate = useNavigate();
+  const workspace = usePageMotion();
+  const { user, isAdmin } = useAuth();
   const location = useLocation();
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: { queries: { gcTime: 0, retry: false } },
+  }));
+  const [open, setOpen] = useState(false);
+  const account = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
-  const handleLogout = async () => {
-    await logout();
-    toast.info("Đã đăng xuất khỏi Cổng Nội Bộ an toàn.", "Đăng xuất thành công");
-    navigate("/staff/login", { replace: true });
-  };
+  useEffect(() => { setOpen(false); }, [location.pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent | FocusEvent) => {
+      if (!account.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !account.current?.querySelector("dialog[open]")) {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
 
   const navItems = isAdmin ? adminNavItems : kdvNavItems;
   const pageTitle = routeTitles[location.pathname] || (isAdmin ? "Phân hệ Quản trị viên" : "Phân hệ Kiểm duyệt viên");
@@ -188,41 +218,38 @@ export function AdminLayout() {
           </Link>
         </nav>
 
-        <div className="staff-sidebar-footer">
-          <div className="staff-user-card">
-            <div className="staff-user-avatar">{avatarChar}</div>
-            <div className="staff-user-info">
-              <div className="staff-user-name">{user?.hoTen || "Nhân sự nội bộ"}</div>
-              <div className="staff-user-email">{user?.email}</div>
-            </div>
-          </div>
-          <button type="button" onClick={handleLogout} className="staff-logout-btn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
+        <div className="staff-sidebar-footer" ref={account}>
+          <button type="button" className="staff-user-card" ref={trigger}
+            aria-label={`Menu tài khoản ${user?.hoTen || user?.email}`}
+            aria-expanded={open} onClick={() => setOpen(value => !value)}>
+            <span className="staff-user-avatar">{avatarChar}</span>
+            <span className="staff-user-info">
+              <span className="staff-user-name">{user?.hoTen || "Nhân sự nội bộ"}</span>
+              <span className="staff-user-email">{user?.email}</span>
+            </span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="m6 15 6-6 6 6" />
             </svg>
-            <span>Đăng xuất</span>
           </button>
+          {open && <AccountMenu close={() => { setOpen(false); trigger.current?.focus(); }} />}
         </div>
       </aside>
 
       {/* Vùng làm việc chính */}
-      <div className="staff-workspace">
+      <div className="staff-workspace" ref={workspace}>
         <header className="staff-topbar">
           <div className="staff-topbar-left">
             <h2 className="staff-topbar-title">{pageTitle}</h2>
           </div>
           <div className="staff-topbar-right">
             <span className="staff-status-indicator">
-              <span className="staff-status-dot" />
-              Đang hoạt động • {isAdmin ? "Quản trị viên" : "Kiểm duyệt viên"}
+                {isAdmin ? "Quản trị viên" : "Kiểm duyệt viên"}
             </span>
           </div>
         </header>
 
-        <main className="staff-main-content">
-          <Outlet />
+        <main className="staff-main-content" key={location.pathname}>
+          <QueryClientProvider client={client}><Outlet /></QueryClientProvider>
         </main>
       </div>
     </div>

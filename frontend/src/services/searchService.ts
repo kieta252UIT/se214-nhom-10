@@ -14,8 +14,7 @@ import {
   formatLoaiGiaoDichLabel,
 } from "@/utils/priceFormatter";
 
-const DEFAULT_FALLBACK_IMAGE =
-  "https://images.unsplash.com/photo-1600607687920-4e2a09cf159d?auto=format&fit=crop&w=900&q=82";
+const DEFAULT_FALLBACK_IMAGE = "/no-photo.svg";
 
 /**
  * Chuyển đổi DTO TinTomTat từ Backend sang cấu trúc hiển thị trên PropertyCard

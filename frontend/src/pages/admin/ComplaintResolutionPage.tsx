@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DieuChinhViModal } from "@/components/admin/DieuChinhViModal";
 import {
@@ -133,7 +134,10 @@ function renderStatusBadge(status: TrangThaiKhieuNai) {
 export function ComplaintResolutionPage() {
   const adminUserId = useAuthStore((state) => state.user?.id);
 
-  const [filterStatus, setFilterStatus] = useState<FilterTab>("ALL");
+  const [params] = useSearchParams();
+  const [filterStatus, setFilterStatus] = useState<FilterTab>(
+    params.get("tab") === "cho_giai_quyet" ? "cho_giai_quyet" : "ALL"
+  );
   const [searchInput, setSearchInput] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [page, setPage] = useState<number>(0);
@@ -146,8 +150,12 @@ export function ComplaintResolutionPage() {
   const [listError, setListError] = useState<string | null>(null);
 
   // Chi tiết phiếu đang chọn & bản nháp gắn chặt với complaintId
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selectedIdRef = useRef<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    params.get("openId")?.trim() || null
+  );
+  // Danh sách có thể trả về sau chi tiết, hoặc không chứa phiếu từ tổng quan.
+  const linkedId = useRef(selectedId);
+  const selectedIdRef = useRef<string | null>(selectedId);
   const [detail, setDetail] = useState<ChiTietKhieuNaiResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -155,7 +163,7 @@ export function ComplaintResolutionPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
   const [draft, setDraft] = useState<ComplaintDecisionDraft>(() =>
-    createEmptyDecisionDraft(null)
+    createEmptyDecisionDraft(selectedId)
   );
   const draftRef = useRef<ComplaintDecisionDraft>(draft);
 
@@ -178,6 +186,12 @@ export function ComplaintResolutionPage() {
     draftRef.current = draft;
   }, [draft]);
 
+  const releaseLinkedId = useCallback(() => {
+    linkedId.current = null;
+    // Chỉ xóa lỗi của liên kết đã bỏ chọn. Phiếu chọn thủ công vẫn cần nút thử lại.
+    if (!selectedIdRef.current) setDetailError(null);
+  }, []);
+
   // Debounce từ khóa tìm kiếm (chỉ đổi searchQuery & reset page về 0 khi giá trị sau trim thực sự đổi)
   useEffect(() => {
     if (!shouldApplyDebouncedSearch(searchInput, searchQuery)) {
@@ -185,16 +199,12 @@ export function ComplaintResolutionPage() {
     }
     const trimmed = searchInput.trim();
     const timer = window.setTimeout(() => {
+      releaseLinkedId();
       setSearchQuery(trimmed);
       setPage(0);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [searchInput, searchQuery]);
-
-  const reloadAll = useCallback(() => {
-    setReloadTick((n) => n + 1);
-    setDetailReloadTick((n) => n + 1);
-  }, []);
+  }, [searchInput, searchQuery, releaseLinkedId]);
 
   const applySelectedComplaint = useCallback((nextId: string | null) => {
     setSelectedId(nextId);
@@ -207,6 +217,31 @@ export function ComplaintResolutionPage() {
     setPendingDecision((prev) => (prev?.complaintId === nextId ? prev : null));
     setLastDecisionResult((prev) => (prev?.phieuId === nextId ? prev : null));
   }, []);
+
+  const reloadDetail = () => {
+    if (linkedId.current && !selectedIdRef.current) {
+      applySelectedComplaint(linkedId.current);
+    } else {
+      setDetailReloadTick((n) => n + 1);
+    }
+  };
+
+  const reloadAll = () => {
+    setReloadTick((n) => n + 1);
+    reloadDetail();
+  };
+
+  const changeFilter = (next: FilterTab) => {
+    if (next === filterStatus && page === 0) return;
+    releaseLinkedId();
+    setFilterStatus(next);
+    setPage(0);
+  };
+
+  const changePage = (next: number) => {
+    releaseLinkedId();
+    setPage(Math.max(0, next));
+  };
 
   // Tải danh sách phiếu khiếu nại từ server (GET /api/admin/complaints)
   useEffect(() => {
@@ -224,6 +259,7 @@ export function ComplaintResolutionPage() {
       controller.signal
     )
       .then((res) => {
+        if (controller.signal.aborted) return;
         const lastPage = Math.max(0, Math.ceil(res.tongSo / PAGE_SIZE) - 1);
         if (page > lastPage) {
           setPage(lastPage);
@@ -231,6 +267,7 @@ export function ComplaintResolutionPage() {
         }
         setItems(res.noiDung);
         setTotal(res.tongSo);
+        if (linkedId.current) return;
 
         // Đồng bộ lựa chọn và đặt lại bản nháp nếu phân trang/lọc/tìm kiếm làm phiếu cũ biến mất
         const reconciled = reconcileSelectionAndDraft({
@@ -266,7 +303,7 @@ export function ComplaintResolutionPage() {
 
     if (!selectedId) {
       setDetail(null);
-      setDetailError(null);
+      setDetailLoading(false);
       return;
     }
 
@@ -280,11 +317,16 @@ export function ComplaintResolutionPage() {
         if (controller.signal.aborted || selectedIdRef.current !== selectedId) {
           return;
         }
+        if (res.id !== selectedId) throw new Error("Mã phiếu trả về không khớp với phiếu đã chọn.");
+        if (linkedId.current === selectedId && res.trangThai !== "cho_giai_quyet") {
+          toast.info("Phiếu này đã rời hàng chờ. Bạn có thể xem kết quả giải quyết bên dưới.");
+        }
         setDetail(res);
       })
       .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || selectedIdRef.current !== selectedId) return;
         const parsed = mapDecisionError(err);
+        if (linkedId.current === selectedId) applySelectedComplaint(null);
         setDetail(null);
         setDetailError(parsed.message);
       })
@@ -293,7 +335,7 @@ export function ComplaintResolutionPage() {
       });
 
     return () => controller.abort();
-  }, [selectedId, detailReloadTick]);
+  }, [selectedId, detailReloadTick, applySelectedComplaint]);
 
   const handleSelectComplaint = (complaintId: string) => {
     if (
@@ -305,6 +347,7 @@ export function ComplaintResolutionPage() {
     ) {
       return;
     }
+    releaseLinkedId();
     applySelectedComplaint(complaintId);
   };
 
@@ -347,6 +390,7 @@ export function ComplaintResolutionPage() {
         req.body,
         req.key
       );
+      releaseLinkedId();
       setPendingDecision((prev) =>
         prev?.complaintId === req.complaintId ? null : prev
       );
@@ -492,10 +536,7 @@ export function ComplaintResolutionPage() {
           type="button"
           className={`staff-subtab-btn ${filterStatus === "ALL" ? "active" : ""}`}
           disabled={submitting}
-          onClick={() => {
-            setFilterStatus("ALL");
-            setPage(0);
-          }}
+          onClick={() => changeFilter("ALL")}
         >
           Tất cả khiếu nại
         </button>
@@ -503,10 +544,7 @@ export function ComplaintResolutionPage() {
           type="button"
           className={`staff-subtab-btn ${filterStatus === "cho_giai_quyet" ? "active" : ""}`}
           disabled={submitting}
-          onClick={() => {
-            setFilterStatus("cho_giai_quyet");
-            setPage(0);
-          }}
+          onClick={() => changeFilter("cho_giai_quyet")}
         >
           Chờ giải quyết
         </button>
@@ -514,10 +552,7 @@ export function ComplaintResolutionPage() {
           type="button"
           className={`staff-subtab-btn ${filterStatus === "da_chap_thuan" ? "active" : ""}`}
           disabled={submitting}
-          onClick={() => {
-            setFilterStatus("da_chap_thuan");
-            setPage(0);
-          }}
+          onClick={() => changeFilter("da_chap_thuan")}
         >
           Đã chấp thuận
         </button>
@@ -525,10 +560,7 @@ export function ComplaintResolutionPage() {
           type="button"
           className={`staff-subtab-btn ${filterStatus === "da_tu_choi" ? "active" : ""}`}
           disabled={submitting}
-          onClick={() => {
-            setFilterStatus("da_tu_choi");
-            setPage(0);
-          }}
+          onClick={() => changeFilter("da_tu_choi")}
         >
           Đã từ chối
         </button>
@@ -580,7 +612,7 @@ export function ComplaintResolutionPage() {
             </div>
           )}
 
-          <div className="staff-table-wrap">
+          <div className="staff-table-wrap" data-motion-panel={filterStatus}>
             <table className="staff-table">
               <thead>
                 <tr>
@@ -662,7 +694,7 @@ export function ComplaintResolutionPage() {
                 type="button"
                 className="staff-btn staff-btn-outline staff-btn-sm"
                 disabled={submitting || listLoading || page === 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                onClick={() => changePage(page - 1)}
               >
                 Trang trước
               </button>
@@ -673,7 +705,7 @@ export function ComplaintResolutionPage() {
                 type="button"
                 className="staff-btn staff-btn-outline staff-btn-sm"
                 disabled={submitting || listLoading || page + 1 >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => changePage(page + 1)}
               >
                 Trang sau
               </button>
@@ -700,7 +732,7 @@ export function ComplaintResolutionPage() {
                 <button
                   type="button"
                   className="staff-btn staff-btn-outline staff-btn-sm"
-                  onClick={() => setDetailReloadTick((n) => n + 1)}
+                  onClick={reloadDetail}
                 >
                   Thử tải lại chi tiết
                 </button>

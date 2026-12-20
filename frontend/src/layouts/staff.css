@@ -161,7 +161,9 @@
 }
 
 .staff-sidebar-footer {
-  padding: 1rem 1.1rem;
+  --green: #14775d;
+  position: relative;
+  padding: 0.85rem;
   border-top: 1px solid rgba(255, 255, 255, 0.09);
   background-color: rgba(0, 0, 0, 0.18);
 }
@@ -170,8 +172,35 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 0.75rem;
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 9px;
+  text-align: left;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+  transition: background 160ms, border-color 160ms;
 }
+
+.staff-user-card:hover, .staff-user-card[aria-expanded="true"] {
+  background: #ffffff12;
+  border-color: #ffffff26;
+}
+
+.staff-user-card svg { flex-shrink: 0; transition: transform 180ms ease; }
+.staff-user-card[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.staff-sidebar-footer .hf-user-menu {
+  inset: auto 0.85rem calc(100% - 5px);
+  width: auto;
+  border-radius: 12px;
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
+}
+
+.staff-user-name, .staff-user-email { display: block; }
 
 .staff-user-avatar {
   width: 36px;
@@ -209,28 +238,7 @@
   text-overflow: ellipsis;
 }
 
-.staff-logout-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0.55rem 0.75rem;
-  border-radius: 7px;
-  border: 1px solid rgba(248, 113, 113, 0.35);
-  background-color: rgba(239, 68, 68, 0.14);
-  color: #fca5a5;
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.staff-logout-btn:hover {
-  background-color: #dc2626;
-  color: #ffffff;
-  border-color: #dc2626;
-}
+.staff-sidebar-footer .logout, .staff-sidebar-footer .logout svg { color: #b33333; }
 
 /* =========================================
    2. MAIN WORKSPACE & TOPBAR
@@ -798,6 +806,36 @@
   .staff-split-grid {
     grid-template-columns: 1fr;
   }
+}
+
+
+.staff-account-page { max-width: 1000px; margin: auto; overflow-wrap: anywhere; }
+.staff-account-page .spp-header h1 { font-size: 1.5rem; color: #0f172a; }
+.staff-account-page .pdp-card { min-width: 0; border-radius: 14px; }
+.staff-account-page .pdp-spec-item { flex-wrap: wrap; gap: 6px; }
+.staff-security-card { display: grid; justify-items: start; gap: 14px; }
+.staff-security-card .pdp-section-title { margin: 0; }
+.staff-security-card p { color: #526479; font-size: 0.9rem; line-height: 1.65; }
+.staff-account-page .staff-step { font-size: 1rem; margin-bottom: 18px; }
+.staff-account-page input { min-width: 0; width: 100%; }
+.staff-account-page input:focus { outline: 3px solid #08775f26; border-color: #08775f !important; }
+.admin-theme + .staff-workspace .staff-account-page .pdp-phone-call-btn { background: #0f172a; }
+.staff-shell a.staff-btn, a.staff-kpi-card { text-decoration: none; }
+.staff-queue-grid { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.staff-data-message { padding: 24px; text-align: center; font-size: 14px; color: #526479; }
+.staff-summary-text { min-width: 180px; max-width: 420px; overflow-wrap: anywhere; }
+a.staff-kpi-card { transition: transform 180ms, box-shadow 180ms, border-color 180ms; }
+a.staff-kpi-card:hover, a.staff-kpi-card:focus-visible {
+  border-color: #bad7ce;
+  box-shadow: 0 5px 16px #0c2b2410;
+}
+.staff-table tbody tr { transition: background-color 140ms; }
+
+@media (max-width: 600px) {
+  .staff-main-content { padding: 16px; }
+  .staff-topbar { padding: 0 16px; }
+  .staff-topbar-right { display: none; }
+  .staff-account-page .pdp-card { padding: 18px; }
 }
 
 @media (max-width: 768px) {

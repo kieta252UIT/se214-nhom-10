@@ -6,6 +6,10 @@ import { useAuthStore } from "@/stores/useAuthStore";
 export const API_BASE_URL =
   import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "/api";
 
+export function listingImageUrl(imageId: string): string {
+  return `${API_BASE_URL.replace(/\/+$/, "")}/images/${encodeURIComponent(imageId)}/content`;
+}
+
 // Bộ nhớ lưu CSRF token tại client
 let inMemoryCsrfToken: string | null = null;
 let csrfPromise: Promise<string> | null = null;

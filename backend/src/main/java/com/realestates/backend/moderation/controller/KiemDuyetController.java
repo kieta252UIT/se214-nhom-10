@@ -6,6 +6,7 @@ import com.realestates.backend.listing.application.TinDangService;
 import com.realestates.backend.listing.dto.TinGhiKetQua;
 import com.realestates.backend.moderation.application.KiemDuyetService;
 import com.realestates.backend.moderation.dto.TinQuanLy;
+import com.realestates.backend.moderation.dto.TrangLichSuKiemDuyet;
 import com.realestates.backend.moderation.dto.TrangTinQuanLy;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
@@ -24,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Ba operation kiểm duyệt của openapi-sprint-1.yaml: layDanhSachChoDuyet, layBanCanDuyet, quyetDinhKiemDuyet. */
+/** Hàng chờ, thẩm định và tra cứu lịch sử kiểm duyệt. */
 @RestController
 @RequestMapping("/api/moderation/listings")
 public class KiemDuyetController {
@@ -48,6 +49,19 @@ public class KiemDuyetController {
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.VARY, HttpHeaders.COOKIE)
                 .body(ketQua);
+    }
+
+    @GetMapping(value = "/history", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<TrangLichSuKiemDuyet> lichSu(
+            HttpServletRequest request,
+            @RequestParam(value = "tinId", required = false) UUID tinId,
+            @RequestParam(value = "trang", required = false) String trang,
+            @RequestParam(value = "kichThuoc", required = false) String kichThuoc
+    ) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.VARY, HttpHeaders.COOKIE)
+                .body(kiemDuyetService.lichSu(docCookiePhien(request), tinId, trang, kichThuoc));
     }
 
     @GetMapping(value = "/{listingId}", produces = MediaType.APPLICATION_JSON_VALUE)

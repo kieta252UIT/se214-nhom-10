@@ -288,25 +288,29 @@
 }
 
 /* Modal xác nhận đăng xuất */
-.hf-confirm-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  display: grid;
-  place-items: center;
-  padding: 20px;
+body:has(.hf-confirm-modal[open], .report-dialog[open]) {
+  overflow: hidden;
+}
+
+.hf-confirm-modal::backdrop {
   background: rgb(9 26 20 / 58%);
   backdrop-filter: blur(5px);
 }
 
 .hf-confirm-modal {
-  width: min(100%, 420px);
+  width: min(100% - 32px, 420px);
+  margin: auto;
+  overflow-wrap: anywhere;
   border-radius: 16px;
   border: 1px solid #e2ebe6;
   background: #ffffff;
   padding: 24px;
   box-shadow: 0 22px 48px rgb(10 30 22 / 22%);
   box-sizing: border-box;
+}
+
+.hf-user-menu:has(+ .hf-confirm-modal[open]) {
+  display: none;
 }
 
 .hf-confirm-modal h3 {
@@ -448,59 +452,17 @@
 /* Footer chung */
 .hf-footer {
   display: grid;
-  grid-template-columns: 1.5fr repeat(3, 1fr);
-  gap: 40px;
+  gap: 4px;
+  text-align: center;
   background: #102f27;
-  padding: 58px max(24px, calc((100vw - 966px) / 2)) 21px;
-  color: #ffffff;
-  box-sizing: border-box;
-}
-
-.hf-footer-brand .hf-brand {
-  color: #ffffff;
-}
-
-.hf-footer-brand .hf-brand span {
-  background: #187961;
-}
-
-.hf-footer p {
-  max-width: 242px;
-  margin: 15px 0;
-  color: #a4bbb2;
+  padding: 22px 12px;
+  color: #bdd6cd;
   font-size: 13px;
-  line-height: 1.6;
-}
-
-.hf-footer-col {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
 }
 
 .hf-footer strong {
-  margin: 7px 0 4px;
-  font-size: 14px;
-}
-
-.hf-footer a {
-  color: #a7bcb4;
-  font-size: 13px;
-  text-decoration: none;
-  transition: color 150ms ease;
-}
-
-.hf-footer a:hover {
-  color: #ffffff;
-}
-
-.hf-footer small {
-  grid-column: 1 / -1;
-  margin-top: 17px;
-  border-top: 1px solid rgb(174 205 194 / 15%);
-  padding-top: 21px;
-  color: #8fac9f;
-  font-size: 12px;
+  color: white;
+  font-size: clamp(12px, 3.4vw, 15px);
 }
 
 @media (max-width: 800px) {
@@ -510,10 +472,6 @@
 
   .hf-nav {
     gap: 17px;
-  }
-
-  .hf-footer {
-    grid-template-columns: 1.5fr 1fr;
   }
 }
 
@@ -551,14 +509,5 @@
 
   .hf-signed-in-label {
     display: none;
-  }
-
-  .hf-footer {
-    grid-template-columns: 1fr 1fr;
-    padding: 44px 24px 21px;
-  }
-
-  .hf-footer-brand {
-    grid-column: 1 / -1;
   }
 }

@@ -1,5 +1,6 @@
 package com.realestates.backend.moderation.infrastructure;
 
+import com.realestates.backend.detail.dto.LienHeChuTin;
 import com.realestates.backend.listing.domain.ChuanHoaJson;
 import com.realestates.backend.listing.domain.KiemDuyetSoBoTin;
 import com.realestates.backend.listing.domain.KiemTraNoiDungTin;
@@ -9,6 +10,8 @@ import com.realestates.backend.moderation.dto.AnhHienThi;
 import com.realestates.backend.moderation.dto.GiaQuyDoiHienThi;
 import com.realestates.backend.moderation.dto.PhienBanNoiDung;
 import com.realestates.backend.moderation.dto.TinQuanLy;
+import com.realestates.backend.moderation.dto.TrangLichSuKiemDuyet;
+import com.realestates.backend.moderation.dto.TrangLichSuKiemDuyet.QuyetDinh;
 import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.PreparedStatement;
@@ -26,6 +29,8 @@ import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 @ConditionalOnProperty(name = "app.repository.type", havingValue = "postgres")
@@ -228,6 +233,54 @@ public class PostgreSqlKiemDuyetRepository implements KiemDuyetRepository {
         }
         List<AnhRow> anh = docAnh(List.of(dong.get().phienBanId())).getOrDefault(dong.get().phienBanId(), List.of());
         return Optional.of(tinQuanLy(dong.get(), anh));
+    }
+
+    private record HoSo(UUID phienBanId, LienHeChuTin chuTin) {}
+
+    // Chỉ đọc hồ sơ đang chờ hoặc bản hiện tại do chính KDV vừa xử lý.
+    private static final String SQL_HO_SO = """
+            SELECT p.id, t.trang_thai, chu.ho_ten, chu.so_dien_thoai
+            FROM se214.tin_bat_dong_san t
+            JOIN se214.phien_ban_tin p ON p.id = t.phien_ban_hien_tai_id AND p.tin_id = t.id
+            JOIN se214.tai_khoan chu ON chu.id = t.chu_id
+            WHERE t.id = ? AND (
+                (t.trang_thai = 'cho_kiem_duyet' AND p.ket_qua_kiem_duyet = 'cho_kiem_duyet')
+                OR (t.trang_thai IN ('da_duyet', 'bi_tu_choi') AND p.nguoi_duyet_id = ?)
+            )
+            """;
+
+    private static final String SQL_LICH_SU = """
+            SELECT p.tin_id, p.id, p.so_phien_ban, p.tieu_de, p.ket_qua_kiem_duyet,
+                   kdv.ho_ten, p.thoi_diem_quyet_dinh, p.ly_do_tu_choi
+            FROM se214.phien_ban_tin p
+            JOIN se214.tai_khoan kdv ON kdv.id = p.nguoi_duyet_id
+            WHERE p.ket_qua_kiem_duyet IN ('da_duyet', 'bi_tu_choi')
+            """;
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<TrangLichSuKiemDuyet> docLichSu(UUID nguoiDuyetId, UUID tinId, int trang, int kichThuoc) {
+        HoSo hoSo = null;
+        if (tinId != null) {
+            var rows = jdbcTemplate.query(SQL_HO_SO, (rs, i) -> new HoSo(
+                    rs.getObject("id", UUID.class),
+                    TRANG_THAI_CHO.equals(rs.getString("trang_thai"))
+                            ? new LienHeChuTin(rs.getString("ho_ten"), rs.getString("so_dien_thoai")) : null
+            ), tinId, nguoiDuyetId);
+            if (rows.isEmpty()) return Optional.empty();
+            hoSo = rows.getFirst();
+        }
+        String sql = SQL_LICH_SU + (tinId == null ? " AND p.nguoi_duyet_id = ?" : " AND p.tin_id = ?")
+                + " ORDER BY p.thoi_diem_quyet_dinh DESC, p.so_phien_ban DESC, p.id LIMIT ? OFFSET ?";
+        List<QuyetDinh> rows = jdbcTemplate.query(sql, (rs, i) -> new QuyetDinh(
+                rs.getObject("tin_id", UUID.class), rs.getObject("id", UUID.class),
+                rs.getInt("so_phien_ban"), rs.getString("tieu_de"), rs.getString("ket_qua_kiem_duyet"),
+                rs.getString("ho_ten"), rs.getTimestamp("thoi_diem_quyet_dinh").toInstant(),
+                rs.getString("ly_do_tu_choi")
+        ), tinId == null ? nguoiDuyetId : tinId, kichThuoc + 1, trang * kichThuoc);
+        return Optional.of(new TrangLichSuKiemDuyet(
+                hoSo == null ? null : hoSo.phienBanId(), hoSo == null ? null : hoSo.chuTin(),
+                List.copyOf(rows.subList(0, Math.min(rows.size(), kichThuoc))), trang, rows.size() > kichThuoc));
     }
 
     private Optional<TinBanRow> docTinBan(UUID tinId) {

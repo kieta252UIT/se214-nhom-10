@@ -87,6 +87,8 @@ export const router = createBrowserRouter([
             children: [
               { path: "kdv", element: <Navigate to="/kdv/dashboard" replace /> },
               { path: "kdv/dashboard", lazy: taiKhiMo(() => import("@/pages/kdv/KdvDashboardPage"), "KdvDashboardPage") },
+              { path: "kdv/thong-tin-ca-nhan", lazy: taiKhiMo(() => import("@/pages/user/ProfilePage"), "ProfilePage") },
+              { path: "kdv/doi-mat-khau", lazy: taiKhiMo(() => import("@/pages/user/ChangePasswordPage"), "ChangePasswordPage") },
               { path: "kdv/tham-dinh", lazy: taiKhiMo(() => import("@/pages/kdv/ModerationQueuePage"), "ModerationQueuePage") },
               { path: "kdv/bao-cao", lazy: taiKhiMo(() => import("@/pages/kdv/ReportHandlingPage"), "ReportHandlingPage") },
             ],
@@ -97,6 +99,8 @@ export const router = createBrowserRouter([
             children: [
               { path: "admin", element: <Navigate to="/admin/dashboard" replace /> },
               { path: "admin/dashboard", lazy: taiKhiMo(() => import("@/pages/admin/AdminOverviewPage"), "AdminOverviewPage") },
+              { path: "admin/thong-tin-ca-nhan", lazy: taiKhiMo(() => import("@/pages/user/ProfilePage"), "ProfilePage") },
+              { path: "admin/doi-mat-khau", lazy: taiKhiMo(() => import("@/pages/user/ChangePasswordPage"), "ChangePasswordPage") },
               { path: "admin/thong-ke", lazy: taiKhiMo(() => import("@/pages/admin/AdminDashboardPage"), "AdminDashboardPage") },
               { path: "admin/tai-khoan", lazy: taiKhiMo(() => import("@/pages/admin/UserManagementPage"), "UserManagementPage") },
               { path: "admin/doi-soat", lazy: taiKhiMo(() => import("@/pages/admin/ReconciliationPage"), "ReconciliationPage") },

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { availableBoostPackages } from "@/utils/boostQuote";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
 import locations from "@/data/locations.json";
@@ -340,7 +341,7 @@ function ListingCard({
 export function MyPropertiesPage() {
   const { isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
-  const [previewSignedIn, setPreviewSignedIn] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [listings, setListings] = useState<MyListingItem[]>([]);
   const [isFetching, setIsFetching] = useState(true);
 
@@ -349,6 +350,7 @@ export function MyPropertiesPage() {
     Record<string, ThongTinMuaGoiResponse["goiHienTai"]>
   >({});
   const [boostTarget, setBoostTarget] = useState<MyListingItem | null>(null);
+  const quoteRequest = useRef(0);
   const [boostQuote, setBoostQuote] = useState<ThongTinMuaGoiResponse | null>(
     null
   );
@@ -390,6 +392,9 @@ export function MyPropertiesPage() {
           setBoostInfoMap(nextMap);
         }
       })
+      .catch(() => {
+        if (!isCancelled) setLoadError(true);
+      })
       .finally(() => {
         if (!isCancelled) {
           setIsFetching(false);
@@ -427,6 +432,8 @@ export function MyPropertiesPage() {
   };
 
   const openBoostModal = async (item: MyListingItem) => {
+    // Kể cả khi mở lại cùng một tin, chỉ lượt mở mới nhất được cập nhật hộp thoại.
+    const request = ++quoteRequest.current;
     setBoostTarget(item);
     setBoostQuote(null);
     setBoostResult(null);
@@ -437,6 +444,7 @@ export function MyPropertiesPage() {
     setIsLoadingQuote(true);
     try {
       const quoteData = await walletService.getBoostQuote(String(item.id));
+      if (request !== quoteRequest.current) return;
       setBoostQuote(quoteData);
       if (quoteData?.goiHienTai) {
         setBoostInfoMap((prev) => ({
@@ -445,50 +453,29 @@ export function MyPropertiesPage() {
         }));
       }
     } catch (err: unknown) {
+      if (request !== quoteRequest.current) return;
       const apiErr = err as { message?: string };
       setBoostError(
         apiErr.message ||
           "Không thể tải báo giá gói đẩy tin. Vui lòng kiểm tra trạng thái tin đăng."
       );
     } finally {
-      setIsLoadingQuote(false);
+      if (request === quoteRequest.current) setIsLoadingQuote(false);
     }
   };
 
   const closeBoostModal = () => {
     if (isPurchasing) return;
+    quoteRequest.current++;
+    setIsLoadingQuote(false);
     setBoostTarget(null);
     setBoostQuote(null);
     setBoostResult(null);
     setBoostError(null);
   };
 
-  const availablePackages = useMemo(() => {
-    if (boostQuote?.cacGoiHoTro && boostQuote.cacGoiHoTro.length > 0) {
-      return boostQuote.cacGoiHoTro;
-    }
-    return [
-      {
-        maGoi: "GOI_7_NGAY",
-        tenGoi: "Gói đẩy tin 7 ngày",
-        giaVnd: 49000,
-        thoiLuongNgay: 7,
-      },
-      {
-        maGoi: "GOI_30_NGAY",
-        tenGoi: "Gói đẩy tin 30 ngày",
-        giaVnd: 179000,
-        thoiLuongNgay: 30,
-      },
-    ];
-  }, [boostQuote]);
-
-  const activePkg = useMemo(
-    () =>
-      availablePackages.find((p) => p.maGoi === selectedPkgCode) ||
-      availablePackages[0],
-    [availablePackages, selectedPkgCode]
-  );
+  const availablePackages = availableBoostPackages(boostQuote, boostTarget?.id);
+  const activePkg = availablePackages.find((p) => p.maGoi === selectedPkgCode) ?? availablePackages[0];
 
   const currentWalletBalance = Number(boostQuote?.soDuHienTaiVnd ?? 0);
   const needsAccumulateConfirm = Boolean(
@@ -523,9 +510,13 @@ export function MyPropertiesPage() {
         result.thongDiep || "Đã mua và kích hoạt gói đẩy tin thành công!",
         "Kích hoạt gói VIP"
       );
-      const refreshedQuote = await walletService.getBoostQuote(
-        String(boostTarget.id)
-      );
+      const refreshedQuote = await walletService.getBoostQuote(boostTarget.id).catch(() => null);
+      if (!refreshedQuote) {
+        setBoostQuote(null);
+        setBoostError("Đã mua gói thành công. Vui lòng mở lại để tải báo giá mới.");
+        return;
+      }
+      setAgreeAccumulate(false);
       setBoostQuote(refreshedQuote);
       if (refreshedQuote?.goiHienTai) {
         setBoostInfoMap((prev) => ({
@@ -562,7 +553,6 @@ export function MyPropertiesPage() {
             : item
         )
       );
-      listingService.removeUserListing(deleteTarget.id);
       toast.success(
         `Đã xóa tin đăng “${deleteTarget.title}”.`,
         "Xóa thành công"
@@ -613,7 +603,7 @@ export function MyPropertiesPage() {
     );
   }
 
-  if (!isAuthenticated && !previewSignedIn) {
+  if (!isAuthenticated) {
     return (
       <section className="mp-guest-stage">
         <div className="mp-guest-card">
@@ -631,13 +621,6 @@ export function MyPropertiesPage() {
             <Link className="mp-secondary-btn" to="/tim-kiem">
               Tiếp tục tìm kiếm
             </Link>
-            <button
-              type="button"
-              className="mp-secondary-btn"
-              onClick={() => setPreviewSignedIn(true)}
-            >
-              Xem trước danh sách mẫu
-            </button>
           </div>
         </div>
       </section>
@@ -687,7 +670,7 @@ export function MyPropertiesPage() {
           })}
         </div>
 
-        <div className="mp-listings" role="tabpanel">
+        <div className="mp-listings" role="tabpanel" data-motion-panel={activeFilter}>
           {visibleListings.length > 0 ? (
             visibleListings.map((listing) => (
               <ListingCard
@@ -696,7 +679,7 @@ export function MyPropertiesPage() {
                 boostInfo={boostInfoMap[String(listing.id)]}
                 onView={(item) => {
                   navigate(`/tin-dang/${item.id}`, {
-                    state: { previewMyListing: item },
+                    state: { previewMyListingId: item.id },
                   });
                 }}
                 onEdit={(item) => {
@@ -713,7 +696,6 @@ export function MyPropertiesPage() {
                         ward: item.ward,
                         address: item.address,
                         image: item.image,
-                        photos: item.photos,
                         trangThai: item.status,
                         rejectionReason: item.rejectionReason,
                         phienBanHienTaiId: item.phienBanHienTaiId,
@@ -729,7 +711,7 @@ export function MyPropertiesPage() {
             ))
           ) : (
             <div className="mp-empty-state">
-              {isFetching
+              {loadError ? "Không tải được danh sách tin. Vui lòng tải lại trang." : isFetching
                 ? "Đang tải danh sách tin đăng từ hệ thống..."
                 : "Chưa có tin đăng nào trong mục này."}
             </div>
@@ -806,6 +788,10 @@ export function MyPropertiesPage() {
                 <span className="mp-spinner" />
                 <p>Đang lấy báo giá gói đẩy tin và số dư ví...</p>
               </div>
+            ) : !activePkg ? (
+              <div className="mp-boost-loading" role="status">
+                {boostError || "Hiện không có gói đẩy tin khả dụng cho tin này."}
+              </div>
             ) : (
               <>
                 {needsAccumulateConfirm && boostQuote?.goiHienTai && (
@@ -831,6 +817,7 @@ export function MyPropertiesPage() {
                     return (
                       <button
                         key={pkg.maGoi}
+                        disabled={isPurchasing}
                         type="button"
                         className={`wp-pkg-option ${selected ? "selected" : ""}`}
                         onClick={() => {
@@ -913,7 +900,7 @@ export function MyPropertiesPage() {
                       </li>
                       <li>
                         <span>Trạng thái gói:</span>
-                        <strong>Đang hoạt động (Được tài trợ)</strong>
+                        <strong>{boostResult.goi.trangThai === "dang_hoat_dong" ? "Đang hoạt động (Được tài trợ)" : boostResult.goi.trangThai}</strong>
                       </li>
                       <li>
                         <span>Hết hạn lúc:</span>

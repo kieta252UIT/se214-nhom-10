@@ -4,6 +4,7 @@ import type {
   TinGhiKetQuaDto,
   TinQuanLyDto,
   TrangTinQuanLyDto,
+  TrangLichSuKiemDuyet,
 } from "@/types/moderation";
 
 function formatStrongETag(version: number | string): string {
@@ -53,13 +54,15 @@ function getOrCreateDecisionIdempotencyKey(
   return newKey;
 }
 
-/**
- * Service kết nối 3 API Kiểm duyệt tin đăng của KDV theo openapi-sprint-1.yaml (FR-07 / UC-13):
- * 1. GET /api/moderation/listings (layDanhSachChoDuyet)
- * 2. GET /api/moderation/listings/{listingId} (layBanCanDuyet)
- * 3. POST /api/moderation/listings/{listingId}/decision (quyetDinhKiemDuyet)
- */
 export const moderationService = {
+  async getReviewHistory(trang: number, tinId: string | undefined, signal: AbortSignal) {
+    const { data } = await api.get<TrangLichSuKiemDuyet>("/moderation/listings/history", {
+      params: { tinId, trang, kichThuoc: tinId ? 5 : 10 },
+      signal,
+    });
+    return data;
+  },
+
   /**
    * Lấy danh sách tin đang chờ kiểm duyệt (GET /api/moderation/listings)
    */

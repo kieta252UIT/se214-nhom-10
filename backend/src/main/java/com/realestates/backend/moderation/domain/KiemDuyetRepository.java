@@ -2,6 +2,7 @@ package com.realestates.backend.moderation.domain;
 
 import com.realestates.backend.listing.dto.TinGhiKetQua;
 import com.realestates.backend.moderation.dto.TinQuanLy;
+import com.realestates.backend.moderation.dto.TrangLichSuKiemDuyet;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -60,6 +61,9 @@ public interface KiemDuyetRepository {
 
     /** Tin kèm bản hiện tại, không lọc trạng thái (service quyết định 409). */
     Optional<TinQuanLy> docTinCanDuyet(UUID tinId);
+
+    /** Không truyền tinId thì chỉ lấy quyết định của chính người đang đăng nhập. */
+    Optional<TrangLichSuKiemDuyet> docLichSu(UUID nguoiDuyetId, UUID tinId, int trang, int kichThuoc);
 
     Optional<KetQuaYeuCauQuyetDinh> timYeuCauQuyetDinh(UUID taiKhoanId, String maYDinh);
 

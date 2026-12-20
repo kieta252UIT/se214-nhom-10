@@ -133,6 +133,39 @@ class PostgreSqlKiemDuyetTests {
         ht.donDep();
     }
 
+    @Test
+    void lichSuTheoTinVaTheoKdvDungQuyetDinhDaLuu() {
+        var chu = ht.taoTaiKhoan(VaiTroTaiKhoan.NGUOI_DUNG);
+        var kdv = ht.taoTaiKhoan(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        var khac = ht.taoTaiKhoan(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        var tin = ht.taoTinMoiChoDuyet(chu);
+        UUID id = tin.tinId();
+        var moi = kiemDuyetService.lichSu(kdv.rawCookie(), id, null, null);
+        assertThat(moi.chuTin().hoTen()).isEqualTo(chu.taiKhoan().getHoTen());
+        assertThat(moi.chuTin().soDienThoai()).isEqualTo(chu.taiKhoan().getSoDienThoai());
+        assertThat(moi.noiDung()).isEmpty();
+        ht.tuChoi(kdv, id, tin.phienBanId(), "reject-1", ht.etag(id), "Thiếu thông tin");
+        assertThatThrownBy(() -> kiemDuyetService.lichSu(khac.rawCookie(), id, null, null))
+                .isInstanceOf(ListingNotFoundException.class);
+        var sua = ht.suaTin(chu, id, "Tin đã bổ sung thông tin");
+        var nopLai = kiemDuyetService.lichSu(khac.rawCookie(), id, null, null);
+        assertThat(nopLai.phienBanHienTaiId()).isEqualTo(sua.phienBanHienTaiId());
+        assertThat(nopLai.noiDung()).hasSize(1);
+        assertThat(nopLai.noiDung().getFirst().lyDoTuChoi()).isEqualTo("Thiếu thông tin");
+        ht.pheDuyet(khac, id, sua.phienBanHienTaiId(), "approve-2", ht.etag(id));
+        var dau = kiemDuyetService.lichSu(khac.rawCookie(), id, "0", "1");
+        assertThat(dau.chuTin()).isNull();
+        assertThat(dau.coTrangSau()).isTrue();
+        assertThat(dau.noiDung().getFirst().ketQua()).isEqualTo("da_duyet");
+        assertThat(dau.noiDung().getFirst().thoiDiemQuyetDinh()).isNotNull();
+        var sau = kiemDuyetService.lichSu(khac.rawCookie(), id, "1", "1");
+        assertThat(sau.coTrangSau()).isFalse();
+        assertThat(sau.noiDung()).isEqualTo(nopLai.noiDung());
+        var rieng = kiemDuyetService.lichSu(kdv.rawCookie(), null, null, null);
+        assertThat(rieng.chuTin()).isNull();
+        assertThat(rieng.noiDung()).isEqualTo(nopLai.noiDung());
+    }
+
     // ---------------------------------------------------------------- danh sách chờ
 
     @Test

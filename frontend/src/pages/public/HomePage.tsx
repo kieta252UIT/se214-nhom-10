@@ -378,7 +378,7 @@ export function HomePage() {
             Không gian sống <em>phù hợp với bạn.</em>
           </h1>
           <p className="home-description">
-            Khám phá hàng nghìn bất động sản đã được kiểm duyệt và nhận gợi ý dựa trên nhu cầu thực tế của bạn.
+            Khám phá bất động sản đã được kiểm duyệt và nhận gợi ý dựa trên nhu cầu thực tế của bạn.
           </p>
         </div>
 
@@ -549,7 +549,7 @@ export function HomePage() {
 
           <div className="home-property-grid">
             {recommendations.duocTaiTro.map((item, index) => {
-              const imageUrl = recommendationService.resolveImageUrl(item.anhDaiDienId, index);
+              const imageUrl = recommendationService.resolveImageUrl(item.anhDaiDienId);
               const priceFormatted = formatGiaGocVaDonVi(
                 String(item.giaGoc ?? ""),
                 item.donViGia
@@ -654,7 +654,7 @@ export function HomePage() {
           <div className="home-property-grid">
             {recommendations && recommendations.goiYTuNhien.length > 0 ? (
               recommendations.goiYTuNhien.map((item, index) => {
-                const imageUrl = recommendationService.resolveImageUrl(item.anhDaiDienId, index);
+                const imageUrl = recommendationService.resolveImageUrl(item.anhDaiDienId);
                 const priceFormatted = formatGiaGocVaDonVi(
                   String(item.giaGoc ?? ""),
                   item.donViGia

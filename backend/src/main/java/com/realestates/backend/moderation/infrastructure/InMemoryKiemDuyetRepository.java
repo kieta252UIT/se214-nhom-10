@@ -3,6 +3,7 @@ package com.realestates.backend.moderation.infrastructure;
 import com.realestates.backend.listing.dto.TinGhiKetQua;
 import com.realestates.backend.moderation.domain.KiemDuyetRepository;
 import com.realestates.backend.moderation.dto.TinQuanLy;
+import com.realestates.backend.moderation.dto.TrangLichSuKiemDuyet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +31,12 @@ public class InMemoryKiemDuyetRepository implements KiemDuyetRepository {
     @Override
     public Optional<TinQuanLy> docTinCanDuyet(UUID tinId) {
         return Optional.empty();
+    }
+
+    @Override
+    public Optional<TrangLichSuKiemDuyet> docLichSu(UUID nguoiDuyetId, UUID tinId, int trang, int kichThuoc) {
+        return tinId == null ? Optional.of(new TrangLichSuKiemDuyet(null, null, List.of(), trang, false))
+                : Optional.empty();
     }
 
     @Override

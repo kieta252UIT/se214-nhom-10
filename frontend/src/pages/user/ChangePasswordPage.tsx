@@ -36,7 +36,8 @@ function parseResetError(err: unknown, fallback: string): string {
 }
 
 export function ChangePasswordPage() {
-  const { user } = useAuth();
+  const { user, isAdmin, isKdv } = useAuth();
+  const staff = isAdmin || isKdv;
   const navigate = useNavigate();
 
   const accountEmail = user?.email?.trim().toLowerCase() || "";
@@ -141,7 +142,7 @@ export function ChangePasswordPage() {
             "Đổi mật khẩu thành công! Vui lòng đăng nhập lại bằng mật khẩu mới.",
           "Đổi mật khẩu thành công"
         );
-        navigate("/dang-nhap", { replace: true });
+        navigate(staff ? "/staff/login" : "/dang-nhap", { replace: true });
       } else {
         setFeedback({
           type: "success",
@@ -166,7 +167,7 @@ export function ChangePasswordPage() {
   };
 
   return (
-    <div className="spp-container">
+    <div className={staff ? "staff-account-page" : "spp-container"}>
       <div className="spp-header">
         <div>
           <p className="sp-eyebrow">Bảo mật tài khoản</p>
@@ -180,6 +181,7 @@ export function ChangePasswordPage() {
 
       <div style={{ maxWidth: "560px", margin: "0 auto" }}>
         <section className="pdp-card">
+          {staff && <h2 className="staff-step">{step === "request" ? "1 / 2 · Xác nhận email" : "2 / 2 · Đặt mật khẩu mới"}</h2>}
           {feedback && (
             <div
               role="alert"
@@ -221,6 +223,7 @@ export function ChangePasswordPage() {
                 <input
                   id="cp-email"
                   type="email"
+                  autoComplete="email"
                   required
                   placeholder="Nhập email tài khoản đang đăng nhập..."
                   value={emailInput}
@@ -278,6 +281,7 @@ export function ChangePasswordPage() {
                   id="cp-otp"
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   placeholder="123456"
                   value={otp}
@@ -312,6 +316,7 @@ export function ChangePasswordPage() {
                 <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
                   <input
                     id="cp-new-pass"
+                    autoComplete="new-password"
                     type={showNewPassword ? "text" : "password"}
                     placeholder="Tối thiểu 8 ký tự"
                     value={newPassword}
@@ -361,6 +366,7 @@ export function ChangePasswordPage() {
                 <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
                   <input
                     id="cp-confirm-pass"
+                    autoComplete="new-password"
                     type={showConfirmPassword ? "text" : "password"}
                     placeholder="Xác nhận lại mật khẩu mới"
                     value={confirmPassword}
