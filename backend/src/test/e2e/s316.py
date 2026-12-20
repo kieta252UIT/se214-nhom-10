@@ -167,6 +167,52 @@ def interactive_flows(browser, fixture, mobile, cookie_name, user2_ctx, admin_ct
     result["deposit"] = {"countdownFirstSec": first, "countdownLaterSec": second, "balanceUnchanged": True}
     shot(p, "14-wallet-deposit-countdown.png", "/vi-tien (nạp ví, đếm ngược)")
 
+    # A2. Thanh toán trên trang của cổng [MÔ PHỎNG]: hủy thì không cộng ví, thành công thì cộng đúng số tiền
+    def choose_on_simulator(choice: str, done_text: str, filename: str):
+        with user2_ctx.expect_page() as popup:
+            p.get_by_role("link", name="Mở trang thanh toán").click()
+        sim = popup.value
+        sim.set_default_timeout(12000)
+        sim.on("pageerror", lambda err: page_errors.append(f"trang mô phỏng: {err}"))
+        sim.get_by_text("[MÔ PHỎNG] Cổng thanh toán giả lập").wait_for()
+        assert urlsplit(sim.url).path.startswith("/mo-phong-cong-thanh-toan/pay/SIM_SES_"), (
+            f"Liên kết thanh toán mô phỏng sai đường dẫn: {sim.url}"
+        )
+        sim.get_by_role("button", name=choice, exact=True).click()
+        sim.get_by_role("status").filter(has_text=done_text).wait_for()
+        assert sim.get_by_role("button", name=choice, exact=True).count() == 0, "Vẫn còn nút chọn sau khi đã chọn"
+        shot(sim, filename, f"/mo-phong-cong-thanh-toan/pay (chọn: {choice})")
+        sim.close()
+
+    def wait_for_balance(expected: int, timeout_s: float = 12.0) -> int:
+        deadline = time.monotonic() + timeout_s
+        current = wallet_balance(user2_ctx)
+        while current != expected and time.monotonic() < deadline:
+            p.wait_for_timeout(500)
+            current = wallet_balance(user2_ctx)
+        return current
+
+    choose_on_simulator("Hủy thanh toán", "hủy thanh toán", "14b-simulator-cancelled.png")
+    region.filter(has_text="Đã hủy").wait_for()
+    assert wallet_balance(user2_ctx) == balance_before, "Hủy thanh toán mô phỏng làm đổi số dư ví"
+
+    p.get_by_role("button", name="Tạo yêu cầu nạp mới", exact=True).click()
+    p.get_by_role("button", name=re.compile(r"^Tạo yêu cầu nạp \(")).click()
+    region.filter(has_text="Chờ thanh toán").wait_for()
+    choose_on_simulator("Thanh toán thành công", "thanh toán thành công", "14c-simulator-paid.png")
+    balance_paid = wait_for_balance(balance_before + 100000)
+    assert balance_paid == balance_before + 100000, (
+        f"Nạp mô phỏng thành công phải cộng đúng 100.000 đ: {balance_before} -> {balance_paid}"
+    )
+    region.filter(has_text="Thành công").wait_for()
+    result["depositSimulator"] = {
+        "cancelKeepsBalance": True,
+        "paidCreditVnd": balance_paid - balance_before,
+        "sessionShowsSuccess": True,
+    }
+    shot(p, "14d-wallet-deposit-paid.png", "/vi-tien (nạp mô phỏng thành công)")
+    balance_before = balance_paid
+
     # B. Gửi khiếu nại mới từ sổ giao dịch (WalletPage, TS3-017)
     p.get_by_role("tab", name=re.compile("^Sổ giao dịch ví")).click()
     p.get_by_role("button", name="Khiếu nại", exact=True).first.click()
