@@ -8,7 +8,7 @@ import {
   mapPropertyTypeToApi,
   mapApiToPropertyType,
 } from "@/services/listingService";
-import { API_BASE_URL } from "@/services/api";
+import { listingImageUrl } from "@/services/api";
 import type {
   CreateListingPayload,
   ListingFormImageItem,
@@ -659,7 +659,7 @@ export function UploadPropertyForm({
       return initialData.rawPayload.anhIds.map((anhId, idx) => ({
         clientId: `existing-${anhId}-${idx}`,
         backendId: anhId,
-        previewUrl: `/api/images/${anhId}/content`,
+        previewUrl: listingImageUrl(anhId),
         isUploading: false,
       }));
     }
@@ -881,9 +881,7 @@ export function UploadPropertyForm({
                   ...p,
                   backendId: ketQua.id,
                   isUploading: false,
-                  previewUrl: ketQua.duongDanDoc
-                    ? `${API_BASE_URL.replace(/\/api$/, "")}${ketQua.duongDanDoc}`
-                    : p.previewUrl,
+                  previewUrl: ketQua.duongDanDoc ? listingImageUrl(ketQua.id) : p.previewUrl,
                   error: undefined,
                 }
               : p
@@ -923,9 +921,7 @@ export function UploadPropertyForm({
                 ...p,
                 backendId: ketQua.id,
                 isUploading: false,
-                previewUrl: ketQua.duongDanDoc
-                  ? `${API_BASE_URL.replace(/\/api$/, "")}${ketQua.duongDanDoc}`
-                  : p.previewUrl,
+                previewUrl: ketQua.duongDanDoc ? listingImageUrl(ketQua.id) : p.previewUrl,
                 error: undefined,
               }
             : p

@@ -16,7 +16,7 @@ export type ComplaintDetailViewState = "empty" | "loading" | "error" | "ready";
 
 /**
  * Quyết định trạng thái hiển thị của cột chi tiết phiếu khiếu nại:
- * - Không chọn phiếu -> `empty`
+ * - Khi bỏ chọn do liên kết lỗi, giữ thông báo để có thể thử lại đúng phiếu.
  * - Đang gọi API chi tiết -> `loading`
  * - Có lỗi tải chi tiết (khi đã kết thúc loading) -> `error` (phải đứng TRƯỚC kiểm tra khớp `detail.id`
  *   để tránh kẹt "Đang tải..." vĩnh viễn khi API trả lỗi và `detail === null`)
@@ -29,7 +29,7 @@ export function resolveComplaintDetailViewState(params: {
   detailError: string | null;
 }): ComplaintDetailViewState {
   const { selectedId, detail, detailLoading, detailError } = params;
-  if (!selectedId) return "empty";
+  if (!selectedId) return detailError ? "error" : "empty";
   if (detailLoading) return "loading";
   if (detailError) return "error";
   if (detail && detail.id === selectedId) return "ready";

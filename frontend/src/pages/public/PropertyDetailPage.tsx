@@ -6,6 +6,7 @@ import { ReportListingModal } from "@/components/property/ReportListingModal";
 import { searchService } from "@/services/searchService";
 import { favoriteService } from "@/services/favoriteService";
 import { listingService } from "@/services/listingService";
+import { listingImageUrl } from "@/services/api";
 import type { ServerListingResponse } from "@/types/listing";
 import type { TinCongKhaiDto } from "@/types/search";
 import {
@@ -49,7 +50,7 @@ function ownerDetail(
       kinhDo: String(item.kinhDo),
       giaQuyDoiHienThi: null,
       anh: item.anhIds.map((id, index) => ({
-        id, thuTu: index + 1, duongDanDoc: `/api/images/${id}/content`,
+        id, thuTu: index + 1, duongDanDoc: listingImageUrl(id),
       })),
     },
   };

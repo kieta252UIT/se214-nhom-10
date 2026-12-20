@@ -1,5 +1,5 @@
 import { availableBoostPackages } from "@/utils/boostQuote";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
 import locations from "@/data/locations.json";
@@ -350,6 +350,7 @@ export function MyPropertiesPage() {
     Record<string, ThongTinMuaGoiResponse["goiHienTai"]>
   >({});
   const [boostTarget, setBoostTarget] = useState<MyListingItem | null>(null);
+  const quoteRequest = useRef(0);
   const [boostQuote, setBoostQuote] = useState<ThongTinMuaGoiResponse | null>(
     null
   );
@@ -431,6 +432,8 @@ export function MyPropertiesPage() {
   };
 
   const openBoostModal = async (item: MyListingItem) => {
+    // Kể cả khi mở lại cùng một tin, chỉ lượt mở mới nhất được cập nhật hộp thoại.
+    const request = ++quoteRequest.current;
     setBoostTarget(item);
     setBoostQuote(null);
     setBoostResult(null);
@@ -441,6 +444,7 @@ export function MyPropertiesPage() {
     setIsLoadingQuote(true);
     try {
       const quoteData = await walletService.getBoostQuote(String(item.id));
+      if (request !== quoteRequest.current) return;
       setBoostQuote(quoteData);
       if (quoteData?.goiHienTai) {
         setBoostInfoMap((prev) => ({
@@ -449,18 +453,21 @@ export function MyPropertiesPage() {
         }));
       }
     } catch (err: unknown) {
+      if (request !== quoteRequest.current) return;
       const apiErr = err as { message?: string };
       setBoostError(
         apiErr.message ||
           "Không thể tải báo giá gói đẩy tin. Vui lòng kiểm tra trạng thái tin đăng."
       );
     } finally {
-      setIsLoadingQuote(false);
+      if (request === quoteRequest.current) setIsLoadingQuote(false);
     }
   };
 
   const closeBoostModal = () => {
     if (isPurchasing) return;
+    quoteRequest.current++;
+    setIsLoadingQuote(false);
     setBoostTarget(null);
     setBoostQuote(null);
     setBoostResult(null);

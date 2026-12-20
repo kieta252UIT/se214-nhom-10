@@ -1,4 +1,4 @@
-import api, { API_BASE_URL } from "@/services/api";
+import api, { listingImageUrl } from "@/services/api";
 import type {
   GoiYQueryParams,
   GoiYResponse,
@@ -41,7 +41,7 @@ export const recommendationService = {
    */
   resolveImageUrl(anhDaiDienId?: string | null): string {
     if (anhDaiDienId && /^[0-9a-f-]{36}$/i.test(anhDaiDienId)) {
-      return `${API_BASE_URL}/images/${anhDaiDienId}/content`;
+      return listingImageUrl(anhDaiDienId);
     }
 
     return "/no-photo.svg";

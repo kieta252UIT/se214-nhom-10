@@ -22,7 +22,7 @@ test("Bỏ qua báo giá thiếu giá tiền hoặc thời hạn", () => {
 
 test("Danh sách và xem trước tin của tôi dùng dữ liệu chủ tin, giữ nguyên lỗi API", async () => {
   const vite = await createServer({
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true, include: [] },
     appType: "custom",
   });
