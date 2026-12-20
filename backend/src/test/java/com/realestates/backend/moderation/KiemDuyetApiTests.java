@@ -30,7 +30,9 @@ import com.realestates.backend.moderation.domain.KiemDuyetRepository;
 import com.realestates.backend.moderation.dto.AnhHienThi;
 import com.realestates.backend.moderation.dto.GiaQuyDoiHienThi;
 import com.realestates.backend.moderation.dto.PhienBanNoiDung;
+import com.realestates.backend.detail.dto.LienHeChuTin;
 import com.realestates.backend.moderation.dto.TinQuanLy;
+import com.realestates.backend.moderation.dto.TrangLichSuKiemDuyet;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -511,8 +513,31 @@ class KiemDuyetApiTests {
     private record Fixture(TaiKhoan taiKhoan, String rawSessionCookie) {
     }
 
+    @Test
+    void lichSuChiDanhChoKdvVaKhongLoEmail() throws Exception {
+        Fixture kdv = taoTaiKhoan(VaiTroTaiKhoan.KIEM_DUYET_VIEN);
+        Fixture chu = taoTaiKhoan(VaiTroTaiKhoan.NGUOI_DUNG);
+        String path = DS + "/history?tinId=" + tinId;
+        mockMvc.perform(yeuCauGet(path, null)).andExpect(status().isUnauthorized());
+        mockMvc.perform(yeuCauGet(path, chu.rawSessionCookie())).andExpect(status().isForbidden());
+        mockMvc.perform(yeuCauGet(path + "&kichThuoc=51", kdv.rawSessionCookie())).andExpect(status().isBadRequest());
+        mockMvc.perform(yeuCauGet(path, kdv.rawSessionCookie()))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andExpect(header().string(HttpHeaders.VARY, HttpHeaders.COOKIE))
+                .andExpect(jsonPath("$.chuTin.hoTen").value("Chủ tin"))
+                .andExpect(jsonPath("$.chuTin.email").doesNotExist())
+                .andExpect(jsonPath("$.noiDung").isEmpty());
+    }
+
     /** Kho giả: ba tin chờ cố định; một tin có phienBanCapNhat = 7; quyết định mô phỏng điều kiện If-Match. */
     private final class KhoGia implements KiemDuyetRepository {
+        @Override
+        public Optional<TrangLichSuKiemDuyet> docLichSu(UUID nguoiDuyetId, UUID id, int trang, int kichThuoc) {
+            return Optional.of(new TrangLichSuKiemDuyet(phienBanId, new LienHeChuTin("Chủ tin", null),
+                    List.of(), trang, false));
+        }
+
 
         int soLanQuyetDinh;
         int boQuaCuoi = -1;

@@ -24,6 +24,7 @@ import com.realestates.backend.moderation.domain.KiemDuyetRepository.KetQuaYeuCa
 import com.realestates.backend.moderation.domain.KiemDuyetRepository.LoiNghiepVuKiemDuyetException;
 import com.realestates.backend.moderation.dto.PhienBanNoiDung;
 import com.realestates.backend.moderation.dto.TinQuanLy;
+import com.realestates.backend.moderation.dto.TrangLichSuKiemDuyet;
 import com.realestates.backend.moderation.dto.TrangTinQuanLy;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -97,15 +98,35 @@ public class KiemDuyetService {
         this.clock = Objects.requireNonNull(clock, "clock không được null");
     }
 
-    /** GET /api/moderation/listings: tin cho_kiem_duyet, ngày đăng tăng rồi id tăng. */
-    public TrangTinQuanLy layDanhSachChoDuyet(String rawSessionCookie, String rawTrang, String rawKichThuoc) {
-        kiemTraQuyenKdv(rawSessionCookie);
+    private record PhanTrang(int trang, int kichThuoc) {}
+
+    private static PhanTrang phanTrang(String rawTrang, String rawKichThuoc) {
         List<FieldErrorItem> loi = new ArrayList<>();
         int trang = docSoTrongKhoang(rawTrang, THAM_SO_TRANG, 0, 0, TRANG_TOI_DA, loi);
         int kichThuoc = docSoTrongKhoang(rawKichThuoc, THAM_SO_KICH_THUOC, KICH_THUOC_MAC_DINH, 1, KICH_THUOC_TOI_DA, loi);
         if (!loi.isEmpty()) {
             throw new AuthValidationException(MA_LOI_DU_LIEU_KHONG_HOP_LE, THONG_DIEP_KHONG_HOP_LE, loi);
         }
+        return new PhanTrang(trang, kichThuoc);
+    }
+
+    public TrangLichSuKiemDuyet lichSu(String rawSessionCookie, UUID tinId, String rawTrang, String rawKichThuoc) {
+        UUID nguoiDuyetId = kiemTraQuyenKdv(rawSessionCookie).getTaiKhoanId();
+        PhanTrang p = phanTrang(rawTrang, rawKichThuoc);
+        Optional<TrangLichSuKiemDuyet> ketQua;
+        try {
+            ketQua = kiemDuyetRepository.docLichSu(nguoiDuyetId, tinId, p.trang(), p.kichThuoc());
+        } catch (RuntimeException ex) {
+            throw new AuthProviderUnavailableException(THONG_DIEP_GIAN_DOAN, ex);
+        }
+        return ketQua.orElseThrow(ListingNotFoundException::new);
+    }
+
+    public TrangTinQuanLy layDanhSachChoDuyet(String rawSessionCookie, String rawTrang, String rawKichThuoc) {
+        kiemTraQuyenKdv(rawSessionCookie);
+        PhanTrang p = phanTrang(rawTrang, rawKichThuoc);
+        int trang = p.trang();
+        int kichThuoc = p.kichThuoc();
         try {
             long tongSo = kiemDuyetRepository.demHangCho();
             long boQua = (long) trang * kichThuoc;
