@@ -4,6 +4,7 @@ import { router } from "@/routes";
 import { useAuthStore } from "@/stores/useAuthStore";
 import { ensureCsrfToken } from "@/services/api";
 import { ToastContainer } from "@/components/common/ToastContainer";
+import { layTieuDeTrang } from "@/utils/tieuDeTrang";
 
 export default function App() {
   const checkSession = useAuthStore((state) => state.checkSession);
@@ -13,6 +14,14 @@ export default function App() {
     ensureCsrfToken().catch(() => {});
     checkSession();
   }, [checkSession]);
+
+  useEffect(() => {
+    const capNhat = (pathname: string) => {
+      document.title = layTieuDeTrang(pathname);
+    };
+    capNhat(router.state.location.pathname);
+    return router.subscribe((state) => capNhat(state.location.pathname));
+  }, []);
 
   return (
     <>
