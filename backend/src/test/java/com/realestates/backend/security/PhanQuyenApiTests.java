@@ -41,6 +41,7 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
 
     enum Api {
         HANG_CHO_TIN("GET /api/moderation/listings", KIEM_DUYET_VIEN),
+        LICH_SU_KIEM_DUYET("GET /api/moderation/listings/history", KIEM_DUYET_VIEN),
         CHI_TIET_TIN("GET /api/moderation/listings/{listingId}", KIEM_DUYET_VIEN),
         DUYET_TIN("POST /api/moderation/listings/{listingId}/decision", KIEM_DUYET_VIEN),
         HANG_CHO_BAO_CAO("GET /api/moderation/reports", KIEM_DUYET_VIEN),
@@ -110,7 +111,7 @@ class PhanQuyenApiTests extends BaoMatInMemorySupport {
             return;
         }
         MockHttpServletRequestBuilder request = switch (api) {
-            case HANG_CHO_TIN, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA, DS_KHIEU_NAI, DS_DOI_SOAT, GIAM_SAT ->
+            case HANG_CHO_TIN, LICH_SU_KIEM_DUYET, HANG_CHO_BAO_CAO, TAI_KHOAN, PHIEU_KHOA, DS_KHIEU_NAI, DS_DOI_SOAT, GIAM_SAT ->
                     voiPhien(get(api.url), raw);
             case THONG_KE_DOANH_THU, THONG_KE_TIN ->
                     voiPhien(get(api.url).param("tuNgay", "2026-12-01").param("denNgay", "2026-12-19"), raw);

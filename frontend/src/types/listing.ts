@@ -83,26 +83,26 @@ export interface MyListingItem {
  */
 export interface ServerListingResponse {
   id: string;
-  tieuDe?: string;
-  moTa?: string;
-  loaiGiaoDich?: LoaiGiaoDichApi;
-  loaiBds?: LoaiBdsApi;
-  giaGoc?: string | number;
-  donViGia?: DonViGiaApi;
-  dienTichM2?: string | number;
-  diaChi?: string;
-  khuVuc?: string;
-  viDo?: string | number;
-  kinhDo?: string | number;
-  trangThai?: string;
-  lyDoTuChoi?: string;
-  lyDoNgungHienThi?: string | null;
-  phienBanHienTaiId?: string;
-  soPhienBan?: number;
-  phienBanCapNhat?: number;
-  ngayDang?: string;
-  anhIds?: string[];
-  anhDaiDienUrl?: string;
+  tieuDe: string;
+  moTa: string;
+  loaiGiaoDich: LoaiGiaoDichApi;
+  loaiBds: LoaiBdsApi;
+  giaGoc: string | number;
+  donViGia: DonViGiaApi;
+  dienTichM2: string | number;
+  diaChi: string;
+  khuVuc: string;
+  viDo: string | number;
+  kinhDo: string | number;
+  trangThai: string;
+  lyDoTuChoi: string | null;
+  lyDoNgungHienThi: string | null;
+  phienBanHienTaiId: string;
+  soPhienBan: number;
+  phienBanCapNhat: number;
+  ngayDang: string;
+  anhIds: string[];
+  anhDaiDienUrl: string | null;
 }
 
 /**

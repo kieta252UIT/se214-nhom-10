@@ -4,7 +4,7 @@ import { createServer } from "vite";
 
 test("TS1-015: giữ phiên qua lỗi mạng, xóa phiên khi server xác nhận 401/403", async () => {
   const vite = await createServer({
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true, include: [] },
     appType: "custom",
   });

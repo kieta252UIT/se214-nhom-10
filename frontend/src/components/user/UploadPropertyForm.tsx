@@ -1,3 +1,4 @@
+import { getLeaflet, loadLeaflet } from "@/lib/leaflet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import locations from "@/data/locations.json";
 import { resolveLocation } from "@/utils/locationResolver";
@@ -7,13 +8,12 @@ import {
   mapPropertyTypeToApi,
   mapApiToPropertyType,
 } from "@/services/listingService";
-import { API_BASE_URL } from "@/services/api";
+import { listingImageUrl } from "@/services/api";
 import type {
   CreateListingPayload,
   ListingFormImageItem,
   DonViGiaApi,
   UpdateListingPayload,
-  MyListingItem,
 } from "@/types/listing";
 import "@/pages/user/upload-property.css";
 
@@ -80,26 +80,6 @@ interface MapSuggestion {
   subText: string;
   lat: number;
   lng: number;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const getLeaflet = (): any => (window as any).L;
-
-// Leaflet chỉ dùng ở biểu mẫu đăng tin nên chỉ nạp khi mở biểu mẫu, không làm chậm trang công khai (NFR-02).
-function napLeaflet() {
-  if (document.getElementById("leaflet-js")) return;
-  const css = document.createElement("link");
-  css.rel = "stylesheet";
-  css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-  css.crossOrigin = "";
-  const js = document.createElement("script");
-  js.id = "leaflet-js";
-  js.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-  js.crossOrigin = "";
-  js.onerror = () => js.remove();
-  // Đặt đầu <head> để kiểu của ứng dụng vẫn được ưu tiên như trước.
-  document.head.prepend(css);
-  document.head.appendChild(js);
 }
 
 export interface SelectOption {
@@ -325,18 +305,13 @@ function PinLocationMap({
 
   // Nạp và chờ thư viện Leaflet sẵn sàng
   useEffect(() => {
-    if (getLeaflet()) {
-      setIsLeafletReady(true);
-      return;
-    }
-    napLeaflet();
-    const timer = setInterval(() => {
-      if (getLeaflet()) {
-        setIsLeafletReady(true);
-        clearInterval(timer);
-      }
-    }, 150);
-    return () => clearInterval(timer);
+    let active = true;
+    loadLeaflet().then(() => {
+      if (active) setIsLeafletReady(true);
+    }).catch(() => {
+      if (active) toast.error("Không tải được bản đồ. Vui lòng thử lại.");
+    });
+    return () => { active = false; };
   }, []);
 
   // Đồng bộ draft nếu pinned thay đổi từ bên ngoài
@@ -675,9 +650,6 @@ export function UploadPropertyForm({
   const initialResolved = resolveLocation(initialData);
   const initialProvince = initialResolved.provinceName;
   const initialWardName = initialResolved.wardName;
-  const initialWard = initialResolved.wardId
-    ? locations.wards.find((w) => w.id === initialResolved.wardId)
-    : undefined;
 
   const [photos, setPhotos] = useState<ListingFormImageItem[]>(() => {
     if (initialData?.photos && initialData.photos.length > 0) {
@@ -687,21 +659,9 @@ export function UploadPropertyForm({
       return initialData.rawPayload.anhIds.map((anhId, idx) => ({
         clientId: `existing-${anhId}-${idx}`,
         backendId: anhId,
-        previewUrl:
-          initialData.image ||
-          "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=420&q=82",
+        previewUrl: listingImageUrl(anhId),
         isUploading: false,
       }));
-    }
-    if (initialData?.image) {
-      return [
-        {
-          clientId: `existing-${Date.now()}`,
-          backendId: "c1111111-1111-4111-8111-111111110010",
-          previewUrl: initialData.image,
-          isUploading: false,
-        },
-      ];
     }
     return [];
   });
@@ -750,7 +710,7 @@ export function UploadPropertyForm({
     if (initialData?.rawPayload?.loaiBds) {
       return mapApiToPropertyType(initialData.rawPayload.loaiBds);
     }
-    return isEditing ? "Nhà riêng" : "";
+    return "";
   });
 
   const [title, setTitle] = useState<string>(
@@ -760,23 +720,14 @@ export function UploadPropertyForm({
   const [description, setDescription] = useState<string>(() => {
     if (initialData?.description) return initialData.description;
     if (initialData?.rawPayload?.moTa) return initialData.rawPayload.moTa;
-    return isEditing
-      ? "Bất động sản vị trí thuận tiện, pháp lý rõ ràng, khu dân cư hiện hữu đầy đủ tiện ích trường học và siêu thị."
-      : "";
+    return "";
   });
 
   const [price, setPrice] = useState<string>(() => {
-    if (initialData?.price) {
-      const match = initialData.price.match(/[\d.,]+/);
-      return match ? match[0].replace(",", ".") : "";
-    }
-    if (initialData?.rawPayload?.giaGoc) {
-      const rawGia = parseFloat(initialData.rawPayload.giaGoc);
-      if (!isNaN(rawGia) && rawGia > 0) {
-        if (rawGia >= 1_000_000_000) return String(rawGia / 1_000_000_000);
-        if (rawGia >= 1_000_000) return String(rawGia / 1_000_000);
-        return String(rawGia);
-      }
+    const rawGia = Number(initialData?.rawPayload?.giaGoc);
+    if (Number.isFinite(rawGia) && rawGia > 0) {
+      const unit = listingType === "sale" ? salePriceUnit : rentPriceUnit;
+      return String(rawGia / (unit === "billion" ? 1_000_000_000 : unit === "million" ? 1_000_000 : 1));
     }
     return "";
   });
@@ -794,7 +745,7 @@ export function UploadPropertyForm({
       return initialResolved.cleanAddress;
     }
     const raw = initialData?.address || initialData?.rawPayload?.diaChi || "";
-    return raw || (initialWard ? `Đường chính, ${initialWard.name}` : "");
+    return raw;
   });
 
   // Tự động đồng bộ và điền đầy đủ Tỉnh/Thành, Phường/Xã khi mở tin sửa
@@ -816,12 +767,12 @@ export function UploadPropertyForm({
   const [latitude, setLatitude] = useState<string>(() => {
     if (initialData?.latitude) return String(initialData.latitude);
     if (initialData?.rawPayload?.viDo) return String(initialData.rawPayload.viDo);
-    return isEditing ? "10.762622" : "";
+    return "";
   });
   const [longitude, setLongitude] = useState<string>(() => {
     if (initialData?.longitude) return String(initialData.longitude);
     if (initialData?.rawPayload?.kinhDo) return String(initialData.rawPayload.kinhDo);
-    return isEditing ? "106.660172" : "";
+    return "";
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -930,9 +881,7 @@ export function UploadPropertyForm({
                   ...p,
                   backendId: ketQua.id,
                   isUploading: false,
-                  previewUrl: ketQua.duongDanDoc
-                    ? `${API_BASE_URL.replace(/\/api$/, "")}${ketQua.duongDanDoc}`
-                    : p.previewUrl,
+                  previewUrl: ketQua.duongDanDoc ? listingImageUrl(ketQua.id) : p.previewUrl,
                   error: undefined,
                 }
               : p
@@ -972,9 +921,7 @@ export function UploadPropertyForm({
                 ...p,
                 backendId: ketQua.id,
                 isUploading: false,
-                previewUrl: ketQua.duongDanDoc
-                  ? `${API_BASE_URL.replace(/\/api$/, "")}${ketQua.duongDanDoc}`
-                  : p.previewUrl,
+                previewUrl: ketQua.duongDanDoc ? listingImageUrl(ketQua.id) : p.previewUrl,
                 error: undefined,
               }
             : p
@@ -1115,48 +1062,23 @@ export function UploadPropertyForm({
     setIsSubmitting(true);
     try {
       if (isEditing && initialData?.id) {
-        const phienBanDaXemId =
-          initialData.phienBanHienTaiId ||
-          (typeof initialData.id === "string" && initialData.id.includes("-")
-            ? initialData.id
-            : "00000000-0000-0000-0000-000000000001");
+        const phienBanDaXemId = initialData.phienBanHienTaiId;
+        if (!phienBanDaXemId || initialData.phienBanCapNhat == null) {
+          toast.error("Vui lòng mở lại tin từ trang quản lý để tải đúng phiên bản.", "Thiếu phiên bản tin");
+          return;
+        }
 
         const updatePayload: UpdateListingPayload = {
           ...payload,
           phienBanDaXemId,
         };
 
-        const ifMatchVersion = initialData.phienBanCapNhat ?? 0;
+        const ifMatchVersion = initialData.phienBanCapNhat;
 
         try {
-          const result = await listingService.updateListing(initialData.id, updatePayload, {
+          await listingService.updateListing(initialData.id, updatePayload, {
             ifMatch: ifMatchVersion,
           });
-
-          const priceDisplay =
-            listingType === "sale"
-              ? `${price} ${salePriceUnit === "billion" ? "tỷ" : salePriceUnit === "million" ? "triệu" : "VNĐ"}`
-              : `${price} ${rentPriceUnit === "million" ? "triệu" : "tỷ"}/${rentPeriodLabel}`;
-
-          const updatedItem: MyListingItem = {
-            id: String(initialData.id),
-            title: payload.tieuDe,
-            price: priceDisplay,
-            priceVnd: calculatedPriceInVnd,
-            area: areaNum,
-            address: fullAddress,
-            wardId: activeProvinceObj
-              ? availableWards.find((w) => w.name === selectedWard)?.id
-              : initialData.wardId,
-            date: new Date().toLocaleDateString("vi-VN"),
-            photos: photos.length,
-            image: photos[0]?.previewUrl || initialData.image || "",
-            status: "pending",
-            phienBanHienTaiId: result.phienBanHienTaiId,
-            phienBanCapNhat: result.phienBanCapNhat,
-            rawPayload: payload,
-          };
-          listingService.saveUserListing(updatedItem);
 
           toast.success(
             `Đã cập nhật và gửi duyệt lại tin “${title}”. Trạng thái: Chờ kiểm duyệt.`,
@@ -1187,68 +1109,10 @@ export function UploadPropertyForm({
             );
             return;
           }
-          if (apiErr.code === "TIN_KHONG_TON_TAI" || apiErr.status === 404 || !apiErr.status) {
-            // Trường hợp tin demo hoặc backend cục bộ chưa có tin ID này trong DB
-            const priceDisplay =
-              listingType === "sale"
-                ? `${price} ${salePriceUnit === "billion" ? "tỷ" : salePriceUnit === "million" ? "triệu" : "VNĐ"}`
-                : `${price} ${rentPriceUnit === "million" ? "triệu" : "tỷ"}/${rentPeriodLabel}`;
-
-            const updatedItem: MyListingItem = {
-              id: String(initialData.id),
-              title: payload.tieuDe,
-              price: priceDisplay,
-              priceVnd: calculatedPriceInVnd,
-              area: areaNum,
-              address: fullAddress,
-              wardId: activeProvinceObj
-                ? availableWards.find((w) => w.name === selectedWard)?.id
-                : initialData.wardId,
-              date: new Date().toLocaleDateString("vi-VN"),
-              photos: photos.length,
-              image: photos[0]?.previewUrl || initialData.image || "",
-              status: "pending",
-              phienBanHienTaiId: phienBanDaXemId,
-              phienBanCapNhat: (initialData.phienBanCapNhat ?? 0) + 1,
-              rawPayload: payload,
-            };
-            listingService.saveUserListing(updatedItem);
-            toast.success(
-              `Đã cập nhật và gửi duyệt lại tin “${title}” (trạng thái: Chờ kiểm duyệt).`,
-              "Cập nhật thành công"
-            );
-            onSubmitSuccess?.("Cập nhật tin đăng thành công.");
-            return;
-          }
           throw err;
         }
       } else {
         const result = await listingService.createListing(payload);
-        const priceDisplay =
-          listingType === "sale"
-            ? `${price} ${salePriceUnit === "billion" ? "tỷ" : salePriceUnit === "million" ? "triệu" : "VNĐ"}`
-            : `${price} ${rentPriceUnit === "million" ? "triệu" : "tỷ"}/${rentPeriodLabel}`;
-
-        const newListingItem: MyListingItem = {
-          id: result.tinId,
-          title: payload.tieuDe,
-          price: priceDisplay,
-          priceVnd: calculatedPriceInVnd,
-          area: areaNum,
-          address: fullAddress,
-          wardId: activeProvinceObj
-            ? availableWards.find((w) => w.name === selectedWard)?.id
-            : undefined,
-          date: new Date().toLocaleDateString("vi-VN"),
-          photos: photos.length,
-          image: photos[0]?.previewUrl || "",
-          status: "pending",
-          phienBanHienTaiId: result.phienBanHienTaiId,
-          phienBanCapNhat: result.phienBanCapNhat,
-          rawPayload: payload,
-        };
-        listingService.saveUserListing(newListingItem);
-
         toast.success(
           `Đã gửi tin đăng “${title}” thành công! Mã tin: ${result.tinId.substring(0, 8)}... Trạng thái: Chờ kiểm duyệt.`,
           "Đăng tin thành công"
@@ -1264,7 +1128,7 @@ export function UploadPropertyForm({
 
       if (apiErr.code === "VUOT_HAN_MUC_THANG") {
         toast.error(
-          "Bạn đã đăng đủ hạn mức 3 tin miễn phí trong tháng này. Vui lòng quay lại vào tháng sau hoặc nâng cấp gói thành viên.",
+          "Bạn đã đăng đủ hạn mức 3 tin miễn phí trong tháng này. Vui lòng quay lại vào tháng sau để đăng thêm tin.",
           "Vượt quá hạn mức tháng"
         );
       } else if (apiErr.code === "DU_LIEU_KHONG_HOP_LE") {

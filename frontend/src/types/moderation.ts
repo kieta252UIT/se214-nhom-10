@@ -64,3 +64,20 @@ export interface TinGhiKetQuaDto {
   trangThai: TrangThaiTinApi;
   phienBanCapNhat: number;
 }
+
+export interface TrangLichSuKiemDuyet {
+  phienBanHienTaiId: string | null;
+  chuTin: { hoTen: string | null; soDienThoai: string | null } | null;
+  noiDung: {
+    tinId: string;
+    phienBanId: string;
+    soPhienBan: number;
+    tieuDe: string;
+    ketQua: "da_duyet" | "bi_tu_choi";
+    nguoiDuyet: string | null;
+    thoiDiemQuyetDinh: string;
+    lyDoTuChoi: string | null;
+  }[];
+  trang: number;
+  coTrangSau: boolean;
+}

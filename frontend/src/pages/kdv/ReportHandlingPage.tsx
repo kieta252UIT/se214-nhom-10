@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/stores/useToastStore";
 import { LockProposalForm } from "@/components/kdv/LockProposalForm";
 import type { ApiErrorResponse } from "@/types/api";
@@ -58,7 +59,12 @@ export function ReportHandlingPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [loadingList, setLoadingList] = useState(true);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [params] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(
+    params.get("openId")?.trim() || null
+  );
+  // Giữ yêu cầu mở đích danh kể cả khi chi tiết lỗi trước lúc danh sách trả về.
+  const linkedId = useRef(selectedId);
   const [detail, setDetail] = useState<BaoCaoChoKdvResponse | null>(null);
   const [detailEtag, setDetailEtag] = useState<string>("");
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -96,6 +102,7 @@ export function ReportHandlingPage() {
 
         setReports(page.noiDung);
         setTotalCount(page.tongSo);
+        if (linkedId.current) return;
         setSelectedId((prev) => {
           if (prev && page.noiDung.some((item) => item.id === prev)) {
             return prev;
@@ -110,7 +117,7 @@ export function ReportHandlingPage() {
         );
         setReports([]);
         setTotalCount(0);
-        setSelectedId(null);
+        if (!linkedId.current) setSelectedId(null);
       } finally {
         if (!signal.aborted) setLoadingList(false);
       }
@@ -123,6 +130,10 @@ export function ReportHandlingPage() {
     try {
       const { data, etag } = await getModerationReportDetail(reportId, signal);
       if (signal.aborted) return;
+      if (data.id !== reportId) throw new Error("Mã báo cáo trả về không khớp với báo cáo đã chọn.");
+      if (linkedId.current === reportId && data.trangThai !== "cho_xu_ly") {
+        toast.info("Báo cáo này đã rời hàng chờ. Bạn có thể xem kết quả xử lý bên dưới.");
+      }
       setDetail(data);
       setDetailEtag(etag);
       setDecisionReason(data.lyDoQuyetDinh ?? "");
@@ -134,6 +145,7 @@ export function ReportHandlingPage() {
       );
       setDetail(null);
       setDetailEtag("");
+      if (linkedId.current === reportId) setSelectedId(null);
     } finally {
       if (!signal.aborted) setLoadingDetail(false);
     }
@@ -150,12 +162,14 @@ export function ReportHandlingPage() {
     if (boundedPage === currentPage || submitting || loadingList) {
       return;
     }
+    linkedId.current = null;
     setSelectedId(null);
     setLoadingList(true);
     setPageByStatus((prev) => ({ ...prev, [statusFilter]: boundedPage }));
   };
 
   useEffect(() => {
+    setDecisionReason("");
     if (!selectedId) {
       setDetail(null);
       setDetailEtag("");
@@ -168,7 +182,7 @@ export function ReportHandlingPage() {
   }, [fetchDetail, selectedId, detailRefresh]);
 
   const handleDecision = async (ketLuan: KetLuanBaoCao) => {
-    if (submitting || !detail || detail.id !== selectedId) return;
+    if (submitting || !detail || detail.id !== selectedId || detail.trangThai !== "cho_xu_ly") return;
     const trimmedReason = decisionReason.trim();
     if (!trimmedReason) {
       toast.error("Vui lòng nhập lý do kết luận báo cáo.", "Thiếu lý do quyết định");
@@ -192,6 +206,7 @@ export function ReportHandlingPage() {
         { ifMatch: detailEtag || detail.phienBanCapNhatTin },
       );
 
+      linkedId.current = null;
       if (result.coTheDeXuatKhoa) {
         setLockCandidate({ id: detail.chuTinId, tenTin: detail.phienBanDaDuyetGanNhat?.tieuDe || detail.tinId });
       }
@@ -278,6 +293,7 @@ export function ReportHandlingPage() {
             disabled={submitting}
             onClick={() => {
               if (tab === statusFilter) return;
+              linkedId.current = null;
               setSelectedId(null);
               setLoadingList(true);
               setStatusFilter(tab);
@@ -298,7 +314,7 @@ export function ReportHandlingPage() {
             </div>
           </div>
 
-          <div className="staff-table-wrap">
+          <div className="staff-table-wrap" data-motion-panel={statusFilter}>
             {loadingList ? (
               <div style={{ padding: "1.25rem", color: "#64748b", fontSize: "0.9rem" }}>
                 Đang tải danh sách báo cáo...
@@ -324,7 +340,9 @@ export function ReportHandlingPage() {
                         key={r.id}
                         className={selectedId === r.id ? "selected-row" : ""}
                         onClick={() => {
-                          if (!submitting) setSelectedId(r.id);
+                          if (submitting) return;
+                          linkedId.current = null;
+                          setSelectedId(r.id);
                         }}
                         style={{ cursor: "pointer" }}
                       >

@@ -1,0 +1,39 @@
+.review-history {
+  font-size: .86rem;
+  color: #233247;
+  overflow-wrap: anywhere;
+}
+
+.review-owner, .review-event-meta, .review-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+
+.review-owner {
+  background: #edf9f5;
+  color: #0d6454;
+  padding: 1rem 1.25rem;
+  margin: 0;
+}
+
+.review-owner div { flex: 1 1 175px; }
+.review-owner dt { font-size: .78rem; }
+.review-owner dd { font-size: .94rem; font-weight: 700; margin: .25rem 0 0; }
+.review-events { list-style: none; margin: 0; padding: 0 1.25rem; }
+.review-events li { padding: 1.1rem 0; }
+.review-events li + li, .review-pagination { border-top: 1px solid #e2e8f0; }
+.review-event-meta { color: #53657c; font-size: .8rem; }
+.review-event-meta time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.review-events h4 { font-size: .95rem; margin: .5rem 0 .3rem; }
+.review-events p {
+  background: #fff5f4;
+  border-left: 3px solid #e67272;
+  border-radius: 4px;
+  padding: .65rem .9rem;
+  margin: .6rem 0 0;
+  white-space: pre-wrap;
+  color: #963331;
+}
+.review-pagination { justify-content: flex-end; padding: .8rem 1.25rem; }

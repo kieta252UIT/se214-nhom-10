@@ -10,8 +10,6 @@ import type {
   UpdateListingPayload,
 } from "@/types/listing";
 
-const STORAGE_KEY_MY_LISTINGS = "bds_user_created_listings";
-
 function formatETag(val?: string | number): string {
   if (val === undefined || val === null || val === "") return '"0"';
   const str = String(val).trim();
@@ -153,49 +151,9 @@ export const listingService = {
     return response.data;
   },
 
-  /**
-   * Dọn sạch dữ liệu cũ từng lưu trong localStorage (không còn sử dụng localStorage cho danh sách tin)
-   */
-  getUserCreatedListings(): MyListingItem[] {
-    try {
-      localStorage.removeItem(STORAGE_KEY_MY_LISTINGS);
-    } catch {
-      // bỏ qua
-    }
-    return [];
-  },
-
-  saveUserListing(item: MyListingItem): void {
-    void item;
-    try {
-      localStorage.removeItem(STORAGE_KEY_MY_LISTINGS);
-    } catch {
-      // bỏ qua
-    }
-  },
-
-  removeUserListing(id: string | number): void {
-    void id;
-    try {
-      localStorage.removeItem(STORAGE_KEY_MY_LISTINGS);
-    } catch {
-      // bỏ qua
-    }
-  },
-
-  updateUserListingStatus(id: string | number, status: MyListingItem["status"]): void {
-    void id;
-    void status;
-    try {
-      localStorage.removeItem(STORAGE_KEY_MY_LISTINGS);
-    } catch {
-      // bỏ qua
-    }
-  },
-
-  getMyListings(fallbackMock: MyListingItem[] = []): MyListingItem[] {
-    this.getUserCreatedListings();
-    return fallbackMock;
+  async fetchMyListing(id: string): Promise<ServerListingResponse> {
+    const response = await api.get<ServerListingResponse>(`/me/listings/${encodeURIComponent(id)}`);
+    return response.data;
   },
 
   /**
@@ -203,93 +161,84 @@ export const listingService = {
    * Tự động chuyển đổi dữ liệu và đồng bộ vào giao diện
    */
   async fetchMyListings(): Promise<MyListingItem[]> {
-    try {
-      const response = await api.get<ServerListingResponse[]>("/me/listings");
-      if (Array.isArray(response.data)) {
-        const serverItems: MyListingItem[] = response.data.map((item) => {
-          let status: MyListingItem["status"] = "pending";
-          if (item.trangThai === "da_duyet") status = "approved";
-          else if (item.trangThai === "bi_tu_choi") status = "rejected";
-          else if (item.trangThai === "da_xoa") status = "deleted";
-          else if (item.trangThai === "bi_go_vi_pham") status = "violation";
-          else if (item.trangThai === "an_tin") status = "hidden";
-          else if (item.trangThai === "da_ban") status = "sold";
-          else status = "pending";
+    const { data } = await api.get<ServerListingResponse[]>("/me/listings");
+    if (!Array.isArray(data)) throw new Error("Danh sách tin không hợp lệ.");
+    return data.map((item): MyListingItem => {
+      let status: MyListingItem["status"] = "pending";
+      if (item.trangThai === "da_duyet") status = "approved";
+      else if (item.trangThai === "bi_tu_choi") status = "rejected";
+      else if (item.trangThai === "da_xoa") status = "deleted";
+      else if (item.trangThai === "bi_go_vi_pham") status = "violation";
+      else if (item.trangThai === "an_tin") status = "hidden";
+      else if (item.trangThai === "da_ban") status = "sold";
+      else status = "pending";
 
-          const rawGia = parseFloat(String(item.giaGoc ?? "0")) || 0;
-          let priceFormatted = `${rawGia.toLocaleString("vi-VN")} VNĐ`;
-          if (item.loaiGiaoDich === "ban") {
-            if (rawGia >= 1_000_000_000) {
-              priceFormatted = `${(rawGia / 1_000_000_000).toFixed(1).replace(/\.0$/, "")} tỷ`;
-            } else if (rawGia >= 1_000_000) {
-              priceFormatted = `${(rawGia / 1_000_000).toFixed(1).replace(/\.0$/, "")} triệu`;
-            }
-          } else {
-            const donVi = item.donViGia === "vnd_nam" ? "/năm" : "/tháng";
-            if (rawGia >= 1_000_000_000) {
-              priceFormatted = `${(rawGia / 1_000_000_000).toFixed(1).replace(/\.0$/, "")} tỷ${donVi}`;
-            } else if (rawGia >= 1_000_000) {
-              priceFormatted = `${(rawGia / 1_000_000).toFixed(1).replace(/\.0$/, "")} triệu${donVi}`;
-            } else {
-              priceFormatted = `${rawGia.toLocaleString("vi-VN")} VNĐ${donVi}`;
-            }
-          }
-
-          const photoCount = item.anhIds?.length || (item.anhDaiDienUrl ? 1 : 0);
-          const imageUrl =
-            item.anhDaiDienUrl ||
-            "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=420&q=82";
-
-          const loc = resolveLocation({
-            khuVuc: item.khuVuc,
-            diaChi: item.diaChi,
-            address: item.diaChi || item.khuVuc || "",
-          });
-
-          return {
-            id: String(item.id),
-            title: item.tieuDe || "Tin đăng bất động sản",
-            price: priceFormatted,
-            priceVnd: rawGia,
-            area: parseFloat(String(item.dienTichM2 ?? "0")) || 0,
-            address: item.diaChi || item.khuVuc || "",
-            wardId: loc.wardId,
-            city: loc.provinceName,
-            ward: loc.wardName,
-            date: item.ngayDang
-              ? new Date(item.ngayDang).toLocaleDateString("vi-VN")
-              : new Date().toLocaleDateString("vi-VN"),
-            photos: photoCount,
-            image: imageUrl,
-            status,
-            rejectionReason: item.lyDoTuChoi || undefined,
-            removalReason: item.lyDoNgungHienThi || undefined,
-            phienBanHienTaiId: item.phienBanHienTaiId,
-            phienBanCapNhat: item.phienBanCapNhat ?? 0,
-            rawPayload: {
-              tieuDe: item.tieuDe,
-              moTa: item.moTa,
-              loaiGiaoDich: item.loaiGiaoDich,
-              loaiBds: item.loaiBds,
-              giaGoc: String(item.giaGoc),
-              donViGia: item.donViGia,
-              dienTichM2: String(item.dienTichM2),
-              diaChi: item.diaChi,
-              khuVuc: item.khuVuc,
-              viDo: String(item.viDo),
-              kinhDo: String(item.kinhDo),
-              anhIds: item.anhIds || [],
-            },
-          };
-        });
-
-        // Giữ cả tin đã xóa: chủ tin được xem lại ở chế độ chỉ đọc (AC-04.3).
-        return serverItems;
+      const rawGia = parseFloat(String(item.giaGoc ?? "0")) || 0;
+      let priceFormatted = `${rawGia.toLocaleString("vi-VN")} VNĐ`;
+      if (item.loaiGiaoDich === "ban") {
+        if (rawGia >= 1_000_000_000) {
+          priceFormatted = `${(rawGia / 1_000_000_000).toFixed(1).replace(/\.0$/, "")} tỷ`;
+        } else if (rawGia >= 1_000_000) {
+          priceFormatted = `${(rawGia / 1_000_000).toFixed(1).replace(/\.0$/, "")} triệu`;
+        }
+      } else {
+        const donVi = item.donViGia === "vnd_nam" ? "/năm" : "/tháng";
+        if (rawGia >= 1_000_000_000) {
+          priceFormatted = `${(rawGia / 1_000_000_000).toFixed(1).replace(/\.0$/, "")} tỷ${donVi}`;
+        } else if (rawGia >= 1_000_000) {
+          priceFormatted = `${(rawGia / 1_000_000).toFixed(1).replace(/\.0$/, "")} triệu${donVi}`;
+        } else {
+          priceFormatted = `${rawGia.toLocaleString("vi-VN")} VNĐ${donVi}`;
+        }
       }
-      return [];
-    } catch {
-      return [];
-    }
+
+      const photoCount = item.anhIds?.length || (item.anhDaiDienUrl ? 1 : 0);
+      const imageUrl =
+        item.anhDaiDienUrl ||
+        "/no-photo.svg";
+
+      const loc = resolveLocation({
+        khuVuc: item.khuVuc,
+        diaChi: item.diaChi,
+        address: item.diaChi || item.khuVuc || "",
+      });
+
+      return {
+        id: String(item.id),
+        title: item.tieuDe || "Tin đăng bất động sản",
+        price: priceFormatted,
+        priceVnd: rawGia,
+        area: parseFloat(String(item.dienTichM2 ?? "0")) || 0,
+        address: item.diaChi || item.khuVuc || "",
+        wardId: loc.wardId,
+        city: loc.provinceName,
+        ward: loc.wardName,
+        date: item.ngayDang
+          ? new Date(item.ngayDang).toLocaleDateString("vi-VN")
+          : "—",
+        photos: photoCount,
+        image: imageUrl,
+        status,
+        rejectionReason: item.lyDoTuChoi || undefined,
+        removalReason: item.lyDoNgungHienThi || undefined,
+        phienBanHienTaiId: item.phienBanHienTaiId,
+        phienBanCapNhat: item.phienBanCapNhat,
+        rawPayload: {
+          tieuDe: item.tieuDe,
+          moTa: item.moTa,
+          loaiGiaoDich: item.loaiGiaoDich,
+          loaiBds: item.loaiBds,
+          giaGoc: String(item.giaGoc),
+          donViGia: item.donViGia,
+          dienTichM2: String(item.dienTichM2),
+          diaChi: item.diaChi,
+          khuVuc: item.khuVuc,
+          viDo: String(item.viDo),
+          kinhDo: String(item.kinhDo),
+          anhIds: item.anhIds || [],
+        },
+      };
+    });
   },
 };
 
