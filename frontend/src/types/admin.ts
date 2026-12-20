@@ -28,6 +28,14 @@ export interface LayDanhSachTaiKhoanParams {
   kichThuoc?: number;
 }
 
+export interface TaoTaiKhoanBody {
+  email: string;
+  hoTen: string;
+  soDienThoai?: string;
+  vaiTro: VaiTroTaiKhoan;
+  matKhau: string;
+}
+
 export interface CapNhatTaiKhoanBody {
   hoTen?: string;
   soDienThoai?: string;
